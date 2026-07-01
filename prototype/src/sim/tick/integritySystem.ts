@@ -13,6 +13,7 @@ import { checkInfluenceModifiers } from './integrityInfluenceModifierChecks'
 import { checkPersonReputations } from './integrityReputationChecks'
 import { checkResourceEconomy } from './integrityResourceEconomyChecks'
 import { checkMerchant } from './integrityMerchantChecks'
+import { checkSeizureClaim } from './integritySeizureClaimChecks'
 
 // v0.16 §25 IntegrityCheck 33 項目の実装状況サマリ:
 //
@@ -77,6 +78,7 @@ export function collectIntegrityErrors(
   checkPersonReputations(state, errors)
   checkResourceEconomy(state, errors, config)
   checkMerchant(state, errors, config)
+  checkSeizureClaim(state, errors)
 
   return errors
 }
