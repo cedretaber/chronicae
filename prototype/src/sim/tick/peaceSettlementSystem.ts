@@ -48,6 +48,17 @@ function patchWar(ctx: TickContext, warId: WarId, patch: Partial<War>): TickCont
 
 // §8.2.1 / §8.8: 拮抗 timeout / WarGoal stale → 安全に白紙和平で終結。
 function settleWhitePeace(ctx: TickContext, warId: WarId): TickContext {
+  // v0.65: 白紙和平時に resolve_seizure WarGoal があれば押領を失敗処理する (設計 §2.6)
+  const war = ctx.state.wars[warId]
+  if (war) {
+    const seizureGoal = war.warGoals.find((g) => g.kind === 'resolve_seizure')
+    if (seizureGoal && seizureGoal.kind === 'resolve_seizure') {
+      const sp = ctx.state.seizureProcesses[seizureGoal.seizureProcessId]
+      if (sp && sp.status === 'contested') {
+        ctx = applySeizureResolution(ctx, seizureGoal.seizureProcessId, false)
+      }
+    }
+  }
   const next = patchWar(ctx, warId, { status: 'white_peace', endedWeek: ctx.state.absoluteWeek })
   const w = next.state.wars[warId]
   // v0.44 §8: 終結時に指揮官へ経験を付与 (white_peace は評判なし)

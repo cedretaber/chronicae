@@ -115,9 +115,12 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
   let changed = false
 
   for (const process of Object.values(ws.seizureProcesses)) {
-    if (!process || process.status !== 'active') continue
+    if (!process) continue
+    // terminal (succeeded/failed/cancelled) はスキップ
+    if (process.status !== 'active' && process.status !== 'contested') continue
 
-    // deadline 到達: 攻撃側の押領は不発に終わる。
+    // deadline 到達: active/contested 問わず時間切れで失敗。
+    // contested でも外交劇/戦争が決着しないまま期限を迎えたら押領は不発。
     if (absoluteWeek >= process.deadlineWeek) {
       resolveSeizureFailureMut(ws, process.id)
       changed = true
@@ -129,6 +132,9 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
       })
       continue
     }
+
+    // contested なら進捗更新とエスカレーション判定をスキップ（外交劇/戦争で決着待ち）
+    if (process.status === 'contested') continue
 
     // 週次進捗: 生成時に決定された rate を両側に積み上げる (Task 完了ボーナスとは別の加算チャネル)。
     updateSeizureProgressMut(ws, process.id, 'aggressor', process.aggressorProgressRate)

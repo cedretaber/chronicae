@@ -181,21 +181,38 @@ describe('runSeizureProcessSystem', () => {
     expect(updated?.defenderProgress).toBe(50)
   })
 
-  it('skips contested SeizureProcesses entirely', () => {
+  it('skips progress update for contested SeizureProcesses but checks deadline', () => {
     const { state, holdingId } = buildBase(100, 100)
     const process = makeSeizureProcess(holdingId, {
       status: 'contested',
       aggressorProgress: 10,
       defenderProgress: 10,
-      deadlineWeek: 5, // even a reached deadline must not be processed while contested
+      deadlineWeek: 5000, // deadline not yet reached
     })
     const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 50 })
 
     const result = runSeizureProcessSystem(ctx)
 
+    // progress should NOT have changed (contested skips progress update)
     expect(result).toBe(ctx)
     const updated = result.state.seizureProcesses[SEIZURE_ID]
     expect(updated).toEqual(process)
+  })
+
+  it('fails contested SeizureProcesses on deadline', () => {
+    const { state, holdingId } = buildBase(100, 100)
+    const process = makeSeizureProcess(holdingId, {
+      status: 'contested',
+      aggressorProgress: 10,
+      defenderProgress: 10,
+      deadlineWeek: 5,
+    })
+    const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 50 })
+
+    const result = runSeizureProcessSystem(ctx)
+
+    const updated = result.state.seizureProcesses[SEIZURE_ID]
+    expect(updated?.status).toBe('failed')
   })
 
   it('escalates via the auto-escalation threshold when losing but war is not winnable', () => {
