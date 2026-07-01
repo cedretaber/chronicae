@@ -74,6 +74,7 @@ import { resolveImmediateStages } from './projectStageSystem'
 import { createSeizureProcessMut, updateSeizureProgressMut } from '../mutations/seizureMutations'
 import { getRoleScore, abilityOutputFactor } from '../selectors/abilitySelectors'
 import type { ClaimId } from '../types/ids'
+import { buildSeizureStartedInput } from './seizureClaimEvents'
 
 // --- prepare_project completion ---
 
@@ -1033,6 +1034,7 @@ export function handlePreparatoryStageCompletionMut(
   config: SimulationConfig,
   projectId: ProjectId,
   outcome: TaskOutcomeKind,
+  emitEvent: (input: CreateSimEventInput) => void,
 ): void {
   const project = ws.projects[projectId]
   if (!project || project.status !== 'active') return
@@ -1050,7 +1052,7 @@ export function handlePreparatoryStageCompletionMut(
       //   その間の advance_seizure task 完了ボーナス (Step 2) が反映先を持てなくなるため、
       //   ここが唯一の生成ポイントになる (projectOutcomeSystem 側には作らない)。
       if (nextProject.kind === 'execute_seizure' && nextKey === 'execute_project') {
-        createSeizureProcessForExecuteSeizureMut(ws, config, nextProject)
+        createSeizureProcessForExecuteSeizureMut(ws, config, nextProject, emitEvent)
       }
     } else {
       ws.projects[projectId] = updated
@@ -1101,6 +1103,7 @@ function createSeizureProcessForExecuteSeizureMut(
   ws: WorldState,
   config: SimulationConfig,
   project: ExecuteSeizureProject,
+  emitEvent: (input: CreateSimEventInput) => void,
 ): void {
   if (project.seizureProcessId) return
   if (project.origin.kind !== 'aim') return
@@ -1122,6 +1125,9 @@ function createSeizureProcessForExecuteSeizureMut(
   )
 
   ws.projects[project.id] = { ...project, seizureProcessId }
+
+  const process = ws.seizureProcesses[seizureProcessId]
+  if (process) emitEvent(buildSeizureStartedInput(ws, process))
 }
 
 // v0.65 Task 8: advance_seizure task が成功したとき、SeizureProcess.aggressorProgress へ

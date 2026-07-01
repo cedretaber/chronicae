@@ -1,5 +1,8 @@
-import type { TickContext } from './context'
+import type { TickContext, CreateSimEventInput } from './context'
 import type { ClaimId } from '../types/ids'
+import type { SimEvent } from '../types/event'
+import type { EventId } from '../types/ids'
+import { buildClaimExpiredInput } from './seizureClaimEvents'
 
 // v0.65 Claim 年次減衰: active な Claim の strength を毎年 claimStrengthDecayPerYear だけ減らす。
 //   strength が 0 以下になったら expired、claimant polity が消滅/非 active になったら voided にする。
@@ -11,6 +14,25 @@ export function runClaimDecaySystem(ctx: TickContext): TickContext {
 
   let changed = false
   const nextClaims = { ...state.claims }
+
+  const newEvents: SimEvent[] = []
+  let nextEventIndex = ctx.nextEventIndex
+  function emitEvent(input: CreateSimEventInput): void {
+    const id = `e-${state.absoluteWeek}-${nextEventIndex}` as EventId
+    nextEventIndex++
+    newEvents.push({
+      id,
+      year: state.currentYear,
+      weekOfYear: state.currentWeekOfYear,
+      type: input.type,
+      importance: input.importance,
+      messageKey: input.messageKey,
+      messageParams: input.messageParams,
+      entityRefs: input.entityRefs ?? [],
+      reasons: input.reasons ?? [],
+      effects: input.effects ?? [],
+    })
+  }
 
   for (const id of claimIds) {
     const claim = nextClaims[id]
@@ -26,6 +48,7 @@ export function runClaimDecaySystem(ctx: TickContext): TickContext {
     const nextStrength = claim.strength - config.claimStrengthDecayPerYear
     if (nextStrength <= 0) {
       nextClaims[id] = { ...claim, strength: 0, status: 'expired' }
+      emitEvent(buildClaimExpiredInput(state, claim))
     } else {
       nextClaims[id] = { ...claim, strength: nextStrength }
     }
@@ -33,5 +56,10 @@ export function runClaimDecaySystem(ctx: TickContext): TickContext {
   }
 
   if (!changed) return ctx
-  return { ...ctx, state: { ...state, claims: nextClaims } }
+  return {
+    ...ctx,
+    state: { ...state, claims: nextClaims },
+    events: [...ctx.events, ...newEvents],
+    nextEventIndex,
+  }
 }

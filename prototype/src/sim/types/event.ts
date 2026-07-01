@@ -205,6 +205,13 @@ export type EventType =
   | 'SUPPLY_PLUNDER'
   | 'SUPPLY_HARSH_REQUISITION'
   | 'SUPPLY_ATTRITION'
+  // v0.65 押領 (SeizureProcess) / 請求権 (Claim)
+  | 'SEIZURE_STARTED'
+  | 'SEIZURE_SUCCEEDED'
+  | 'SEIZURE_FAILED'
+  | 'SEIZURE_CONTESTED'
+  | 'CLAIM_CREATED'
+  | 'CLAIM_EXPIRED'
 
 export type EventReason = {
   label: string

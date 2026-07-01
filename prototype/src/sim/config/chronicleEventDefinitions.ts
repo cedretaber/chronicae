@@ -63,6 +63,14 @@ export const CHRONICLE_EVENT_TYPE_DEFINITIONS: Partial<
   LAND_CONTRACT_DEFAULT_RESOLVED: { category: 'land' },
   LAND_CONTRACT_DEFAULT_LEGALIZED: { category: 'land' },
   LAND_CONTRACT_DEFAULT_CANCELLED: { category: 'land' },
+  // v0.65 押領 (SeizureProcess) / 請求権 (Claim) (§16.2): 低頻度・高 signal な land 史。
+  //   ref 制限なし (aggressor/defender/claimant/holding の国史に乗せる)。
+  SEIZURE_STARTED: { category: 'land' },
+  SEIZURE_SUCCEEDED: { category: 'land' },
+  SEIZURE_FAILED: { category: 'land' },
+  SEIZURE_CONTESTED: { category: 'land' },
+  CLAIM_CREATED: { category: 'land' },
+  CLAIM_EXPIRED: { category: 'land' },
   // House
   HOUSE_FOUNDED: { category: 'house' },
   CADET_HOUSE_FOUNDED: { category: 'house' },

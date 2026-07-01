@@ -170,14 +170,16 @@ function isTerminalSeizureStatus(status: SeizureProcessStatus): boolean {
 
 // 押領成立: aggressor へ LandContract を移転し、defender に喪失領地の Claim を発行、
 // 対象 Holding へ land_claim grace period を設定して両 Project を終了する。
+// 生成した Claim の ID を返す (呼び出し側の system が CLAIM_CREATED event を発行するため。
+// このファイルは Mut 専用でイベント発行自体は行わない — 呼び出し元の system の責務)。
 export function resolveSeizureSuccessMut(
   draft: WorldState,
   config: SimulationConfig,
   seizureProcessId: SeizureProcessId,
   absoluteWeek: number,
-): void {
+): ClaimId | undefined {
   const process = draft.seizureProcesses[seizureProcessId]
-  if (!process || isTerminalSeizureStatus(process.status)) return
+  if (!process || isTerminalSeizureStatus(process.status)) return undefined
 
   const holding = draft.holdings[process.holdingId]
   if (holding) {
@@ -202,7 +204,7 @@ export function resolveSeizureSuccessMut(
   }
 
   // defender へ喪失領地の請求権を発行 (§ claim.ts seizure_loss)。
-  createClaimFromLostTerritoryMut(
+  const claimId = createClaimFromLostTerritoryMut(
     draft,
     config,
     process.defenderPolityId,
@@ -229,6 +231,7 @@ export function resolveSeizureSuccessMut(
 
   removeFromSeizureIndex(draft, process)
   draft.seizureProcesses[seizureProcessId] = { ...process, status: 'succeeded' }
+  return claimId
 }
 
 // 押領失敗: 両 Project を終了して SeizureProcess を failed 化する (領地移転・Claim発行なし)。

@@ -27,7 +27,20 @@ const simDir = fileURLToPath(new URL('../sim', import.meta.url))
 // 追加する際は emit 側の変数定義が当該 key の placeholder をすべて満たすことを必ず確認すること。
 // - regiment.reformed: regimentReinforcementSystem.ts で { owner, province } を構築（placeholder と一致）
 // - supply.attrition: warSupplySystem.ts で { side, supplyPressure, strengthDamage, organizationDamage, moraleDamage, collapsedRegimentCount } を構築
-const ALLOW_DYNAMIC_PARAMS = new Set<string>(['regiment.reformed', 'supply.attrition'])
+// - seizure.started/succeeded/failed/contested: tick/seizureClaimEvents.ts の seizureEventParts() が
+//   { aggressor, defender, holding } を構築（4 messageKey 共通・placeholder と一致）
+// - claim.expired: tick/seizureClaimEvents.ts の claimEventParts() が { claimant, holding } を構築
+//   （placeholder と一致。claim.created_seizure/war/contract は messageKey 自体を Record 経由で
+//   動的選択しているため、この正規表現の messageKey リテラル抽出に掛からず対象外）
+const ALLOW_DYNAMIC_PARAMS = new Set<string>([
+  'regiment.reformed',
+  'supply.attrition',
+  'seizure.started',
+  'seizure.succeeded',
+  'seizure.failed',
+  'seizure.contested',
+  'claim.expired',
+])
 
 function flatten(obj: unknown, prefix: string, out: Record<string, string[]>): void {
   if (!obj || typeof obj !== 'object') return

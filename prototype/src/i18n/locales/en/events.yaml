@@ -277,6 +277,20 @@ land_contract_default:
   legalized: "{{occupier}}'s holding in {{province}} broke free of {{claimant}} by prescription."
   cancelled: 'The default by {{occupier}} against {{claimant}} in {{province}} lapsed.'
 
+# v0.65 押領 (SeizureProcess): armed/schemed attempts to seize a whole Holding from another polity.
+seizure:
+  started: '{{aggressor}} moved to seize {{holding}} from {{defender}}.'
+  succeeded: '{{aggressor}} seized {{holding}} from {{defender}}.'
+  failed: "{{aggressor}}'s attempt to seize {{holding}} from {{defender}} came to nothing."
+  contested: '{{defender}} resolved to resist the seizure of {{holding}} by {{aggressor}}.'
+
+# v0.65 請求権 (Claim): legal claims a polity retains over territory it once held.
+claim:
+  created_seizure: '{{claimant}} retains a claim over {{holding}}, lost to seizure.'
+  created_war: '{{claimant}} retains a claim over {{holding}}, lost in war.'
+  created_contract: '{{claimant}} retains a claim over {{holding}}, lost as its land contract dissolved.'
+  expired: "{{claimant}}'s claim over {{holding}} has lapsed."
+
 # v0.35: display labels for battle event enums (battlefieldKind / result / avoidingSide).
 #   sim-layer params stay raw enum strings; eventRenderer resolves these at render time.
 #   battlefieldKind labels are battle-type names so the template "A {kind} broke out" reads

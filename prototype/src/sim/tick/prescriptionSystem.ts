@@ -13,6 +13,7 @@ import { createClaimFromLostTerritoryMut } from '../mutations/claimMutations'
 import { getSeizurePrescriptionRemainingWeeks } from '../selectors/realEstateSeizureSelectors'
 import { getPolityNameRefForEmit } from '../selectors/nameRefSelectors'
 import { WEEKS_PER_YEAR } from '../utils/timeUtils'
+import { buildClaimCreatedInput } from './seizureClaimEvents'
 
 // v0.53 §13: 押領・不履行が 20年争われなかったら既成事実化する (lastContestedWeek 方式)。
 //   seizure legalized → asset.owner = undefined (Holding 所属不動産へ戻る)。
@@ -148,7 +149,7 @@ export function runPrescriptionSystem(ctx: TickContext): TickContext {
     const keepContract = ws.landContracts[d.targetLandContractId]
     const dissolvedContractId = keepContract?.parentContractId
     if (dissolvedContractId !== undefined) {
-      createClaimFromLostTerritoryMut(
+      const claimId = createClaimFromLostTerritoryMut(
         ws,
         ctx.config,
         d.claimantPolityId,
@@ -157,6 +158,8 @@ export function runPrescriptionSystem(ctx: TickContext): TickContext {
         ctx.config.claimContractDissolvedStrength,
         ws.absoluteWeek,
       )
+      const createdClaim = ws.claims[claimId]
+      if (createdClaim) emitEvent(buildClaimCreatedInput(ws, createdClaim))
     }
     // spliceOutClaimantContract は immutable helper。全 slice 込みの新 state を返すため
     //   ws を丸ごと差し替える ([[project_mutable_draft_writeback_slices]])。

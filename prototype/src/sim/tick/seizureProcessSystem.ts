@@ -1,6 +1,8 @@
-import type { TickContext } from './context'
+import type { TickContext, CreateSimEventInput } from './context'
 import type { WorldState } from '../types/world'
 import type { SimulationConfig } from '../config/defaultConfig'
+import type { SimEvent } from '../types/event'
+import type { EventId } from '../types/ids'
 import type { SeizureProcess } from '../types/seizureProcess'
 import {
   updateSeizureProgressMut,
@@ -10,6 +12,12 @@ import {
 import { createPressureMut } from '../mutations/pressureMutations'
 import { calcPolityMilitaryPower } from '../selectors/militarySelectors'
 import { createLogger } from '../debug/logger'
+import {
+  buildSeizureSucceededInput,
+  buildSeizureFailedInput,
+  buildSeizureContestedInput,
+  buildClaimCreatedInput,
+} from './seizureClaimEvents'
 
 // v0.65 押領 (SeizureProcess): 毎週実行。active な SeizureProcess の週次進捗を積み上げ、
 // 成立 (effectiveProgress >= 100) / 失敗 (deadline 到達) / エスカレーション (防御側が外交劇/戦争へ
@@ -85,6 +93,25 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
     },
   }
 
+  const newEvents: SimEvent[] = []
+  let nextEventIndex = ctx.nextEventIndex
+  function emitEvent(input: CreateSimEventInput): void {
+    const id = `e-${ws.absoluteWeek}-${nextEventIndex}` as EventId
+    nextEventIndex++
+    newEvents.push({
+      id,
+      year: ws.currentYear,
+      weekOfYear: ws.currentWeekOfYear,
+      type: input.type,
+      importance: input.importance,
+      messageKey: input.messageKey,
+      messageParams: input.messageParams,
+      entityRefs: input.entityRefs ?? [],
+      reasons: input.reasons ?? [],
+      effects: input.effects ?? [],
+    })
+  }
+
   let changed = false
 
   for (const process of Object.values(ws.seizureProcesses)) {
@@ -94,6 +121,7 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
     if (absoluteWeek >= process.deadlineWeek) {
       resolveSeizureFailureMut(ws, process.id)
       changed = true
+      emitEvent(buildSeizureFailedInput(ws, process))
       log.log('SEIZURE', {
         seizureProcessId: process.id,
         holdingId: process.holdingId,
@@ -125,6 +153,7 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
 
     if (shouldEscalate) {
       escalateSeizureProcessMut(ws, updated, absoluteWeek)
+      emitEvent(buildSeizureContestedInput(ws, updated))
       log.log('SEIZURE', {
         seizureProcessId: updated.id,
         holdingId: updated.holdingId,
@@ -135,7 +164,10 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
     }
 
     if (effectiveProgress >= 100) {
-      resolveSeizureSuccessMut(ws, config, updated.id, absoluteWeek)
+      const claimId = resolveSeizureSuccessMut(ws, config, updated.id, absoluteWeek)
+      emitEvent(buildSeizureSucceededInput(ws, updated))
+      const claim = claimId ? ws.claims[claimId] : undefined
+      if (claim) emitEvent(buildClaimCreatedInput(ws, claim))
       log.log('SEIZURE', {
         seizureProcessId: updated.id,
         holdingId: updated.holdingId,
@@ -147,7 +179,7 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
 
   if (!changed) return ctx
 
-  return { ...ctx, state: ws }
+  return { ...ctx, state: ws, events: [...ctx.events, ...newEvents], nextEventIndex }
 }
 
 // 防御側がエスカレーションを決断した場合の処理: defender へ seizure_threat Pressure を発行し、

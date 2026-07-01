@@ -753,7 +753,7 @@ function handleTaskCompletionMut(
       ? getProjectStageType(targetProject.kind, targetProject.currentStageKey)
       : undefined
     if (targetStageType === 'preparatory') {
-      handlePreparatoryStageCompletionMut(ws, config, task.targetRef.id, outcome)
+      handlePreparatoryStageCompletionMut(ws, config, task.targetRef.id, outcome, emitEvent)
     } else {
       handleAdvanceProjectCompletionMut(ws, config, task.targetRef.id, outcome)
       // v0.65 Task 8: advance_seizure (execute_seizure の final stage task) が成功したら

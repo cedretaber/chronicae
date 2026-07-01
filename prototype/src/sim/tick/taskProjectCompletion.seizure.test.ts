@@ -87,7 +87,7 @@ describe('handlePreparatoryStageCompletionMut (execute_seizure -> SeizureProcess
       projects: { ...withProject.projects },
     }
 
-    handlePreparatoryStageCompletionMut(ws, defaultConfig, PROJECT_ID, 'success')
+    handlePreparatoryStageCompletionMut(ws, defaultConfig, PROJECT_ID, 'success', () => {})
 
     const updatedProject = ws.projects[PROJECT_ID] as ExecuteSeizureProject | undefined
     expect(updatedProject?.currentStageKey).toBe('execute_project')
@@ -143,7 +143,7 @@ describe('handlePreparatoryStageCompletionMut (execute_seizure -> SeizureProcess
       projects: { ...withProject.projects },
     }
 
-    handlePreparatoryStageCompletionMut(ws, defaultConfig, PROJECT_ID, 'success')
+    handlePreparatoryStageCompletionMut(ws, defaultConfig, PROJECT_ID, 'success', () => {})
 
     const updatedProject = ws.projects[PROJECT_ID] as ExecuteSeizureProject | undefined
     // stage still advances (preparatory success), but no new SeizureProcess is created

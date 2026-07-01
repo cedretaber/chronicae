@@ -276,6 +276,20 @@ land_contract_default:
   legalized: '{{occupier}}の{{province}}の所領が時効により{{claimant}}から独立した。'
   cancelled: '{{province}}の{{occupier}}による{{claimant}}への不履行が立ち消えになった。'
 
+# v0.65 押領 (SeizureProcess): 他勢力の所領を武力・策謀で奪取しようとする進行中プロセス。
+seizure:
+  started: '{{aggressor}}が{{defender}}から{{holding}}の押領を開始した。'
+  succeeded: '{{aggressor}}が{{defender}}から{{holding}}を押領した。'
+  failed: '{{aggressor}}による{{defender}}の{{holding}}への押領は不発に終わった。'
+  contested: '{{defender}}は{{aggressor}}による{{holding}}の押領に対し徹底抗戦を決意した。'
+
+# v0.65 請求権 (Claim): かつて所領を失った勢力が保持する法的請求権。
+claim:
+  created_seizure: '{{claimant}}は押領で失った{{holding}}への請求権を保持している。'
+  created_war: '{{claimant}}は戦争で失った{{holding}}への請求権を保持している。'
+  created_contract: '{{claimant}}は契約解消で失った{{holding}}への請求権を保持している。'
+  expired: '{{claimant}}が持つ{{holding}}への請求権が失効した。'
+
 # v0.35: battle event の enum 表示ラベル (battlefieldKind / result / avoidingSide)。
 #   sim 層の params は raw enum 文字列のまま。表示時に eventRenderer がここを参照する。
 #   battlefieldKind は戦闘類型名（〜戦）として記述する。terrain (detail.terrain_value) とは

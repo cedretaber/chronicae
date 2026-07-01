@@ -15,6 +15,7 @@ import { resolveLandContractDefaultState } from '../mutations/landContractDefaul
 import { createClaimFromLostTerritoryMut } from '../mutations/claimMutations'
 import { resolveSeizureSuccessMut, resolveSeizureFailureMut } from '../mutations/seizureMutations'
 import { emitWarOutcome, emitWarEnded, emitPeaceSettlementApplied } from './warEvents'
+import { emitSeizureSucceeded, emitSeizureFailed, emitClaimCreated } from './seizureClaimEvents'
 import { spawnWarDamageCrisis } from './crisisSystem'
 import { awardWarOutcomeCtx } from '../helpers/awardHelpers'
 import { establishCommonwealth, suppressRevolt } from '../mutations/worldStructureMutations'
@@ -200,12 +201,24 @@ function applySeizureResolution(
     },
     holdingTerminalPolityCache: { ...state.holdingTerminalPolityCache },
   }
+  const process = state.seizureProcesses[seizureProcessId]
   if (success) {
-    resolveSeizureSuccessMut(draft, ctx.config, seizureProcessId, state.absoluteWeek)
-  } else {
-    resolveSeizureFailureMut(draft, seizureProcessId)
+    const claimId = resolveSeizureSuccessMut(
+      draft,
+      ctx.config,
+      seizureProcessId,
+      state.absoluteWeek,
+    )
+    let nextCtx: TickContext = { ...ctx, state: draft }
+    if (process) nextCtx = emitSeizureSucceeded(nextCtx, process)
+    const claim = claimId ? draft.claims[claimId] : undefined
+    if (claim) nextCtx = emitClaimCreated(nextCtx, claim)
+    return nextCtx
   }
-  return { ...ctx, state: draft }
+  resolveSeizureFailureMut(draft, seizureProcessId)
+  let nextCtx: TickContext = { ...ctx, state: draft }
+  if (process) nextCtx = emitSeizureFailed(nextCtx, process)
+  return nextCtx
 }
 
 // v0.65 Claim §Task4: 戦争で領地を失った側 (旧 holder) に war_loss Claim を生成する。
@@ -228,7 +241,7 @@ function addWarLossClaim(
     },
     nextClaimId: state.nextClaimId,
   }
-  createClaimFromLostTerritoryMut(
+  const claimId = createClaimFromLostTerritoryMut(
     nextState,
     ctx.config,
     claimantPolityId,
@@ -237,7 +250,10 @@ function addWarLossClaim(
     ctx.config.claimWarLossStrength,
     state.absoluteWeek,
   )
-  return { ...ctx, state: nextState }
+  let nextCtx: TickContext = { ...ctx, state: nextState }
+  const claim = nextState.claims[claimId]
+  if (claim) nextCtx = emitClaimCreated(nextCtx, claim)
+  return nextCtx
 }
 
 // §8.3 / §8.5 / §8.6: attacker 勝利 → WarGoal を実行 (失敗時は §8.8 stale 安全終結)。
