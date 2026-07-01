@@ -1570,6 +1570,24 @@ export type SimulationConfig = {
   realEstateSeizureEnforceResistanceThreshold: number
   landContractDefaultEnforcePowerThreshold: number
   terminalObligationRetentionWeeks: number
+  // --- 押領 (Seizure) ---
+  seizureDeadlineWeeks: number
+  seizureBaseProgressPerTask: number
+  seizureClaimBonus: number
+  seizureAdjacentHoldingBonus: number
+  seizureMilitaryPowerWeight: number
+  seizureAbilityWeight: number
+  seizureAutoEscalationThreshold: number
+  seizureCapitulationPowerRatio: number
+  // --- 請求権 (Claim) ---
+  claimStrengthDecayPerYear: number
+  claimSeizureLossStrength: number
+  claimWarLossStrength: number
+  claimContractDissolvedStrength: number
+  // --- 方針分離 ---
+  aggressiveExpansionAmbitionWeight: number
+  aggressiveExpansionClaimBonus: number
+  aggressiveExpansionMilitaryThreshold: number
   // v0.61 商会・交易システム (§23)。初期値はバランス調整前提の仮置き。
   // worldgen 商会 seed と全 merchant system のマスタースイッチ。OFF (false) で worldgen は
   //   商会を seed せず全 merchant system が自然 no-op になり、pre-v0.61 と完全に bit-identical
@@ -3302,6 +3320,24 @@ export const defaultConfig: SimulationConfig = {
   realEstateSeizureEnforceResistanceThreshold: 40,
   landContractDefaultEnforcePowerThreshold: 40,
   terminalObligationRetentionWeeks: 48,
+  // --- 押領 (Seizure) ---
+  seizureDeadlineWeeks: 96,
+  seizureBaseProgressPerTask: 5,
+  seizureClaimBonus: 1.5,
+  seizureAdjacentHoldingBonus: 1.2,
+  seizureMilitaryPowerWeight: 0.3,
+  seizureAbilityWeight: 0.2,
+  seizureAutoEscalationThreshold: 80,
+  seizureCapitulationPowerRatio: 3.0,
+  // --- 請求権 (Claim) ---
+  claimStrengthDecayPerYear: 5,
+  claimSeizureLossStrength: 90,
+  claimWarLossStrength: 70,
+  claimContractDissolvedStrength: 50,
+  // --- 方針分離 ---
+  aggressiveExpansionAmbitionWeight: 20,
+  aggressiveExpansionClaimBonus: 15,
+  aggressiveExpansionMilitaryThreshold: 1.5,
   // v0.61 商会・交易システム (§23)。長期実行で調整する仮値。
   merchantSystemEnabled: true,
   merchantCompanyTradeRouteSlotsPerHeadquartersLevel: 4,
