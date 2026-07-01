@@ -462,7 +462,7 @@ export type UpgradeTradeRouteProject = BaseProject & {
 export type ExecuteSeizureProject = BaseProject & {
   kind: 'execute_seizure'
   owner: { kind: 'polity'; id: PolityId }
-  seizureProcessId: SeizureProcessId
+  seizureProcessId?: SeizureProcessId
   holdingId: HoldingId
   defenderPolityId: PolityId
 }
@@ -471,7 +471,7 @@ export type ExecuteSeizureProject = BaseProject & {
 export type CounterSeizureProject = BaseProject & {
   kind: 'counter_seizure'
   owner: { kind: 'polity'; id: PolityId }
-  seizureProcessId: SeizureProcessId
+  seizureProcessId?: SeizureProcessId
   holdingId: HoldingId
   aggressorPolityId: PolityId
 }
