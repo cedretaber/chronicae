@@ -1,5 +1,5 @@
 import type { TickContext } from './context'
-import type { WarId, PolityId } from '../types/ids'
+import type { WarId, PolityId, HoldingId } from '../types/ids'
 import type { War, WarGoal, ChangeContractTaxRateWarGoal } from '../types/war'
 import type { WorldState } from '../types/world'
 import { getWarPrimaryAttacker, getWarPrimaryDefender } from '../mutations/warMutations'
@@ -12,6 +12,7 @@ import {
 } from '../mutations/landContractMutations'
 import { getHoldingLandContractChain } from '../selectors/landContractSelectors'
 import { resolveLandContractDefaultState } from '../mutations/landContractDefaultMutations'
+import { createClaimFromLostTerritoryMut } from '../mutations/claimMutations'
 import { emitWarOutcome, emitWarEnded, emitPeaceSettlementApplied } from './warEvents'
 import { spawnWarDamageCrisis } from './crisisSystem'
 import { awardWarOutcomeCtx } from '../helpers/awardHelpers'
@@ -148,6 +149,38 @@ function applyTaxGoalCore(
   }
 }
 
+// v0.65 Claim §Task4: 戦争で領地を失った側 (旧 holder) に war_loss Claim を生成する。
+//   このファイルは mutable draft パターンではなく immutable ctx.state 更新なので、
+//   claims/claimIndex/nextClaimId の slice をここで clone してから Mut 呼び出しに渡す
+//   ([[project_mutable_draft_writeback_slices]])。
+function addWarLossClaim(
+  ctx: TickContext,
+  claimantPolityId: PolityId,
+  holdingId: HoldingId,
+  warId: WarId,
+): TickContext {
+  const state = ctx.state
+  const nextState: WorldState = {
+    ...state,
+    claims: { ...state.claims },
+    claimIndex: {
+      byClaimant: { ...state.claimIndex.byClaimant },
+      byHolding: { ...state.claimIndex.byHolding },
+    },
+    nextClaimId: state.nextClaimId,
+  }
+  createClaimFromLostTerritoryMut(
+    nextState,
+    ctx.config,
+    claimantPolityId,
+    holdingId,
+    { kind: 'war_loss', warId },
+    ctx.config.claimWarLossStrength,
+    state.absoluteWeek,
+  )
+  return { ...ctx, state: nextState }
+}
+
 // §8.3 / §8.5 / §8.6: attacker 勝利 → WarGoal を実行 (失敗時は §8.8 stale 安全終結)。
 function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
   const war = ctx.state.wars[warId]
@@ -173,9 +206,11 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
       return settleWhitePeace(ctx, warId)
     }
     // transfer 経路は mutation が LAND_CONTRACT_CONQUERED 等を内部発行済み (重複させない)。
-    let next = patchWar(r.value.ctx, warId, {
+    // v0.65 Claim §Task4: 旧 holder (敗者) に war_loss Claim を残す。
+    const withClaim = addWarLossClaim(r.value.ctx, goal.fromPolityId, goal.holdingId, war.id)
+    let next = patchWar(withClaim, warId, {
       status: 'attacker_won',
-      endedWeek: r.value.ctx.state.absoluteWeek,
+      endedWeek: withClaim.state.absoluteWeek,
     })
     const w = next.state.wars[warId]
     if (w) next = awardWarOutcomeCtx(emitWarOutcome(next, w, true), w)
