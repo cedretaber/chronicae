@@ -803,6 +803,52 @@ function buildProjectFieldsForAim(
         currentStageKey: getInitialProjectStageKey('withhold_land_contract_tax'),
       }
     }
+    // v0.65 押領: aim owner (aggressor) が隣接 Province の他 Polity 保有 Holding を奪取する。
+    //   対象 holding は goalSelectors の候補生成と同じ holdingTerminalPolityCache で defender を
+    //   確定する。SeizureProcess 自体は execute_project stage 完了時 (後続タスク) に
+    //   createSeizureProcessMut で生成するため、ここでは Project の骨組み (holdingId /
+    //   defenderPolityId) のみを組み立てる。
+    case 'execute_seizure': {
+      if (aim.owner.kind !== 'polity') return undefined
+      const holdingId = aim.target?.kind === 'holding' ? aim.target.id : undefined
+      if (!holdingId) return undefined
+      const defenderPolityId = ws.holdingTerminalPolityCache[holdingId]
+      if (!defenderPolityId || (defenderPolityId as string) === (aim.owner.id as string)) {
+        return undefined
+      }
+      const refKey = `holding:${holdingId}`
+      const existingPids = ws.projectIndex.byRelatedEntity[refKey] ?? []
+      const hasActiveSeizure = existingPids.some((pid) => {
+        const p = ws.projects[pid]
+        return p && p.kind === 'execute_seizure' && p.status === 'active'
+      })
+      if (hasActiveSeizure) return undefined
+      return {
+        holdingId,
+        defenderPolityId,
+        currentStageKey: getInitialProjectStageKey('execute_seizure'),
+      }
+    }
+    // v0.65 押領対抗: resist_seizure aim (defender) から counter_seizure Project を組み立てる。
+    //   resist_seizure aim を生成する system はまだ存在しない (後続タスクの seizure_threat
+    //   Pressure 経由になる予定) が、型・stage sequence は既に用意されているため execute_seizure
+    //   と対称に実装しておく。
+    case 'counter_seizure': {
+      if (aim.owner.kind !== 'polity') return undefined
+      const holdingId = aim.target?.kind === 'holding' ? aim.target.id : undefined
+      if (!holdingId) return undefined
+      const seizureProcessId = ws.seizureProcessIndex.byHolding[holdingId as string]
+      if (!seizureProcessId) return undefined
+      const seizureProcess = ws.seizureProcesses[seizureProcessId]
+      if (!seizureProcess || seizureProcess.status !== 'active') return undefined
+      if ((seizureProcess.defenderPolityId as string) !== (aim.owner.id as string)) return undefined
+      return {
+        holdingId,
+        aggressorPolityId: seizureProcess.aggressorPolityId,
+        seizureProcessId,
+        currentStageKey: getInitialProjectStageKey('counter_seizure'),
+      }
+    }
     default:
       return { currentStageKey: getInitialProjectStageKey(projectKind as ProjectKind) }
   }

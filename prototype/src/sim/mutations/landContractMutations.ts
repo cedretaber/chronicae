@@ -286,6 +286,44 @@ export type LandContractTransferPlan =
   | { kind: 'create_child'; parentContractId: LandContractId }
   | { kind: 'insert_below'; belowContractId: LandContractId }
 
+// planLandContractTransfer の結果 (noop 以外) を実際に適用する。applyLandContractTransferGoal
+// (ctx 版) と v0.65 押領の resolveSeizureSuccessMut (draft 版、seizureMutations.ts) の両方から
+// 呼ばれる共有実装。event 発行は行わない (呼び出し側の責務)。
+export function applyLandContractTransferPlan(
+  state: WorldState,
+  plan: Exclude<LandContractTransferPlan, { kind: 'noop' }>,
+  params: {
+    holdingId: HoldingId
+    toPolityId: PolityId
+    provinceId: ProvinceId
+  },
+): WorldState {
+  switch (plan.kind) {
+    case 'swap_grantee':
+      return transferLandContractGrantee(state, plan.contractId, params.toPolityId)
+    case 'create_child':
+      return createChildLandContract(state, {
+        provinceId: params.provinceId,
+        parentContractId: plan.parentContractId,
+        granteePolityId: params.toPolityId,
+        taxRateToGrantor: 0.3,
+        holdingId: params.holdingId,
+      }).state
+    case 'insert_below':
+      return insertIntermediateLandContract(state, {
+        provinceId: params.provinceId,
+        belowContractId: plan.belowContractId,
+        newGranteePolityId: params.toPolityId,
+        taxRateToGrantor: 0.3,
+        holdingId: params.holdingId,
+      }).state
+    default: {
+      const _exhaustive: never = plan
+      throw new Error(`applyLandContractTransferPlan: unexpected plan ${String(_exhaustive)}`)
+    }
+  }
+}
+
 // §6.5 transfer 適用可否 + 適用プランの「単一の真実」。validation (rank invariant 等) と分岐判断を
 // ここに集約し、applyLandContractTransferGoal は本プランを実行するだけにする。canTransferLandContract
 // は本関数の .ok ラッパーで、war creation / play 生成の事前ゲートが同一ロジックを共有する
@@ -460,37 +498,11 @@ export function applyLandContractTransferGoal(
   const provinceId = holding.provinceId
   const fromPolityId = input.fromPolityId
 
-  let newState: WorldState
-  switch (plan.value.kind) {
-    case 'swap_grantee':
-      newState = transferLandContractGrantee(state, plan.value.contractId, input.toPolityId)
-      break
-    case 'create_child':
-      newState = createChildLandContract(state, {
-        provinceId,
-        parentContractId: plan.value.parentContractId,
-        granteePolityId: input.toPolityId,
-        taxRateToGrantor: 0.3,
-        holdingId: input.holdingId,
-      }).state
-      break
-    case 'insert_below':
-      newState = insertIntermediateLandContract(state, {
-        provinceId,
-        belowContractId: plan.value.belowContractId,
-        newGranteePolityId: input.toPolityId,
-        taxRateToGrantor: 0.3,
-        holdingId: input.holdingId,
-      }).state
-      break
-    default: {
-      const _exhaustive: never = plan.value
-      return err({
-        code: 'INTEGRITY_VIOLATION',
-        message: `applyLandContractTransferGoal: unexpected plan ${String(_exhaustive)}`,
-      })
-    }
-  }
+  const newState = applyLandContractTransferPlan(state, plan.value, {
+    holdingId: input.holdingId,
+    toPolityId: input.toPolityId,
+    provinceId,
+  })
   let nextCtx: TickContext = { ...ctx, state: newState }
 
   const fromRef = getPolityNameRefForEmit(state, fromPolityId)

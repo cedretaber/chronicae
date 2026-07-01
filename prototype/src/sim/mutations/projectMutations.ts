@@ -196,6 +196,11 @@ export function aimKindToProjectKind(aimKind: AimKind): ProjectKind | undefined 
       return 'seize_real_estate_income'
     case 'withhold_overlord_tax':
       return 'withhold_land_contract_tax'
+    // v0.65 押領・押領対抗 (§2.7)
+    case 'seize_holding':
+      return 'execute_seizure'
+    case 'resist_seizure':
+      return 'counter_seizure'
     default:
       return undefined
   }
