@@ -1579,6 +1579,10 @@ export type SimulationConfig = {
   seizureAbilityWeight: number
   seizureAutoEscalationThreshold: number
   seizureCapitulationPowerRatio: number
+  // v0.65 Task 8: advance_seizure task 完了 (成功) 時の SeizureProcess 進捗ボーナス。
+  //   週次 progressRate (seizureBaseProgressPerTask 由来, §createSeizureProcessMut) とは別チャネル。
+  //   同じ base 定数を使うと二重計上になるため、独立の (小さめの) 値を持つ。
+  seizureTaskCompletionBonus: number
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: number
   claimSeizureLossStrength: number
@@ -3329,6 +3333,7 @@ export const defaultConfig: SimulationConfig = {
   seizureAbilityWeight: 0.2,
   seizureAutoEscalationThreshold: 80,
   seizureCapitulationPowerRatio: 3.0,
+  seizureTaskCompletionBonus: 3,
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: 5,
   claimSeizureLossStrength: 90,

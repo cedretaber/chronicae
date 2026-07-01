@@ -51,6 +51,7 @@ import {
   handlePrepareProjectCompletionMut,
   handleAdvanceProjectCompletionMut,
   handlePreparatoryStageCompletionMut,
+  applySeizureTaskCompletionBonusMut,
 } from './taskProjectCompletion'
 
 // --- Types ---
@@ -755,6 +756,11 @@ function handleTaskCompletionMut(
       handlePreparatoryStageCompletionMut(ws, config, task.targetRef.id, outcome)
     } else {
       handleAdvanceProjectCompletionMut(ws, config, task.targetRef.id, outcome)
+      // v0.65 Task 8: advance_seizure (execute_seizure の final stage task) が成功したら
+      //   SeizureProcess にもボーナスを加算する (週次 rate 加算とは別の追加チャネル)。
+      if (outcome === 'success' && targetProject) {
+        applySeizureTaskCompletionBonusMut(ws, config, targetProject, personId)
+      }
     }
     createActivityLogMut(ws, config, personId, task, outcome)
     removeTaskMut(ws, task.id)
@@ -888,6 +894,17 @@ export function runTaskSystem(ctx: TickContext): TickContext {
       byRelatedEntity: { ...ctx.state.projectIndex.byRelatedEntity },
     },
     diplomaticPlays: { ...ctx.state.diplomaticPlays },
+    // v0.65 Task 8: handlePreparatoryStageCompletionMut (execute_seizure の stage 遷移時) が
+    //   createSeizureProcessMut を、advance_seizure task 完了時が updateSeizureProgressMut を
+    //   このシステム内から呼ぶため、in-place mutation を避けるためスライスを clone する
+    //   ([[project_mutable_draft_writeback_slices]])。claims/claimIndex は read-only 参照のみ
+    //   (claimId ボーナス lookup) なので clone 不要。
+    seizureProcesses: { ...ctx.state.seizureProcesses },
+    seizureProcessIndex: {
+      byHolding: { ...ctx.state.seizureProcessIndex.byHolding },
+      byAggressor: { ...ctx.state.seizureProcessIndex.byAggressor },
+      byDefender: { ...ctx.state.seizureProcessIndex.byDefender },
+    },
     personActivityLogs: { ...ctx.state.personActivityLogs },
     personActivityLogIndex: {
       ...ctx.state.personActivityLogIndex,

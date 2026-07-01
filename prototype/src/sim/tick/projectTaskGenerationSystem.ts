@@ -45,6 +45,9 @@ const PREPARATORY_TASK_KIND_MAP: Record<string, TaskKind> = {
   'enforce_obligation:prepare_argument': 'prepare_argument',
   // v0.53 Phase 4: LandContractDefault 強制 (diplomatic)
   'enforce_land_contract_default:prepare_argument': 'prepare_argument',
+  // v0.65 Task 8: 押領 (seize_real_estate_income と同型の prepare_argument → execute_project)。
+  //   counter_seizure は Task 8 では resist_seizure Aim 生成を見送るため未登録 (発生し得ない)。
+  'execute_seizure:prepare_argument': 'prepare_argument',
   // v0.47 §3.6: petition 系 Project の preparatory stage は汎用 prepare_project / advance_project に
   //   落とす (未登録だと projectTaskGenerationSystem が task を生成せず stall するため明示登録が必須)。
   //   stage 前進は task kind ではなく stage type で駆動される (taskSystem の project 完了 routing)。
@@ -119,12 +122,16 @@ export function runProjectTaskGenerationSystem(ctx: TickContext): TickContext {
       )
       continue
     } else {
-      taskKind = 'advance_project'
+      // v0.65 Task 8: execute_seizure の final stage (execute_project) は専用 task kind
+      //   (advance_seizure) で進める。押領は指揮 (command) による実力行使であり、汎用
+      //   advance_project とは別種の行為として task 完了フックから識別できる必要がある
+      //   (taskSystem.ts の SeizureProcess 進捗ボーナス付与)。
+      taskKind = project.kind === 'execute_seizure' ? 'advance_seizure' : 'advance_project'
 
       let hasActiveAdvanceTask = false
       for (const tid of taskIds) {
         const t = ws.tasks[tid]
-        if (t && t.status === 'active' && t.kind === 'advance_project') {
+        if (t && t.status === 'active' && t.kind === taskKind) {
           hasActiveAdvanceTask = true
           break
         }
