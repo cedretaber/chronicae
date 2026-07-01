@@ -1,6 +1,7 @@
 # GoalKind translations (en)
 polity:
-  external_expansion: External Expansion
+  aggressive_expansion: Aggressive Expansion
+  diplomatic_expansion: Diplomatic Expansion
   internal_development: Internal Development
 house:
   expand_power_base: Expand Power Base

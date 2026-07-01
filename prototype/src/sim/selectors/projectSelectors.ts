@@ -859,6 +859,8 @@ function getProjectRoleForAim(aim: Aim): AppliedRoleKey {
       return 'stewardship'
     case 'consolidate_province_holdings':
     case 'seize_weak_remote_holdings':
+    case 'seize_holding':
+      // v0.65 押領: 武力による Holding 奪取も既存の武力拡張系 aim と同じ role
       return 'warCommand'
     case 'improve_owned_contract_terms':
     case 'demand_tax_increase_from_vassal':
@@ -866,7 +868,8 @@ function getProjectRoleForAim(aim: Aim): AppliedRoleKey {
     case 'eliminate_vassal_contract':
       return 'stewardship'
     case 'acquire_political_right':
-    case 'steer_polity_external_expansion':
+    case 'steer_polity_diplomatic_expansion':
+    case 'steer_polity_aggressive_expansion':
     case 'steer_polity_internal_development':
       return 'diplomacy'
     case 'patronize_artist':

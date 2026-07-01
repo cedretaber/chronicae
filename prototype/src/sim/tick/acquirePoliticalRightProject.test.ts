@@ -233,12 +233,22 @@ describe('acquire_political_right aim generation gate (§13.3)', () => {
       ...defaultConfig,
       acquirePoliticalRightMaxInfluencePercent: 1000,
     }
-    // pickHouseAim は重み付き抽選のため、競合する steer slot を除外して決定化する
-    const steerSlot = aimSlotKey('steer_polity_external_expansion', {
+    // pickHouseAim は重み付き抽選のため、競合する steer slot (diplomatic/aggressive 両方) を除外して決定化する
+    const steerSlot = aimSlotKey('steer_polity_diplomatic_expansion', {
       kind: 'polity',
       id: polityId,
     })
-    const picked = pickAimForGoal(state, config, makeGoal(), createRng('t'), new Set([steerSlot]))
+    const aggressiveSteerSlot = aimSlotKey('steer_polity_aggressive_expansion', {
+      kind: 'polity',
+      id: polityId,
+    })
+    const picked = pickAimForGoal(
+      state,
+      config,
+      makeGoal(),
+      createRng('t'),
+      new Set([steerSlot, aggressiveSteerSlot]),
+    )
     expect(picked?.kind).toBe('acquire_political_right')
     expect(picked?.target?.kind).toBe('political_right_target')
 
@@ -249,7 +259,7 @@ describe('acquire_political_right aim generation gate (§13.3)', () => {
       config,
       makeGoal(),
       createRng('t'),
-      new Set([slot, steerSlot]),
+      new Set([slot, steerSlot, aggressiveSteerSlot]),
     )
     if (second?.kind === 'acquire_political_right') {
       expect(aimSlotKey('acquire_political_right', second.target)).not.toBe(slot)
@@ -270,8 +280,11 @@ describe('acquire_political_right aim generation gate (§13.3)', () => {
   it('does not generate the aim for a fully-dominant owner (upper gate, default config)', () => {
     const state = makeState() // 唯一の landed house → influence ≈ 100% ≥ 70
     const picked = pickAimForGoal(state, defaultConfig, makeGoal(), createRng('t'))
-    // acquire は上限ゲートで消え、steer のみが候補に残る
-    expect(picked?.kind).toBe('steer_polity_external_expansion')
+    // acquire は上限ゲートで消え、steer (diplomatic/aggressive のいずれか) のみが候補に残る
+    expect(
+      picked?.kind === 'steer_polity_diplomatic_expansion' ||
+        picked?.kind === 'steer_polity_aggressive_expansion',
+    ).toBe(true)
   })
 })
 
@@ -498,12 +511,22 @@ describe('collectAcquireRightCandidatePolityIds (acquire 開放)', () => {
       deadlineWeek: 480,
       reasonIds: [],
     } as unknown as Goal
-    // steer (owned polity = V のみ) を除外して acquire を決定化
-    const steerSlot = aimSlotKey('steer_polity_external_expansion', {
+    // steer (owned polity = V のみ, diplomatic/aggressive 両方) を除外して acquire を決定化
+    const steerSlot = aimSlotKey('steer_polity_diplomatic_expansion', {
       kind: 'polity',
       id: vassalPolityId,
     })
-    const picked = pickAimForGoal(state, config, goal, createRng('t'), new Set([steerSlot]))
+    const aggressiveSteerSlot = aimSlotKey('steer_polity_aggressive_expansion', {
+      kind: 'polity',
+      id: vassalPolityId,
+    })
+    const picked = pickAimForGoal(
+      state,
+      config,
+      goal,
+      createRng('t'),
+      new Set([steerSlot, aggressiveSteerSlot]),
+    )
     expect(picked?.kind).toBe('acquire_political_right')
     const target = picked!.target as Extract<EntityRef, { kind: 'political_right_target' }>
     expect(target.kind).toBe('political_right_target')

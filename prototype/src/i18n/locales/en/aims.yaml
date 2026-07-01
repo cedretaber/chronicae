@@ -10,9 +10,11 @@ polity:
   eliminate_vassal_contract: Eliminate Vassal Contract
   seek_rank_promotion: Petition for Rank Promotion
   seize_vulnerable_real_estate_income: Seize Estate Income
+  seize_holding: Seize Holding
 house:
   acquire_political_right: Acquire Political Right
-  steer_polity_external_expansion: Steer Polity Toward Expansion
+  steer_polity_diplomatic_expansion: Steer Polity Toward Diplomatic Expansion
+  steer_polity_aggressive_expansion: Steer Polity Toward Aggressive Expansion
   steer_polity_internal_development: Steer Polity Toward Development
   patronize_artist: Patronize an Artist
   commission_chronicle: Commission a Chronicle

@@ -48,7 +48,12 @@ export type EntityRef =
   | { kind: 'ability'; ability: AbilityKey }
 
 // --- Goal ---
-export type PolityGoalKind = 'external_expansion' | 'internal_development'
+// v0.65 押領: external_expansion を diplomatic_expansion (交渉的拡張) と
+//   aggressive_expansion (武力・押領による拡張) に分割。
+export type PolityGoalKind =
+  | 'aggressive_expansion'
+  | 'diplomatic_expansion'
+  | 'internal_development'
 export type HouseGoalKind =
   | 'expand_power_base'
   | 'preserve_power_base'
@@ -118,7 +123,7 @@ export type PolityAimKind =
 export type HouseAimKind =
   // v0.42 §13.2: 具体的な政治権利の取得 (influence は read-model — 旧 increase_polity_share の置換)
   | 'acquire_political_right'
-  | 'steer_polity_external_expansion'
+  | 'steer_polity_diplomatic_expansion'
   | 'steer_polity_internal_development'
   | 'patronize_artist'
   | 'commission_chronicle'

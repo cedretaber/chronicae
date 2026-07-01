@@ -155,7 +155,8 @@ export function aimKindToProjectKind(aimKind: AimKind): ProjectKind | undefined 
     case 'demand_tax_increase_from_vassal':
     case 'eliminate_vassal_contract':
       return 'demand_tax_increase'
-    case 'steer_polity_external_expansion':
+    case 'steer_polity_diplomatic_expansion':
+    case 'steer_polity_aggressive_expansion':
     case 'steer_polity_internal_development':
       return 'promote_policy_shift'
     case 'patronize_artist':

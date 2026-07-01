@@ -49,7 +49,7 @@ describe('aimSlotKey', () => {
   it('同 target でも kind が違えば別スロット', () => {
     const polity: EntityRef = { kind: 'polity', id: createPolityId('c', 3) }
     expect(aimSlotKey('steer_polity_internal_development', polity)).not.toBe(
-      aimSlotKey('steer_polity_external_expansion', polity),
+      aimSlotKey('steer_polity_diplomatic_expansion', polity),
     )
   })
 
@@ -62,8 +62,8 @@ describe('aimSlotKey', () => {
 
   it('target あり vs なしは衝突しない', () => {
     const polity: EntityRef = { kind: 'polity', id: createPolityId('c', 5) }
-    expect(aimSlotKey('steer_polity_external_expansion', polity)).not.toBe(
-      aimSlotKey('steer_polity_external_expansion'),
+    expect(aimSlotKey('steer_polity_diplomatic_expansion', polity)).not.toBe(
+      aimSlotKey('steer_polity_diplomatic_expansion'),
     )
   })
 })
