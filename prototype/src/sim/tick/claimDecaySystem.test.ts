@@ -89,15 +89,15 @@ describe('runClaimDecaySystem', () => {
     expect(decayed?.strength).toBe(0)
   })
 
-  it('marks a claim as voided when the claimant polity is inactive', () => {
+  it('keeps claims active when the claimant polity is inactive (territory lost = claim still valid)', () => {
     const claim = makeClaim({ strength: 100 })
     const ctx = makeCtx(makeState([claim], false))
 
     const result = runClaimDecaySystem(ctx)
 
     const decayed = result.state.claims[claim.id]
-    expect(decayed?.status).toBe('voided')
-    expect(decayed?.strength).toBe(100)
+    expect(decayed?.status).toBe('active')
+    expect(decayed?.strength).toBe(100 - ctx.config.claimStrengthDecayPerYear)
   })
 
   it('marks a claim as voided when the claimant polity no longer exists', () => {

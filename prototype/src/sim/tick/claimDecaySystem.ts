@@ -5,7 +5,8 @@ import type { EventId } from '../types/ids'
 import { buildClaimExpiredInput } from './seizureClaimEvents'
 
 // v0.65 Claim 年次減衰: active な Claim の strength を毎年 claimStrengthDecayPerYear だけ減らす。
-//   strength が 0 以下になったら expired、claimant polity が消滅/非 active になったら voided にする。
+//   strength が 0 以下になったら expired、claimant polity が完全消滅 (abolish) したら voided にする。
+//   inactive polity の Claim は維持する — 領土を失ったからこそ請求権に意味がある。
 //   exercised/expired/voided の Claim は既に確定状態なので触らない。
 export function runClaimDecaySystem(ctx: TickContext): TickContext {
   const { state, config } = ctx
@@ -39,7 +40,7 @@ export function runClaimDecaySystem(ctx: TickContext): TickContext {
     if (!claim || claim.status !== 'active') continue
 
     const polity = state.polities[claim.claimantPolityId]
-    if (!polity || !polity.active) {
+    if (!polity) {
       nextClaims[id] = { ...claim, status: 'voided' }
       changed = true
       continue
