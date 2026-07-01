@@ -1,5 +1,5 @@
 import type { TickContext } from './context'
-import type { WarId, PolityId, HoldingId } from '../types/ids'
+import type { WarId, PolityId, HoldingId, SeizureProcessId } from '../types/ids'
 import type { War, WarGoal, ChangeContractTaxRateWarGoal } from '../types/war'
 import type { WorldState } from '../types/world'
 import { getWarPrimaryAttacker, getWarPrimaryDefender } from '../mutations/warMutations'
@@ -13,6 +13,7 @@ import {
 import { getHoldingLandContractChain } from '../selectors/landContractSelectors'
 import { resolveLandContractDefaultState } from '../mutations/landContractDefaultMutations'
 import { createClaimFromLostTerritoryMut } from '../mutations/claimMutations'
+import { resolveSeizureSuccessMut, resolveSeizureFailureMut } from '../mutations/seizureMutations'
 import { emitWarOutcome, emitWarEnded, emitPeaceSettlementApplied } from './warEvents'
 import { spawnWarDamageCrisis } from './crisisSystem'
 import { awardWarOutcomeCtx } from '../helpers/awardHelpers'
@@ -70,6 +71,21 @@ function settleDefenderWon(ctx: TickContext, warId: WarId): TickContext {
     const w = next.state.wars[warId]
     // v0.44 §8: 勝者 = defender 側に成功評価
     return w ? awardWarOutcomeCtx(emitWarOutcome(next, w, false), w) : next
+  }
+
+  // v0.65 押領: defender won = 押領 aggressor 勝利 = 押領成功
+  const seizureGoal = war.warGoals.find((g) => g.kind === 'resolve_seizure')
+  if (seizureGoal && seizureGoal.kind === 'resolve_seizure') {
+    const sp = ctx.state.seizureProcesses[seizureGoal.seizureProcessId]
+    if (!sp || sp.status !== 'contested') return settleWhitePeace(ctx, warId)
+    const successState = applySeizureResolution(ctx, seizureGoal.seizureProcessId, true)
+    let next2 = patchWar(successState, warId, {
+      status: 'defender_won',
+      endedWeek: successState.state.absoluteWeek,
+    })
+    const w2 = next2.state.wars[warId]
+    if (w2) next2 = awardWarOutcomeCtx(emitWarOutcome(next2, w2, false), w2)
+    return next2
   }
 
   const next = patchWar(ctx, warId, { status: 'defender_won', endedWeek: ctx.state.absoluteWeek })
@@ -147,6 +163,49 @@ function applyTaxGoalCore(
     ctx: { ...ctx, state: eliminateContractFromChain(state, goal.landContractId) },
     applied: true,
   }
+}
+
+// v0.65 Task9: 押領の戦争決着。immutable ctx パターンから mutable Mut を呼ぶための clone wrapper。
+//   success=true → resolveSeizureSuccessMut (土地移転 + Claim 生成)
+//   success=false → resolveSeizureFailureMut (押領撤回)
+function applySeizureResolution(
+  ctx: TickContext,
+  seizureProcessId: SeizureProcessId,
+  success: boolean,
+): TickContext {
+  const state = ctx.state
+  const draft: WorldState = {
+    ...state,
+    seizureProcesses: { ...state.seizureProcesses },
+    seizureProcessIndex: {
+      byHolding: { ...state.seizureProcessIndex.byHolding },
+      byAggressor: { ...state.seizureProcessIndex.byAggressor },
+      byDefender: { ...state.seizureProcessIndex.byDefender },
+    },
+    holdings: { ...state.holdings },
+    claims: { ...state.claims },
+    claimIndex: {
+      byClaimant: { ...state.claimIndex.byClaimant },
+      byHolding: { ...state.claimIndex.byHolding },
+    },
+    nextClaimId: state.nextClaimId,
+    projects: { ...state.projects },
+    projectIndex: { ...state.projectIndex },
+    landContracts: { ...state.landContracts },
+    landContractIndex: {
+      ...state.landContractIndex,
+      byGranteePolity: { ...state.landContractIndex.byGranteePolity },
+      byParent: { ...state.landContractIndex.byParent },
+      byHolding: { ...state.landContractIndex.byHolding },
+    },
+    holdingTerminalPolityCache: { ...state.holdingTerminalPolityCache },
+  }
+  if (success) {
+    resolveSeizureSuccessMut(draft, ctx.config, seizureProcessId, state.absoluteWeek)
+  } else {
+    resolveSeizureFailureMut(draft, seizureProcessId)
+  }
+  return { ...ctx, state: draft }
 }
 
 // v0.65 Claim §Task4: 戦争で領地を失った側 (旧 holder) に war_loss Claim を生成する。
@@ -238,9 +297,14 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
   }
 
   if (goal.kind === 'resolve_seizure') {
-    // v0.65 押領: SeizureProcess への War 決着適用は未実装 (後続タスク)。
-    //   型としての exhaustiveness のみ確保し、現状は安全側 (白紙和平) に倒す。
-    return settleWhitePeace(ctx, warId)
+    // v0.65 押領: war attacker = 押領 defender (外交劇 initiator)。attacker won = 押領阻止。
+    const sp = ctx.state.seizureProcesses[goal.seizureProcessId]
+    if (!sp || sp.status !== 'contested') return settleWhitePeace(ctx, warId)
+    const failState = applySeizureResolution(ctx, goal.seizureProcessId, false)
+    let next = patchWar(failState, warId, { status: 'attacker_won', endedWeek: absoluteWeek })
+    const w = next.state.wars[warId]
+    if (w) next = awardWarOutcomeCtx(emitWarOutcome(next, w, true), w)
+    return next
   }
 
   // change_contract_tax_rate
@@ -285,10 +349,13 @@ function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
     )
   }
   if (goal.kind === 'resolve_seizure') {
+    const sp = state.seizureProcesses[goal.seizureProcessId]
     return (
       !state.holdings[goal.holdingId] ||
       !state.polities[goal.aggressorPolityId] ||
-      !state.polities[goal.defenderPolityId]
+      !state.polities[goal.defenderPolityId] ||
+      !sp ||
+      sp.status !== 'contested'
     )
   }
   const contract = state.landContracts[goal.landContractId]
