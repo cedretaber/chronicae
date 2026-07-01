@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest'
+import type { WorldState } from '../types/world'
+import type { TickContext } from './context'
+import type { SeizureProcess } from '../types/seizureProcess'
+import type { ExecuteSeizureProject } from '../types/project'
+import type {
+  AimId,
+  HoldingId,
+  PersonId,
+  PolityId,
+  ProjectId,
+  ProvinceId,
+  SeizureProcessId,
+} from '../types/ids'
+import { createRng } from '../rng/rng'
+import { defaultConfig } from '../config/defaultConfig'
+import { makeEmptyV016State, withProvince, withPolity } from '../testFixtures'
+import { runSeizureProcessSystem } from './seizureProcessSystem'
+
+const AGGRESSOR_ID = 'c-aggressor' as PolityId
+const DEFENDER_ID = 'c-defender' as PolityId
+const PROJECT_ID = 'proj-seizure-1' as ProjectId
+const SEIZURE_ID = 'sz-0' as SeizureProcessId
+const AIM_ID = 'ai-test' as AimId
+
+function withExecuteSeizureProject(state: WorldState, holdingId: HoldingId): WorldState {
+  const project: ExecuteSeizureProject = {
+    id: PROJECT_ID,
+    owner: { kind: 'polity', id: AGGRESSOR_ID },
+    origin: { kind: 'system', reasonKey: 'test' },
+    kind: 'execute_seizure',
+    creatorPersonId: 'pe-0' as PersonId,
+    supervisorPersonId: 'pe-0' as PersonId,
+    status: 'active',
+    progress: 0,
+    targetProgress: 100,
+    currentStageKey: 'execute_project',
+    createdWeek: 0,
+    reasonIds: [],
+    holdingId,
+    defenderPolityId: DEFENDER_ID,
+  }
+  return { ...state, projects: { ...state.projects, [PROJECT_ID]: project } }
+}
+
+function makeSeizureProcess(
+  holdingId: HoldingId,
+  overrides: Partial<SeizureProcess> = {},
+): SeizureProcess {
+  return {
+    id: SEIZURE_ID,
+    holdingId,
+    aggressorPolityId: AGGRESSOR_ID,
+    defenderPolityId: DEFENDER_ID,
+    status: 'active',
+    aggressorProgress: 0,
+    defenderProgress: 0,
+    aggressorProgressRate: 10,
+    defenderProgressRate: 5,
+    startedWeek: 0,
+    deadlineWeek: 1000,
+    aggressorProjectId: PROJECT_ID,
+    aimId: AIM_ID,
+    ...overrides,
+  }
+}
+
+function withSeizureProcess(state: WorldState, process: SeizureProcess): WorldState {
+  return {
+    ...state,
+    seizureProcesses: { ...state.seizureProcesses, [process.id]: process },
+    seizureProcessIndex: {
+      byHolding: {
+        ...state.seizureProcessIndex.byHolding,
+        [process.holdingId as string]: process.id,
+      },
+      byAggressor: {
+        ...state.seizureProcessIndex.byAggressor,
+        [process.aggressorPolityId as string]: [process.id],
+      },
+      byDefender: {
+        ...state.seizureProcessIndex.byDefender,
+        [process.defenderPolityId as string]: [process.id],
+      },
+    },
+  }
+}
+
+// adminPower の差だけで軍事力を制御する (houses は空なので house 由来の寄与は 0)。
+// power = adminPower * polityAdminMilitaryFactor (0.3) — rank 2 の institutionalPowerFloorByRank は 0。
+function buildBase(
+  aggressorAdminPower: number,
+  defenderAdminPower: number,
+): { state: WorldState; holdingId: HoldingId } {
+  let s = makeEmptyV016State()
+  const provinceId = 'pr-1' as ProvinceId
+  s = withProvince(s, provinceId)
+  s = withPolity(s, AGGRESSOR_ID, {
+    rank: 2,
+    capitalProvinceId: provinceId,
+    adminPower: aggressorAdminPower,
+  })
+  s = withPolity(s, DEFENDER_ID, {
+    rank: 2,
+    capitalProvinceId: provinceId,
+    adminPower: defenderAdminPower,
+  })
+  const holdingId = s.provinces[provinceId]?.holdingIds[0] as HoldingId
+  s = withExecuteSeizureProject(s, holdingId)
+  return { state: s, holdingId }
+}
+
+function makeCtx(state: WorldState): TickContext {
+  return {
+    state,
+    rng: createRng('seizure-process-test'),
+    config: defaultConfig,
+    events: [],
+    nextEventIndex: 0,
+    deathsThisTick: [],
+    deathRolesThisTick: {},
+    nextPersonIndex: 0,
+    nextHouseIndex: 0,
+    nextPolityIndex: 0,
+  }
+}
+
+describe('runSeizureProcessSystem', () => {
+  it('adds aggressorProgressRate/defenderProgressRate to both sides each week', () => {
+    // roughly equal power, task outlook 'winning' (defender rate not below 80% of aggressor rate)
+    // so no escalation/success should trigger this week.
+    const { state, holdingId } = buildBase(100, 100)
+    const process = makeSeizureProcess(holdingId, {
+      aggressorProgress: 0,
+      defenderProgress: 0,
+      aggressorProgressRate: 5,
+      defenderProgressRate: 5,
+    })
+    const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 10 })
+
+    const result = runSeizureProcessSystem(ctx)
+
+    const updated = result.state.seizureProcesses[SEIZURE_ID]
+    expect(updated?.status).toBe('active')
+    expect(updated?.aggressorProgress).toBe(5)
+    expect(updated?.defenderProgress).toBe(5)
+  })
+
+  it('resolves success once effectiveProgress >= 100 when the defender capitulates', () => {
+    // Aggressor overwhelmingly stronger than defender (> seizureCapitulationPowerRatio) -> capitulation.
+    const { state, holdingId } = buildBase(1000, 10)
+    const process = makeSeizureProcess(holdingId, {
+      aggressorProgress: 95,
+      defenderProgress: 0,
+      aggressorProgressRate: 10,
+      defenderProgressRate: 0,
+    })
+    const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 10 })
+
+    const result = runSeizureProcessSystem(ctx)
+
+    const updated = result.state.seizureProcesses[SEIZURE_ID]
+    expect(updated?.status).toBe('succeeded')
+  })
+
+  it('resolves failure once deadlineWeek is reached, without updating progress', () => {
+    const { state, holdingId } = buildBase(100, 100)
+    const process = makeSeizureProcess(holdingId, {
+      aggressorProgress: 20,
+      defenderProgress: 50,
+      deadlineWeek: 100,
+    })
+    const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 100 })
+
+    const result = runSeizureProcessSystem(ctx)
+
+    const updated = result.state.seizureProcesses[SEIZURE_ID]
+    expect(updated?.status).toBe('failed')
+    // progress untouched: deadline check happens before the weekly rate is applied
+    expect(updated?.aggressorProgress).toBe(20)
+    expect(updated?.defenderProgress).toBe(50)
+  })
+
+  it('skips contested SeizureProcesses entirely', () => {
+    const { state, holdingId } = buildBase(100, 100)
+    const process = makeSeizureProcess(holdingId, {
+      status: 'contested',
+      aggressorProgress: 10,
+      defenderProgress: 10,
+      deadlineWeek: 5, // even a reached deadline must not be processed while contested
+    })
+    const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 50 })
+
+    const result = runSeizureProcessSystem(ctx)
+
+    expect(result).toBe(ctx)
+    const updated = result.state.seizureProcesses[SEIZURE_ID]
+    expect(updated).toEqual(process)
+  })
+
+  it('escalates via the auto-escalation threshold when losing but war is not winnable', () => {
+    // aggressor clearly stronger but below the capitulation ratio: warWinnable=false, capitulation=false.
+    const { state, holdingId } = buildBase(200, 100)
+    const process = makeSeizureProcess(holdingId, {
+      aggressorProgress: 70,
+      defenderProgress: 0,
+      aggressorProgressRate: 15,
+      defenderProgressRate: 1, // < 15 * 0.8 -> losing
+    })
+    const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 10 })
+
+    const result = runSeizureProcessSystem(ctx)
+
+    const updated = result.state.seizureProcesses[SEIZURE_ID]
+    // effectiveProgress = (70+15) - (0+1) = 84 -> >= seizureAutoEscalationThreshold (80), < 100
+    expect(updated?.status).toBe('contested')
+
+    const pressures = Object.values(result.state.pressures)
+    expect(pressures.length).toBe(1)
+    const pressure = pressures[0]
+    expect(pressure?.kind).toBe('seizure_threat')
+    expect(pressure?.source).toEqual({ kind: 'polity', id: AGGRESSOR_ID })
+    expect(pressure?.target).toEqual({ kind: 'polity', id: DEFENDER_ID })
+    expect(pressure?.relatedObligation).toEqual({ kind: 'seizure_process', id: SEIZURE_ID })
+  })
+
+  it('does not escalate when the defender capitulates, even while losing the task contest', () => {
+    const { state, holdingId } = buildBase(1000, 10)
+    const process = makeSeizureProcess(holdingId, {
+      aggressorProgress: 50,
+      defenderProgress: 0,
+      aggressorProgressRate: 10,
+      defenderProgressRate: 1, // < 10 * 0.8 -> losing
+    })
+    const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 10 })
+
+    const result = runSeizureProcessSystem(ctx)
+
+    const updated = result.state.seizureProcesses[SEIZURE_ID]
+    // effectiveProgress = (50+10) - (0+1) = 59 -> below 100, capitulation suppresses escalation
+    expect(updated?.status).toBe('active')
+    expect(updated?.aggressorProgress).toBe(60)
+    expect(updated?.defenderProgress).toBe(1)
+    expect(Object.values(result.state.pressures).length).toBe(0)
+  })
+})

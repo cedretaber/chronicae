@@ -1,0 +1,173 @@
+import type { TickContext } from './context'
+import type { WorldState } from '../types/world'
+import type { SimulationConfig } from '../config/defaultConfig'
+import type { SeizureProcess } from '../types/seizureProcess'
+import {
+  updateSeizureProgressMut,
+  resolveSeizureSuccessMut,
+  resolveSeizureFailureMut,
+} from '../mutations/seizureMutations'
+import { createPressureMut } from '../mutations/pressureMutations'
+import { calcPolityMilitaryPower } from '../selectors/militarySelectors'
+import { createLogger } from '../debug/logger'
+
+// v0.65 押領 (SeizureProcess): 毎週実行。active な SeizureProcess の週次進捗を積み上げ、
+// 成立 (effectiveProgress >= 100) / 失敗 (deadline 到達) / エスカレーション (防御側が外交劇/戦争へ
+// 持ち込む) を判定する。'contested' 化した SeizureProcess は本 system の対象外
+// (以後は外交劇/戦争の決着待ち。後続タスクが resolve_seizure WarGoal 経由で決着させる)。
+
+export type SeizureTaskOutlook = 'winning' | 'losing'
+
+export type DefenderEscalationEvaluation = {
+  taskOutlook: SeizureTaskOutlook
+  warWinnable: boolean
+  capitulation: boolean
+}
+
+// 防御側の2軸判定 (§2.4):
+//   taskOutlook  : 自身の defenderProgressRate が aggressorProgressRate の 80% 未満なら Task 対決で負ける
+//   warWinnable  : 軍事力で defender > aggressor * 0.8 なら戦争に持ち込んでも勝算がある
+//   capitulation : aggressor > defender * seizureCapitulationPowerRatio なら圧倒的劣勢で屈服するしかない
+// 呼び出し側 (runSeizureProcessSystem) がこの3値から最終アクション (継続/早期エスカレーション/
+// 自動エスカレーション/屈服) を導出する。
+export function evaluateDefenderEscalation(
+  state: WorldState,
+  config: SimulationConfig,
+  process: SeizureProcess,
+): DefenderEscalationEvaluation {
+  const aggressorPower = calcPolityMilitaryPower(state, config, process.aggressorPolityId)
+  const defenderPower = calcPolityMilitaryPower(state, config, process.defenderPolityId)
+  const taskOutlook: SeizureTaskOutlook =
+    process.defenderProgressRate < process.aggressorProgressRate * 0.8 ? 'losing' : 'winning'
+  const warWinnable = defenderPower > aggressorPower * 0.8
+  const capitulation = aggressorPower > defenderPower * config.seizureCapitulationPowerRatio
+  return { taskOutlook, warWinnable, capitulation }
+}
+
+export function runSeizureProcessSystem(ctx: TickContext): TickContext {
+  const config = ctx.config
+  const absoluteWeek = ctx.state.absoluteWeek
+  const log = createLogger(config.debug)
+
+  const ws: WorldState = {
+    ...ctx.state,
+    seizureProcesses: { ...ctx.state.seizureProcesses },
+    seizureProcessIndex: {
+      byHolding: { ...ctx.state.seizureProcessIndex.byHolding },
+      byAggressor: { ...ctx.state.seizureProcessIndex.byAggressor },
+      byDefender: { ...ctx.state.seizureProcessIndex.byDefender },
+    },
+    // resolveSeizureSuccessMut が land transfer + grace period 設定で書き込む。
+    holdings: { ...ctx.state.holdings },
+    // resolveSeizureSuccessMut -> createClaimFromLostTerritoryMut が書き込む。
+    claims: { ...ctx.state.claims },
+    claimIndex: {
+      byClaimant: { ...ctx.state.claimIndex.byClaimant },
+      byHolding: { ...ctx.state.claimIndex.byHolding },
+    },
+    // resolveSeizureSuccessMut/resolveSeizureFailureMut -> cancelEnforceProjectMut が書き込む。
+    projects: { ...ctx.state.projects },
+    projectIndex: {
+      byOwner: { ...ctx.state.projectIndex.byOwner },
+      byAim: { ...ctx.state.projectIndex.byAim },
+      byParentProject: { ...ctx.state.projectIndex.byParentProject },
+      byCreatorPerson: { ...ctx.state.projectIndex.byCreatorPerson },
+      bySupervisorPerson: { ...ctx.state.projectIndex.bySupervisorPerson },
+      byRelatedEntity: { ...ctx.state.projectIndex.byRelatedEntity },
+    },
+    // エスカレーション時に seizure_threat Pressure を発行する。
+    pressures: { ...ctx.state.pressures },
+    pressureIndex: {
+      byTarget: { ...ctx.state.pressureIndex.byTarget },
+      bySource: { ...ctx.state.pressureIndex.bySource },
+      byDiplomaticPlay: { ...ctx.state.pressureIndex.byDiplomaticPlay },
+      byProject: { ...ctx.state.pressureIndex.byProject },
+    },
+  }
+
+  let changed = false
+
+  for (const process of Object.values(ws.seizureProcesses)) {
+    if (!process || process.status !== 'active') continue
+
+    // deadline 到達: 攻撃側の押領は不発に終わる。
+    if (absoluteWeek >= process.deadlineWeek) {
+      resolveSeizureFailureMut(ws, process.id)
+      changed = true
+      log.log('SEIZURE', {
+        seizureProcessId: process.id,
+        holdingId: process.holdingId,
+        action: 'failed_deadline',
+      })
+      continue
+    }
+
+    // 週次進捗: 生成時に決定された rate を両側に積み上げる (Task 完了ボーナスとは別の加算チャネル)。
+    updateSeizureProgressMut(ws, process.id, 'aggressor', process.aggressorProgressRate)
+    updateSeizureProgressMut(ws, process.id, 'defender', process.defenderProgressRate)
+    changed = true
+
+    const updated = ws.seizureProcesses[process.id]
+    if (!updated) continue
+    const effectiveProgress = updated.aggressorProgress - updated.defenderProgress
+
+    const { taskOutlook, warWinnable, capitulation } = evaluateDefenderEscalation(
+      ws,
+      config,
+      updated,
+    )
+    // Losing + (warWinnable or 閾値到達) -> エスカレーション。ただし圧倒的劣勢 (capitulation) なら
+    // 逆らわず屈服する (エスカレーションしない)。Winning なら Task 対決を続ける。
+    const shouldEscalate =
+      taskOutlook === 'losing' &&
+      !capitulation &&
+      (warWinnable || effectiveProgress >= config.seizureAutoEscalationThreshold)
+
+    if (shouldEscalate) {
+      escalateSeizureProcessMut(ws, updated, absoluteWeek)
+      log.log('SEIZURE', {
+        seizureProcessId: updated.id,
+        holdingId: updated.holdingId,
+        effectiveProgress,
+        action: 'escalated',
+      })
+      continue
+    }
+
+    if (effectiveProgress >= 100) {
+      resolveSeizureSuccessMut(ws, config, updated.id, absoluteWeek)
+      log.log('SEIZURE', {
+        seizureProcessId: updated.id,
+        holdingId: updated.holdingId,
+        effectiveProgress,
+        action: capitulation ? 'succeeded_capitulation' : 'succeeded',
+      })
+    }
+  }
+
+  if (!changed) return ctx
+
+  return { ...ctx, state: ws }
+}
+
+// 防御側がエスカレーションを決断した場合の処理: defender へ seizure_threat Pressure を発行し、
+// SeizureProcess を 'contested' に凍結して以後の週次進捗を止める。Pressure -> Aim(resist_seizure)
+// -> DiplomaticPlay/War の接続 (§2.4 step 3) は後続タスクの責務 (既存の pressure/aim 生成
+// パイプラインに接続する)。
+function escalateSeizureProcessMut(
+  ws: WorldState,
+  process: SeizureProcess,
+  absoluteWeek: number,
+): void {
+  createPressureMut(ws, {
+    kind: 'seizure_threat',
+    source: { kind: 'polity', id: process.aggressorPolityId },
+    target: { kind: 'polity', id: process.defenderPolityId },
+    relatedObligation: { kind: 'seizure_process', id: process.id },
+    priority: 1,
+    createdWeek: absoluteWeek,
+    status: 'active',
+    reasonIds: [],
+  })
+  ws.seizureProcesses[process.id] = { ...process, status: 'contested' }
+}

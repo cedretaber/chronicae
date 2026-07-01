@@ -104,6 +104,7 @@ import { runProjectMaintenanceSystem } from './projectMaintenanceSystem'
 import { runProjectOutcomeSystem } from './projectOutcomeSystem'
 import { runProjectStageSystem } from './projectStageSystem'
 import { runPressureSystem } from './pressureSystem'
+import { runSeizureProcessSystem } from './seizureProcessSystem'
 import { removeProjectFromIndexMut } from '../mutations/projectMutations'
 import { removeTaskFromIndicesMut } from '../mutations/taskMutations'
 import { targetRefKey } from '../types/task'
@@ -568,6 +569,14 @@ const scheduledSystems: ScheduledSystem[] = [
     intervalWeeks: 1,
     phaseOffsetWeeks: 0,
     run: runPressureSystem,
+  },
+  {
+    // v0.65 押領: pressureSystem の後・diplomaticPlaySystem の前に置く (エスカレーションで生成した
+    // seizure_threat Pressure を diplomaticPlaySystem 側の処理が拾えるように)。
+    name: 'seizureProcessSystem',
+    intervalWeeks: 1,
+    phaseOffsetWeeks: 0,
+    run: runSeizureProcessSystem,
   },
   {
     name: 'taxRevisionSystem',
