@@ -366,6 +366,36 @@ export function WarDetail({
                   </div>
                 )
               }
+              if (goal.kind === 'resolve_seizure') {
+                return (
+                  <div key={idx} className="rounded bg-gray-800 px-2 py-1 text-xs">
+                    <div>
+                      <span className="text-gray-400">{t('detail.war.goal_resolve_seizure')}:</span>{' '}
+                      <button
+                        className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                        onClick={() => onHoldingClick(goal.holdingId)}
+                      >
+                        {provinceName}
+                        {holding ? ` ${holding.kind}` : ''}
+                      </button>{' '}
+                      <span className="text-gray-500">(&plusmn;{goal.requiredWarScore})</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-gray-400">
+                      <PolityLink
+                        polityId={goal.aggressorPolityId}
+                        world={worldState}
+                        onClick={onPolityClick}
+                      />
+                      <span>&rarr;</span>
+                      <PolityLink
+                        polityId={goal.defenderPolityId}
+                        world={worldState}
+                        onClick={onPolityClick}
+                      />
+                    </div>
+                  </div>
+                )
+              }
               // v0.34: 開戦時に凍結した baseTaxRateToGrantor を before として表示する (live 契約 rate ではない)。
               //   これにより終戦後 (税適用済み) も「元→新」が正しく残り、X%→X% の混乱を防ぐ。
               const baseRate = goal.baseTaxRateToGrantor

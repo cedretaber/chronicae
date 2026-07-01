@@ -110,6 +110,7 @@ war:
     change_tax: '{{attacker}} declared war on {{defender}} over the tax of {{subject}} (seeking {{fromRate}}% → {{toRate}}%).'
     dissolve_contract: '{{attacker}} declared war on {{defender}} to dissolve the land contract of {{subject}}.'
     revolt: 'The rebels in {{province}} have declared war for independence against {{defender}}.'
+    resolve_seizure: '{{attacker}} declared war on {{defender}} to resolve the seizure of {{subject}} by {{from}}.'
   ended: 'The war between {{attacker}} and {{defender}} ended without a decisive victor.'
   participant_joined: '{{supporter}} joins the war on the side of {{primary}}.'
   averted: '{{attacker}} weighed war against {{defender}} but stood down, judging victory unlikely ({{winChance}}% vs required {{threshold}}%).'

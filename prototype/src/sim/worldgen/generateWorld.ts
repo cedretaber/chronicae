@@ -777,6 +777,13 @@ export function generateWorld(
       byOccupierPolity: {},
     },
     nextLandContractDefaultId: 0,
+    // v0.65 Claim / SeizureProcess (押領・請求権)
+    claims: {},
+    claimIndex: { byClaimant: {}, byHolding: {} },
+    nextClaimId: 0,
+    seizureProcesses: {},
+    seizureProcessIndex: { byHolding: {}, byAggressor: {}, byDefender: {} },
+    nextSeizureProcessId: 0,
     // v0.26 Project system
     projects: {},
     projectIndex: {
@@ -1986,6 +1993,13 @@ export function generateWorld(
       byOccupierPolity: {},
     },
     nextLandContractDefaultId: 0,
+    // v0.65 Claim / SeizureProcess (押領・請求権)
+    claims: {},
+    claimIndex: { byClaimant: {}, byHolding: {} },
+    nextClaimId: 0,
+    seizureProcesses: {},
+    seizureProcessIndex: { byHolding: {}, byAggressor: {}, byDefender: {} },
+    nextSeizureProcessId: 0,
     // v0.26 Project system
     projects: {},
     projectIndex: {

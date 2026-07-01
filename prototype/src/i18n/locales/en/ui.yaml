@@ -936,6 +936,7 @@ detail:
     goal_change_tax: 'Change Tax Rate'
     goal_dissolve_contract: 'Dissolve Land Contract'
     goal_revolt_independence: 'Revolt Independence'
+    goal_resolve_seizure: 'Resolve Seizure'
     status_active: 'Active'
     status_attacker_won: 'Attacker Won'
     status_defender_won: 'Defender Won'

@@ -202,6 +202,12 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
     return next
   }
 
+  if (goal.kind === 'resolve_seizure') {
+    // v0.65 押領: SeizureProcess への War 決着適用は未実装 (後続タスク)。
+    //   型としての exhaustiveness のみ確保し、現状は安全側 (白紙和平) に倒す。
+    return settleWhitePeace(ctx, warId)
+  }
+
   // change_contract_tax_rate
   const defActor = getWarPrimaryDefender(war)?.actor
   const defenderPolityId = defActor?.kind === 'polity' ? defActor.id : undefined
@@ -241,6 +247,13 @@ function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
       !state.polities[goal.commonwealthPolityId] ||
       !state.polities[goal.originalHolderPolityId] ||
       goal.holdingIds.some((hid) => !state.holdings[hid])
+    )
+  }
+  if (goal.kind === 'resolve_seizure') {
+    return (
+      !state.holdings[goal.holdingId] ||
+      !state.polities[goal.aggressorPolityId] ||
+      !state.polities[goal.defenderPolityId]
     )
   }
   const contract = state.landContracts[goal.landContractId]

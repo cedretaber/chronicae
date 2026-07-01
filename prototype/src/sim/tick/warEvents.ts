@@ -232,6 +232,25 @@ export function emitWarDeclared(ctx: TickContext, war: War, issueKind: string): 
     )
   }
 
+  if (desc.kind === 'resolve_seizure') {
+    // v0.65 押領: aggressor (押領側) を明示する。
+    const aggressorRef = getPolityNameRefForEmit(ctx.state, desc.aggressorPolityId)
+    return emit(
+      ctx,
+      'WAR_DECLARED',
+      'major',
+      'war.declared.resolve_seizure',
+      {
+        warId: war.id,
+        attacker: nameParam(p.attackerCategory, p.attackerName),
+        defender: nameParam(p.defenderCategory, p.defenderName),
+        subject: nameParam('province', subjectName),
+        from: nameParam(aggressorRef.category, aggressorRef.nameKey),
+      },
+      refs,
+    )
+  }
+
   // transfer_land_contract: 元保持者 (fromPolityId) を明示する。
   const fromRef = getPolityNameRefForEmit(ctx.state, desc.fromPolityId)
   return emit(

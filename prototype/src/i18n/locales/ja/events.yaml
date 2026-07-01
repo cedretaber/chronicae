@@ -109,6 +109,7 @@ war:
     change_tax: '{{attacker}}が{{subject}}の税率（{{fromRate}}%→{{toRate}}%）を巡り{{defender}}に宣戦布告した。'
     dissolve_contract: '{{attacker}}が{{subject}}の土地契約の解除を巡り{{defender}}に宣戦布告した。'
     revolt: '{{province}}の反乱軍が{{defender}}に対して独立戦争を開始した。'
+    resolve_seizure: '{{attacker}}が{{from}}による{{subject}}の押領を巡り{{defender}}に宣戦布告した。'
   ended: '{{attacker}}と{{defender}}の戦争は決着がつかずに終わった。'
   participant_joined: '{{supporter}}が{{primary}}側として参戦した。'
   averted: '{{attacker}}は{{defender}}への開戦を検討したが、勝算が低いと見て見送った（勝率{{winChance}}% 対 必要{{threshold}}%）。'

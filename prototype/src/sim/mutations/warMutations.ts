@@ -312,6 +312,15 @@ export type WarGoalDescription =
       commonwealthPolityId: PolityId
       originalHolderPolityId: PolityId
     }
+  | {
+      kind: 'resolve_seizure'
+      holdingId: HoldingId
+      provinceId?: ProvinceId
+      provinceNameKey?: string
+      holdingKind?: string
+      aggressorPolityId: PolityId
+      defenderPolityId: PolityId
+    }
 
 export function describeWarGoal(state: WorldState, goal: WarGoal): WarGoalDescription {
   if (goal.kind === 'popular_revolt_independence') {
@@ -338,6 +347,14 @@ export function describeWarGoal(state: WorldState, goal: WarGoal): WarGoalDescri
       ...subject,
       fromPolityId: goal.fromPolityId,
       toPolityId: goal.toPolityId,
+    }
+  }
+  if (goal.kind === 'resolve_seizure') {
+    return {
+      kind: 'resolve_seizure',
+      ...subject,
+      aggressorPolityId: goal.aggressorPolityId,
+      defenderPolityId: goal.defenderPolityId,
     }
   }
   return {

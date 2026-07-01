@@ -164,6 +164,12 @@ export function makeEmptyV016State(): WorldState {
       byOccupierPolity: {},
     },
     nextLandContractDefaultId: 0,
+    claims: {},
+    claimIndex: { byClaimant: {}, byHolding: {} },
+    nextClaimId: 0,
+    seizureProcesses: {},
+    seizureProcessIndex: { byHolding: {}, byAggressor: {}, byDefender: {} },
+    nextSeizureProcessId: 0,
     // v0.26 Project system
     projects: {},
     projectIndex: {

@@ -121,6 +121,15 @@ function isWarGoalApplicable(ws: WorldState, goal: WarGoal): boolean {
     const orig = ws.polities[goal.originalHolderPolityId]
     return !!cw && cw.active && !!orig && orig.active
   }
+  if (goal.kind === 'resolve_seizure') {
+    // v0.65 押領: SeizureProcess から War への escalation は未実装 (後続タスク)。
+    //   型としての exhaustiveness のみ確保し、現状は非適用として扱う。
+    if (!ws.holdings[goal.holdingId]) return false
+    if (goal.aggressorPolityId === goal.defenderPolityId) return false
+    const agg = ws.polities[goal.aggressorPolityId]
+    const def = ws.polities[goal.defenderPolityId]
+    return !!agg && agg.active && !!def && def.active
+  }
   // change_contract_tax_rate
   if (!ws.holdings[goal.holdingId]) return false
   const contract = ws.landContracts[goal.landContractId]

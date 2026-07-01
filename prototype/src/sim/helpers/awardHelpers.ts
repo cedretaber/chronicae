@@ -109,6 +109,10 @@ export const PROJECT_REPUTATION_CATEGORY_MAP: Record<ProjectKind, ReputationCate
     build_company_branch: 'administration',
     open_trade_route: 'administration',
     upgrade_trade_route: 'administration',
+
+    // v0.65 押領・押領対抗: seize_real_estate_income と同様、reputation は付与しない (暫定)。
+    execute_seizure: undefined,
+    counter_seizure: undefined,
   }
 
 export type AwardSourceKind = PersonReputationSource['kind']

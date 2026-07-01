@@ -6,6 +6,7 @@ import type {
   LandContractId,
   LandContractDefaultId,
   PersonId,
+  SeizureProcessId,
 } from './ids'
 import type { OrganizationRef } from './office'
 
@@ -97,6 +98,7 @@ export type WarGoal =
   | TransferLandContractWarGoal
   | ChangeContractTaxRateWarGoal
   | PopularRevoltIndependenceWarGoal
+  | ResolveSeizureWarGoal
 
 // §4.7.1
 type TransferLandContractWarGoal = {
@@ -133,6 +135,16 @@ export type PopularRevoltIndependenceWarGoal = {
   holdingIds: HoldingId[]
   revoltDefaultIds: LandContractDefaultId[]
   leaderPersonId: PersonId
+  requiredWarScore: number
+}
+
+// v0.65 押領: SeizureProcess が War に escalation した際の WarGoal。
+export type ResolveSeizureWarGoal = {
+  kind: 'resolve_seizure'
+  seizureProcessId: SeizureProcessId
+  holdingId: HoldingId
+  aggressorPolityId: PolityId
+  defenderPolityId: PolityId
   requiredWarScore: number
 }
 

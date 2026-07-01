@@ -180,6 +180,18 @@ export function getProjectRelatedRefs(project: Project): EntityRef[] {
     case 'upgrade_company_headquarters':
     case 'upgrade_trade_route':
       return []
+
+    // v0.65 押領・押領対抗: 対象 holding + 相手方 polity を related に
+    case 'execute_seizure':
+      return [
+        { kind: 'holding', id: project.holdingId },
+        { kind: 'polity', id: project.defenderPolityId },
+      ]
+    case 'counter_seizure':
+      return [
+        { kind: 'holding', id: project.holdingId },
+        { kind: 'polity', id: project.aggressorPolityId },
+      ]
   }
 }
 
@@ -598,6 +610,18 @@ export function describeProject(project: Project): ProjectDescriptor {
     case 'upgrade_trade_route':
       return descriptor([])
 
+    // v0.65 押領・押領対抗: 対象 Holding + 相手方 Polity を主対象に。
+    case 'execute_seizure':
+      return descriptor([
+        ent('targetHolding', { kind: 'holding', id: project.holdingId }),
+        ent('counterpartyPolity', { kind: 'polity', id: project.defenderPolityId }),
+      ])
+    case 'counter_seizure':
+      return descriptor([
+        ent('targetHolding', { kind: 'holding', id: project.holdingId }),
+        ent('counterpartyPolity', { kind: 'polity', id: project.aggressorPolityId }),
+      ])
+
     default: {
       const _exhaustive: never = project
       return _exhaustive
@@ -649,6 +673,9 @@ export const PROJECT_KIND_ROLE_MAP: Record<ProjectKind, AppliedRoleKey> = {
   build_company_branch: 'stewardship',
   open_trade_route: 'stewardship',
   upgrade_trade_route: 'stewardship',
+  // v0.65 押領・押領対抗: seize_real_estate_income と同じく力による収奪・防衛は軍事指揮
+  execute_seizure: 'warCommand',
+  counter_seizure: 'warCommand',
 }
 
 export function getPersonProjectWorkload(
