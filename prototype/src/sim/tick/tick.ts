@@ -68,6 +68,7 @@ import { runChronicleProjectionSystem } from './chronicleProjectionSystem'
 import { runPolityOwnerConsistencySystem } from './polityOwnerConsistencySystem'
 import { runOrganizationConsistencySystem } from './organizationConsistencySystem'
 import { runAttitudeDecaySystem } from './attitudeDecaySystem'
+import { runClaimDecaySystem } from './claimDecaySystem'
 import { runGovernanceSystem } from './governanceSystem'
 import { runIntegritySystem } from './integritySystem'
 import { runPopSystem, normalizePopSizes } from './popSystem'
@@ -749,6 +750,14 @@ const scheduledSystems: ScheduledSystem[] = [
     intervalWeeks: WEEKS_PER_YEAR,
     phaseOffsetWeeks: 0,
     run: runGovernanceSystem,
+  },
+  {
+    // v0.65 §Claim: 年次。active Claim の strength を減衰させ expired/voided を判定する。
+    //   claimantPolityId の active 判定 (voided) は年次実行タイミングを問わないため governanceSystem 直後でよい。
+    name: 'claimDecaySystem',
+    intervalWeeks: WEEKS_PER_YEAR,
+    phaseOffsetWeeks: 0,
+    run: runClaimDecaySystem,
   },
   { name: 'normalizePopSizes', intervalWeeks: 4, phaseOffsetWeeks: 0, run: normalizePopSizes },
   {
