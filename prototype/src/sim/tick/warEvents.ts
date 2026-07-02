@@ -20,7 +20,11 @@ import type {
   EventEntityKind,
 } from '../types/event'
 import { nameParam, entityRef } from '../types/event'
-import { getPolityNameRefForEmit, getHoldingNameRefForEmit } from '../selectors/nameRefSelectors'
+import {
+  getPolityNameRefForEmit,
+  getHoldingNameRefForEmit,
+  getHouseNameRefForEmit,
+} from '../selectors/nameRefSelectors'
 import { getOrganizationName } from '../selectors/organizationSelectors'
 import { isContractEliminationRate } from '../selectors/landContractSelectors'
 import {
@@ -193,19 +197,17 @@ export function emitWarDeclared(ctx: TickContext, war: War, issueKind: string): 
   }
 
   if (desc.kind === 'subjugate_polity') {
-    // v0.67 征服戦争: 専用の文言 (対象 Polity 名の明示等) は Task 8 (i18n + UI) で整備する。
-    //   Task 2 時点では subjugate_polity WarGoal は play/aim から生成されないため実行到達しない
-    //   (型 exhaustiveness のみ確保する defensive branch)。
+    // v0.67 征服戦争 (Task 3): 専用の文言 (i18n key 本体) は Task 8 で整備する。ここでは
+    //   専用 messageKey 'war.declared.subjugation' で発行し、汎用 issue パラメータに頼らない。
     return emit(
       ctx,
       'WAR_DECLARED',
       'major',
-      'war.declared.generic',
+      'war.declared.subjugation',
       {
         warId: war.id,
         attacker: nameParam(p.attackerCategory, p.attackerName),
         defender: nameParam(p.defenderCategory, p.defenderName),
-        issue: issueKind,
       },
       attackerDefenderRefs(p),
     )
@@ -437,6 +439,40 @@ export function emitPeaceSettlementApplied(ctx: TickContext, war: War, goal: War
     },
     refs,
   )
+}
+
+// v0.67 征服戦争 (subjugation-war-design.md §5/§8): POLITY_CAPTURED — 対象 Polity 丸ごとの
+//   ownerHouse 差し替えが決着した際に発行する (major)。mode='war_victory' は戦争の圧勝、
+//   'submission' は Task 5 (城下の盟) が消費する平時降伏。
+//   NOTE: settleAttackerWon は applyPolityCapture 適用後の ctx でこれを呼ぶため、target の
+//   ownerHouseId は既に winner 側に差し替わっている。「旧統治家」を正確に指す情報は呼び出し時点の
+//   ctx から復元できないため、newHouse (= winner の統治家 = target の現ownerHouse) のみを
+//   ベストエフォートで付与する。
+export function emitPolityCaptured(
+  ctx: TickContext,
+  input: { targetPolityId: PolityId; winnerPolityId: PolityId; mode: 'war_victory' | 'submission' },
+): TickContext {
+  const state = ctx.state
+  const winnerRef = getPolityNameRefForEmit(state, input.winnerPolityId)
+  const targetRef = getPolityNameRefForEmit(state, input.targetPolityId)
+  const refs: EventEntityRef[] = [
+    entityRef('polity', input.winnerPolityId, 'initiator', winnerRef.nameKey),
+    entityRef('polity', input.targetPolityId, 'target', targetRef.nameKey),
+  ]
+  const messageParams: EventMessageParams = {
+    winner: nameParam(winnerRef.category, winnerRef.nameKey),
+    target: nameParam(targetRef.category, targetRef.nameKey),
+  }
+  // 可能なら新統治家 (winner の ownerHouse) の house nameParam を付与する。
+  const newHouseId = state.polities[input.winnerPolityId]?.ownerHouseId
+  if (newHouseId) {
+    const newHouseRef = getHouseNameRefForEmit(state, newHouseId)
+    messageParams.newHouse = nameParam(newHouseRef.category, newHouseRef.nameKey)
+    refs.push(entityRef('house', newHouseId, 'new_house', newHouseRef.nameKey))
+  }
+  const messageKey =
+    input.mode === 'war_victory' ? 'polity.captured.war' : 'polity.captured.submission'
+  return emit(ctx, 'POLITY_CAPTURED', 'major', messageKey, messageParams, refs)
 }
 
 // ─── v0.35 §11: WarManeuver の Battle / Avoidance / 総大将交代 event ───
