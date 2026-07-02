@@ -377,6 +377,12 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
     return next
   }
 
+  if (goal.kind === 'subjugate_polity') {
+    // v0.67 征服戦争: 圧勝時の applyPolityCapture 適用 / 期限切れ部分割譲は Task 3 で実装する。
+    //   Task 2 時点では型の exhaustiveness のみ確保し、白紙和平で安全に終結させる。
+    return settleWhitePeace(ctx, warId)
+  }
+
   // change_contract_tax_rate
   const defActor = getWarPrimaryDefender(war)?.actor
   const defenderPolityId = defActor?.kind === 'polity' ? defActor.id : undefined
@@ -404,7 +410,8 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
 //   integrity §14.5 の active-War 存在検査と同条件にし、stale War を timeout 前に白紙和平で終結させる。
 //   v0.35: per-tick drift 撤廃で互角戦が ~maxWarDurationWeeks 長期化するため、その間に別システムが
 //   landContract を再構成すると stale active War が integrity を踏む。これを能動的に解消する。
-function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
+// export: 単体テスト (subjugationWarGoal.test.ts) から直接呼べるようにする。
+export function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
   if (goal.kind === 'transfer_land_contract') {
     return (
       !state.holdings[goal.holdingId] ||
@@ -427,6 +434,16 @@ function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
       !state.polities[goal.defenderPolityId] ||
       !sp ||
       sp.status !== 'contested'
+    )
+  }
+  if (goal.kind === 'subjugate_polity') {
+    const target = state.polities[goal.targetPolityId]
+    return (
+      !target ||
+      !state.polities[goal.attackerPolityId] ||
+      // 全土喪失で称号化した Polity の奪取は無意味 → stale (白紙和平で安全終結)
+      target.territorialStatus === 'titular' ||
+      target.ownerHouseId === undefined
     )
   }
   const contract = state.landContracts[goal.landContractId]

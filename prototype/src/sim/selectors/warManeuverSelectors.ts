@@ -10,6 +10,7 @@ import { getRoleScore } from '@sim/selectors/abilitySelectors'
 import { getPersonReputationModifierForCategories } from './personReputationSelectors'
 import { getPolityPersonIds } from '@sim/selectors/polityRelations'
 import { getFactionActiveMemberIds } from '@sim/selectors/factionSelectors'
+import { getPolityTerminalProvinceIds } from '@sim/selectors/landContractSelectors'
 import { isLifeStageAtLeast, isLivingPerson } from '@sim/types/person'
 import { isRoleEligibleBySex } from '@sim/selectors/roleEligibilitySelectors'
 import type {
@@ -268,6 +269,12 @@ export function getWarGoalProvince(state: WorldState, war: War): ProvinceId | un
     const firstHoldingId = goal.holdingIds[0]
     if (!firstHoldingId) return undefined
     return state.holdings[firstHoldingId]?.provinceId
+  }
+  if (goal.kind === 'subjugate_polity') {
+    // Polity 単位 goal は単一の係争 holding を持たない。標的の terminal province の先頭
+    // (byGranteePolity は挿入順のため ID sort して決定的に選択する) を係争地として扱う。
+    const provinceIds = [...getPolityTerminalProvinceIds(state, goal.targetPolityId)].sort()
+    return provinceIds[0]
   }
   return state.holdings[goal.holdingId]?.provinceId
 }

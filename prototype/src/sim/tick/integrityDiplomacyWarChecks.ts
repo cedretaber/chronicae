@@ -701,6 +701,83 @@ export function checkDiplomacyWarRegiment(
             message: `War ${idStr} revolt goal requiredWarScore=${goal.requiredWarScore} must be > 0`,
           })
         }
+      } else if (goal.kind === 'resolve_seizure') {
+        // v0.65 押領 escalation WarGoal の integrity 検査。seizureProcess は terminal 化後に
+        //   retention で消え得るため、active War に限り生存を要求する。
+        if (checkWarGoalRefs) {
+          if (!state.holdings[goal.holdingId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} resolve_seizure goal references missing holding ${goal.holdingId as string} (§14.5)`,
+            })
+          }
+          if (!state.polities[goal.aggressorPolityId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} resolve_seizure goal references missing aggressorPolityId ${goal.aggressorPolityId as string} (§14.5)`,
+            })
+          }
+          if (!state.polities[goal.defenderPolityId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} resolve_seizure goal references missing defenderPolityId ${goal.defenderPolityId as string} (§14.5)`,
+            })
+          }
+          if (!state.seizureProcesses[goal.seizureProcessId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} resolve_seizure goal references missing seizureProcessId ${goal.seizureProcessId as string} (§14.5)`,
+            })
+          }
+        }
+        if ((goal.aggressorPolityId as string) === (goal.defenderPolityId as string)) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `War ${idStr} resolve_seizure goal aggressorPolityId === defenderPolityId (§14.5)`,
+          })
+        }
+        if (!(goal.requiredWarScore > 0)) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `War ${idStr} resolve_seizure goal requiredWarScore=${goal.requiredWarScore} must be > 0 (§14.5)`,
+          })
+        }
+      } else if (goal.kind === 'subjugate_polity') {
+        // v0.67 征服戦争 WarGoal の integrity 検査 (subjugation-war-design.md §1)。
+        if (checkWarGoalRefs) {
+          if (!state.polities[goal.targetPolityId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} subjugate_polity goal references missing targetPolityId ${goal.targetPolityId as string} (§14.5)`,
+            })
+          }
+          if (!state.polities[goal.attackerPolityId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} subjugate_polity goal references missing attackerPolityId ${goal.attackerPolityId as string} (§14.5)`,
+            })
+          }
+        }
+        if ((goal.targetPolityId as string) === (goal.attackerPolityId as string)) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `War ${idStr} subjugate_polity goal targetPolityId === attackerPolityId (§14.5)`,
+          })
+        }
+        if (!(goal.requiredWarScore > 0)) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `War ${idStr} subjugate_polity goal requiredWarScore=${goal.requiredWarScore} must be > 0 (§14.5)`,
+          })
+        }
+      } else {
+        // 到達したら WarGoal union に §14 検査未対応の kind が追加されている (検査漏れの再発防止)。
+        // never 到達を tsc にも検査させる。
+        const _exhaustive: never = goal
+        errors.push({
+          code: 'INTEGRITY_VIOLATION',
+          message: `War ${idStr} has WarGoal kind not covered by §14 checks: ${String(_exhaustive)}`,
+        })
       }
     }
     // §14.6 originDiplomaticPlayId は weak ref のため存在検査しない。

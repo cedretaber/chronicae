@@ -99,6 +99,7 @@ export type WarGoal =
   | ChangeContractTaxRateWarGoal
   | PopularRevoltIndependenceWarGoal
   | ResolveSeizureWarGoal
+  | SubjugatePolityWarGoal
 
 // §4.7.1
 type TransferLandContractWarGoal = {
@@ -145,6 +146,16 @@ export type ResolveSeizureWarGoal = {
   holdingId: HoldingId
   aggressorPolityId: PolityId
   defenderPolityId: PolityId
+  requiredWarScore: number
+}
+
+// v0.67 征服戦争 (subjugation-war-design.md §1): 敗者 Polity 丸ごとの奪取を掲げる WarGoal。
+//   holding 単位ではなく Polity 単位。圧勝 (warScore >= requiredWarScore) で applyPolityCapture、
+//   期限切れ + warScore >= subjugationPartialScoreFloor で部分割譲 (peaceSettlementSystem §4)。
+export type SubjugatePolityWarGoal = {
+  kind: 'subjugate_polity'
+  targetPolityId: PolityId
+  attackerPolityId: PolityId
   requiredWarScore: number
 }
 

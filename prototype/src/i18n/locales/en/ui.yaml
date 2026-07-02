@@ -946,6 +946,7 @@ detail:
     goal_dissolve_contract: 'Dissolve Land Contract'
     goal_revolt_independence: 'Revolt Independence'
     goal_resolve_seizure: 'Resolve Seizure'
+    goal_subjugate_polity: 'Subjugate Polity'
     status_active: 'Active'
     status_attacker_won: 'Attacker Won'
     status_defender_won: 'Defender Won'

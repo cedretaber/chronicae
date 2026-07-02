@@ -12,6 +12,9 @@ import type {
   PersonId,
   WarId,
   DiplomaticPlayId,
+  SeizureProcessId,
+  ProjectId,
+  AimId,
 } from '../types/ids'
 
 // §14 (v0.34) War 整合性検査の本体テスト。
@@ -289,6 +292,165 @@ describe('War integrity (§14)', () => {
         (m) => m.includes('byOriginDiplomaticPlay') && m.includes('references missing War'),
       ),
     ).toBe(true)
+  })
+})
+
+// v0.67 征服戦争 (Task 2): resolve_seizure §14.5 検査の既存穴補修 + subjugate_polity 新設分岐。
+describe('War integrity (§14.5 subjugation-war Task 2)', () => {
+  // valid な resolve_seizure-goal war (holding / aggressor / defender / seizureProcess を全て揃える)。
+  function freshValidResolveSeizureWar(): { world: WorldState; war: War } {
+    const { world } = generateWorld('war-integrity')
+    const polities = Object.values(world.polities).filter((p) => p && p.active)
+    const holdingId = (Object.keys(world.holdings) as HoldingId[])[0]!
+    const seizureProcessId = 'sz-0' as SeizureProcessId
+    world.seizureProcesses[seizureProcessId] = {
+      id: seizureProcessId,
+      holdingId,
+      aggressorPolityId: polities[0]!.id,
+      defenderPolityId: polities[1]!.id,
+      status: 'contested',
+      aggressorProgress: 0,
+      defenderProgress: 0,
+      aggressorProgressRate: 0,
+      defenderProgressRate: 0,
+      startedWeek: world.absoluteWeek,
+      deadlineWeek: world.absoluteWeek + 48,
+      aggressorProjectId: 'proj-sz-0' as ProjectId,
+      aimId: 'ai-sz-0' as AimId,
+    }
+    const goal: WarGoal = {
+      kind: 'resolve_seizure',
+      seizureProcessId,
+      holdingId,
+      aggressorPolityId: polities[0]!.id,
+      defenderPolityId: polities[1]!.id,
+      requiredWarScore: 50,
+    }
+    const war = createWar(world, {
+      attacker: { kind: 'polity', id: polities[1]!.id },
+      defender: { kind: 'polity', id: polities[0]!.id },
+      warGoals: [goal],
+      targetWarScore: 50,
+      startedWeek: world.absoluteWeek,
+    })
+    return { world, war }
+  }
+
+  it('a valid resolve_seizure war produces no §14 errors', () => {
+    const { world } = freshValidResolveSeizureWar()
+    expect(warErrors(world)).toEqual([])
+  })
+
+  // 既存穴の補修の回帰テスト: resolve_seizure は Task 2 以前 §14.5 検査が皆無だったため、
+  // aggressorPolityId === defenderPolityId のような壊れた goal を integrity が黙って見逃していた。
+  it('detects resolve_seizure goal with aggressorPolityId === defenderPolityId', () => {
+    const { world, war } = freshValidResolveSeizureWar()
+    const g = war.warGoals[0]
+    if (g?.kind === 'resolve_seizure') g.defenderPolityId = g.aggressorPolityId
+    expect(warErrors(world).some((m) => m.includes('aggressorPolityId === defenderPolityId'))).toBe(
+      true,
+    )
+  })
+
+  it('detects resolve_seizure goal referencing a missing holding', () => {
+    const { world, war } = freshValidResolveSeizureWar()
+    const g = war.warGoals[0]
+    if (g?.kind === 'resolve_seizure') g.holdingId = 'hl-999999' as HoldingId
+    expect(warErrors(world).some((m) => m.includes('missing holding'))).toBe(true)
+  })
+
+  it('detects resolve_seizure goal referencing a missing seizureProcessId', () => {
+    const { world, war } = freshValidResolveSeizureWar()
+    const g = war.warGoals[0]
+    if (g?.kind === 'resolve_seizure') g.seizureProcessId = 'sz-999999' as SeizureProcessId
+    expect(warErrors(world).some((m) => m.includes('missing seizureProcessId'))).toBe(true)
+  })
+
+  it('detects resolve_seizure goal with requiredWarScore <= 0', () => {
+    const { world, war } = freshValidResolveSeizureWar()
+    const g = war.warGoals[0]
+    if (g) g.requiredWarScore = 0
+    expect(
+      warErrors(world).some(
+        (m) => m.includes('resolve_seizure goal requiredWarScore') && m.includes('must be > 0'),
+      ),
+    ).toBe(true)
+  })
+
+  it('does NOT flag a terminal resolve_seizure war whose seizureProcess was later deleted', () => {
+    const { world, war } = freshValidResolveSeizureWar()
+    const g = war.warGoals[0]
+    war.status = 'defender_won'
+    war.endedWeek = world.absoluteWeek
+    if (g?.kind === 'resolve_seizure') delete world.seizureProcesses[g.seizureProcessId]
+    expect(warErrors(world).some((m) => m.includes('missing seizureProcessId'))).toBe(false)
+  })
+
+  // valid な subjugate_polity-goal war。
+  function freshValidSubjugatePolityWar(): { world: WorldState; war: War } {
+    const { world } = generateWorld('war-integrity')
+    const polities = Object.values(world.polities).filter((p) => p && p.active)
+    const goal: WarGoal = {
+      kind: 'subjugate_polity',
+      targetPolityId: polities[0]!.id,
+      attackerPolityId: polities[1]!.id,
+      requiredWarScore: 60,
+    }
+    const war = createWar(world, {
+      attacker: { kind: 'polity', id: polities[1]!.id },
+      defender: { kind: 'polity', id: polities[0]!.id },
+      warGoals: [goal],
+      targetWarScore: 60,
+      startedWeek: world.absoluteWeek,
+    })
+    return { world, war }
+  }
+
+  it('a valid subjugate_polity war produces no §14 errors', () => {
+    const { world } = freshValidSubjugatePolityWar()
+    expect(warErrors(world)).toEqual([])
+  })
+
+  it('detects subjugate_polity goal referencing a missing targetPolityId', () => {
+    const { world, war } = freshValidSubjugatePolityWar()
+    const g = war.warGoals[0]
+    if (g?.kind === 'subjugate_polity') g.targetPolityId = 'c-999999' as PolityId
+    expect(warErrors(world).some((m) => m.includes('missing targetPolityId'))).toBe(true)
+  })
+
+  it('detects subjugate_polity goal referencing a missing attackerPolityId', () => {
+    const { world, war } = freshValidSubjugatePolityWar()
+    const g = war.warGoals[0]
+    if (g?.kind === 'subjugate_polity') g.attackerPolityId = 'c-999999' as PolityId
+    expect(warErrors(world).some((m) => m.includes('missing attackerPolityId'))).toBe(true)
+  })
+
+  it('detects subjugate_polity goal with targetPolityId === attackerPolityId', () => {
+    const { world, war } = freshValidSubjugatePolityWar()
+    const g = war.warGoals[0]
+    if (g?.kind === 'subjugate_polity') g.attackerPolityId = g.targetPolityId
+    expect(warErrors(world).some((m) => m.includes('targetPolityId === attackerPolityId'))).toBe(
+      true,
+    )
+  })
+
+  it('detects subjugate_polity goal with requiredWarScore <= 0', () => {
+    const { world, war } = freshValidSubjugatePolityWar()
+    const g = war.warGoals[0]
+    if (g) g.requiredWarScore = 0
+    expect(
+      warErrors(world).some(
+        (m) => m.includes('subjugate_polity goal requiredWarScore') && m.includes('must be > 0'),
+      ),
+    ).toBe(true)
+  })
+
+  // §14 末尾の unknown-kind ガード (検査漏れの再発防止)。実際に union へ新 kind が増えると
+  // tsc の never チェックで検出できるため、ここでは runtime の到達性のみを cast で強制検証する。
+  it('flags a WarGoal kind not covered by §14 checks (exhaustiveness guard)', () => {
+    const { world, war } = freshValidWar()
+    war.warGoals = [{ kind: 'unknown_future_kind' } as unknown as WarGoal]
+    expect(warErrors(world).some((m) => m.includes('not covered by §14 checks'))).toBe(true)
   })
 })
 

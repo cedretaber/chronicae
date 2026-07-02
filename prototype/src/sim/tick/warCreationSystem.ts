@@ -102,7 +102,8 @@ function collectWarSupporters(
 }
 
 // §14.5 integrity 前提を満たすか (満たさない WarGoal で War を作ると integrity throw するため事前に弾く)。
-function isWarGoalApplicable(ws: WorldState, goal: WarGoal): boolean {
+// export: 単体テスト (subjugationWarGoal.test.ts) から直接呼べるようにする (canTransferLandContract と同じ理由)。
+export function isWarGoalApplicable(ws: WorldState, goal: WarGoal): boolean {
   if (goal.requiredWarScore <= 0) return false
   if (goal.kind === 'transfer_land_contract') {
     if (!ws.holdings[goal.holdingId]) return false
@@ -131,6 +132,16 @@ function isWarGoalApplicable(ws: WorldState, goal: WarGoal): boolean {
     const agg = ws.polities[goal.aggressorPolityId]
     const def = ws.polities[goal.defenderPolityId]
     return !!agg && agg.active && !!def && def.active
+  }
+  if (goal.kind === 'subjugate_polity') {
+    if (goal.attackerPolityId === goal.targetPolityId) return false
+    const atk = ws.polities[goal.attackerPolityId]
+    const tgt = ws.polities[goal.targetPolityId]
+    if (!atk || !atk.active || !tgt || !tgt.active) return false
+    // 奪取 = ownerHouse 差し替えのため両者に統治家が必須 (commonwealth 除外, design §2)
+    if (atk.ownerHouseId === undefined || tgt.ownerHouseId === undefined) return false
+    if (politiesShareOwnerHouse(ws, goal.attackerPolityId, goal.targetPolityId)) return false
+    return true
   }
   // change_contract_tax_rate
   if (!ws.holdings[goal.holdingId]) return false

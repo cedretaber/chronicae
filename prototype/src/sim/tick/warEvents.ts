@@ -192,6 +192,25 @@ export function emitWarDeclared(ctx: TickContext, war: War, issueKind: string): 
     )
   }
 
+  if (desc.kind === 'subjugate_polity') {
+    // v0.67 征服戦争: 専用の文言 (対象 Polity 名の明示等) は Task 8 (i18n + UI) で整備する。
+    //   Task 2 時点では subjugate_polity WarGoal は play/aim から生成されないため実行到達しない
+    //   (型 exhaustiveness のみ確保する defensive branch)。
+    return emit(
+      ctx,
+      'WAR_DECLARED',
+      'major',
+      'war.declared.generic',
+      {
+        warId: war.id,
+        attacker: nameParam(p.attackerCategory, p.attackerName),
+        defender: nameParam(p.defenderCategory, p.defenderName),
+        issue: issueKind,
+      },
+      attackerDefenderRefs(p),
+    )
+  }
+
   const subjectName = desc.provinceNameKey ?? desc.holdingId
   const refs: EventEntityRef[] = [...attackerDefenderRefs(p)]
   if (desc.provinceId) {
@@ -371,6 +390,10 @@ export function emitPeaceSettlementApplied(ctx: TickContext, war: War, goal: War
   if (!p) return ctx
   // v0.39: revolt WarGoal のハンドラは未実装。event 発行不要。
   if (goal.kind === 'popular_revolt_independence') return ctx
+  // v0.67 征服戦争: 決着処理 (奪取/部分割譲) は Task 3 で実装する。それらの経路は
+  //   settleAttackerWon 側で emitPeaceSettlementApplied を呼ばない設計になる想定のため、
+  //   ここでは型 exhaustiveness のみ確保する defensive branch。
+  if (goal.kind === 'subjugate_polity') return ctx
   const holding = ctx.state.holdings[goal.holdingId]
   const provinceId = holding?.provinceId
   // v0.41 (§7.2/§8): Holding 名は Province 名代用でなく Holding 自身の name を kind→category 出し分けで使う。

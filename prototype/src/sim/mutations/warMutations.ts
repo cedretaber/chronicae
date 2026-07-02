@@ -321,6 +321,11 @@ export type WarGoalDescription =
       aggressorPolityId: PolityId
       defenderPolityId: PolityId
     }
+  | {
+      kind: 'subjugate_polity'
+      targetPolityId: PolityId
+      attackerPolityId: PolityId
+    }
 
 export function describeWarGoal(state: WorldState, goal: WarGoal): WarGoalDescription {
   if (goal.kind === 'popular_revolt_independence') {
@@ -329,6 +334,13 @@ export function describeWarGoal(state: WorldState, goal: WarGoal): WarGoalDescri
       holdingIds: goal.holdingIds,
       commonwealthPolityId: goal.commonwealthPolityId,
       originalHolderPolityId: goal.originalHolderPolityId,
+    }
+  }
+  if (goal.kind === 'subjugate_polity') {
+    return {
+      kind: 'subjugate_polity',
+      targetPolityId: goal.targetPolityId,
+      attackerPolityId: goal.attackerPolityId,
     }
   }
   const holding = state.holdings[goal.holdingId]

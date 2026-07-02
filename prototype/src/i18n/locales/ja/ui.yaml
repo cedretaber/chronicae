@@ -1049,6 +1049,7 @@ detail:
     goal_dissolve_contract: '土地契約の解除'
     goal_revolt_independence: '反乱独立'
     goal_resolve_seizure: '押領の解決'
+    goal_subjugate_polity: '征服'
     status_active: '進行中'
     status_attacker_won: '攻撃側勝利'
     status_defender_won: '防衛側勝利'
