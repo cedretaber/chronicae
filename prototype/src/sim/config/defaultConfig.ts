@@ -1583,6 +1583,13 @@ export type SimulationConfig = {
   //   週次 progressRate (seizureBaseProgressPerTask 由来, §createSeizureProcessMut) とは別チャネル。
   //   同じ base 定数を使うと二重計上になるため、独立の (小さめの) 値を持つ。
   seizureTaskCompletionBonus: number
+  // ─── v0.66 関係性レイヤー (relation-layer-design.md §3.2) ───
+  /** 宿敵ラベル: affection がこの値以下 */
+  relationFeudAffectionThreshold: number
+  /** 敵対ラベル: affection がこの値以下 */
+  relationHostileAffectionThreshold: number
+  /** 友好ラベル: affection がこの値以上 */
+  relationFriendlyAffectionThreshold: number
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: number
   claimSeizureLossStrength: number
@@ -3334,6 +3341,9 @@ export const defaultConfig: SimulationConfig = {
   seizureAutoEscalationThreshold: 80,
   seizureCapitulationPowerRatio: 3.0,
   seizureTaskCompletionBonus: 3,
+  relationFeudAffectionThreshold: -60,
+  relationHostileAffectionThreshold: -25,
+  relationFriendlyAffectionThreshold: 25,
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: 5,
   claimSeizureLossStrength: 90,
