@@ -1570,6 +1570,8 @@ for each polity in active polities:
 
 全 Person および全 PopGroup の `attitudes` を 4 週ごとに `attitudeMonthlyRetentionRate`（0.995）倍に減衰させる。`affection` / `respect` どちらも同率で 0 に近づく。エントリを持たない（未設定の）態度への影響なし。
 
+**近零キーの purge（v0.66 関係性レイヤー、§6.73）**: decay 後 `|affection| + |respect| < attitudePruneEpsilon`（既定 0.5）のキーは Person / PopGroup 両方の `attitudes` から削除する（キーの無限蓄積を防止）。`getAttitudeOrDefault` は不在キーに `{affection:0, respect:0}` を返すため読み取り側の意味論は不変。`adjustPersonAttitudeIfExists` 等の `IfExists` 系 mutation（派閥 routine 献金など）は purge 済みキーを更新しなくなるが、ほぼ 0 まで風化した関係が routine 更新の対象から外れるのは意図した挙動。
+
 ### 6.34 GovernanceSystem（48週ごと = 毎年）
 
 `getPolityAdminPower`（§4.5）で `adminPower` を再計算し、`polity.adminPower` にキャッシュとして書き込む。
@@ -1972,6 +1974,8 @@ for each active play:
 
 **applySettledOffer**: accepted offer の demands を `applyDemand(ctx, play, demand, allDemands)` で順に適用する。`allDemands` 引数により `transfer_land_contract` の reason を導出（`pay_wealth` あり → 'purchase' / なし → 'cession'）。
 
+**強要への屈服の記録（v0.66 関係性レイヤー、§6.73）**: `land_claim`（`progressLandClaim`）/ `contract_tax_revision`（`progressContractTaxRevision`）とも、settlement 直後に `classifySettledOutcome(acceptedOffer)` が `'demands_met'`（= `status_quo` 以外、initiator の要求が実質的に通った）のときのみ `recordHostileActCtx` で `demand_conceded`（aggressor=initiator, victim=target）を記録する。`status_quo` 決着（要求が通らなかった和解）は記録しない。`revolt_negotiation`（国内問題）は対象外。
+
 **evaluateOffer**: PlayKind 別に offer.demands からパラメータを抽出し score を計算。score >= 0 → accepted、score < 0 → rejected。評価時点の preparation / leverage / commitment が score に反映される。
 
 Play kind 別の処理:
@@ -2047,6 +2051,8 @@ active War の各 side について補給状態を毎週更新する。Kill-swit
 - **v0.47.3**: 同一の予測式（`estimateAttackerWinChance < calcGeneralDeclareThreshold`）を **escalation 直前**にも共有する（§6.44b `escalateOrStandDown`）。escalation 段階で勝てないと判明した play は War 化を待たず `status_quo` で撤退するため、本ゲート（War 化直前）が `WAR_AVERTED` を出すのは「escalateOrStandDown をすり抜けた（同 tick の他 play が後から動員を消費し勝率が落ちた）」残余ケースに縮小する。両者は同じ閾値ゆえ二重に弾くことはなく、撤退（status_quo）と aborted（voided）の差は判定タイミング（動員消費の前か後か）だけ。
 
 **War 作成後**: 元 play を `resolved_by_conflict`（terminal）にする。**`DIPLOMATIC_PLAY_RESOLVED_BY_CONFLICT` event は発行しない**（即時解決を含意するため）。戦争開始 event は `WAR_DECLARED`（major）のみ。
+
+**開戦の記憶への記録（v0.66 関係性レイヤー、§6.73）**: War 生成の直後、`play.kind !== 'revolt_negotiation'`（国内問題は対象外）なら `recordHostileActMut(kind: 'war_declared', aggressorPolityId: play.initiator.id, victimPolityId: play.target.id)` を呼ぶ。押領エスカレーション経由の開戦（`resolve_seizure` WarGoal）もこの単一箇所を通るため、押領エスカレーション自体（§6.70）は別途書き込まない（二重計上防止）。
 
 ### 6.45 WarManeuverSystem（毎週）
 
@@ -2134,6 +2140,8 @@ active War の warScore が閾値に達したら終結させ、WarGoal を state
 - transfer: `applyLandContractTransferGoal` が `LAND_CONTRACT_*`（CONQUERED 等）を内部発行するため、PeaceSettlement 側で重複発行しない。
 - tax: 底層 mutation が event を出さないため、PeaceSettlement 側で `PEACE_SETTLEMENT_APPLIED`（major）を発行する。
 - 勝敗時に `WAR_WON` / `WAR_LOST`（major）、white_peace / cancelled 等の終結時に `WAR_ENDED`（major）。
+
+**敗戦の記憶への記録（v0.66 関係性レイヤー、§6.73）**: 決着時、両 primary が polity actor の War に限り `recordWarOutcomeHostility`（`recordHostileActCtx` wrapper）を呼ぶ。kind は WarGoal と勝敗で決まる: `transfer_land_contract` の attacker 勝利（領地移転成功）→ `war_territory_lost`（旧 holder 視点）、`change_contract_tax_rate` の attacker 勝利 → `war_defeated`、defender 勝利（通常 status quo）→ `war_repelled`。**`popular_revolt_independence`（revolt War）と `resolve_seizure`（押領由来 War）は対象外**: revolt は国内問題のため記録しない（`establishCommonwealth` / `suppressRevolt` 分岐は `recordWarOutcomeHostility` を呼ばず終わる）。resolve_seizure war の決着（attacker 勝利=押領阻止 / defender 勝利=押領成立）は `applySeizureResolution`（§6.70）が `seizure_repelled` / `seizure_succeeded` として既に記録するため、War 決着側では重複して記録しない。white_peace / cancelled は記録しない（実質的な勝敗が生じていないため）。
 
 **戦災（war_damage Crisis）の生成（v0.48 Phase B）**: `settleAttackerWon` の `transfer_land_contract` goal 分岐で `applyLandContractTransferGoal` が **領地移転に成功した後**、`spawnWarDamageCrisis(holdingId, owner=goal.toPolityId, sourceWarId)` で war_damage Crisis を生成する（§6.6 CrisisSystem）。**transfer goal 限定**（tax / popular_revolt goal では領地移転が無いので生成しない）。owner は終戦後の新支配 polity。land transfer の **完了後** に spawn することで旧 owner を掴まない。これにより「征服直後の荒廃を新領主が代官・予算で復興する／放置して住民の不満が燻る」ドラマが生まれる。なお treasury 直接ダメージ・厭戦（war exhaustion）は依然未実装（将来再設計）。
 
@@ -3047,9 +3055,21 @@ tax-0 子契約 + `revolt_seizure` specialStatus を廃止し、`taxRateToGranto
 
 `enforce_obligation` を外交化すると同 kind が seizure / default 両方を担い `isDiplomaticProjectKind` を立てると seize enforce（self-executed）が回帰する（open_diplomatic_play に seizure 分岐が無く全 seize enforce が失敗）ため、**kind を分割**: seize 用 `enforce_obligation` は self-executed のまま据え置き、LandContractDefault 用に diplomatic kind `enforce_land_contract_default` を新設し pressureSystem の default 分岐をこちらに向けた。実装範囲は **RESTORE 経路**: `contract_tax_revision` play を再利用し「現税率維持」を demand に、`resolvesLandContractDefaultId` を issue → demand → WarGoal へ伝播し、和平受諾（applyChangeContractTaxRate）/ 戦争勝利（applyTaxGoal）の両経路で対象 default を resolved にする。RESTORE 以外（revise / terminate）の AI 判断と requiredWarScore 差別化、RealEstateSeizure の War 経路は balance / AI フェーズへ defer。
 
+#### 関係性レイヤー: hostile act 記録とエスカレーション補正（v0.66・§6.73）
+
+押領（`SeizureProcess`。`seize_real_estate_income` の outcome とは別に、v0.65 `execute_seizure` Project が生成する係争エンティティ）は関係性レイヤーの主要な書き込み元・消費先になる。
+
+- **hostile act 記録**: `recordHostileActMut` を 3 箇所で呼ぶ（§6.73 デルタ表参照）。(1) `execute_seizure` Project 起案（`SeizureProcess` 生成）時に `seizure_started`、(2) `SeizureProcess` が defender の抵抗力不足等で成立（aggressor 側の土地取得）したときに `seizure_succeeded`、(3) deadline 到達で defender が守り切った（撃退）ときに `seizure_repelled`。War 化した場合（`resolve_seizure` WarGoal）の決着は `applySeizureResolution`（§6.46）が同じ `seizure_succeeded` / `seizure_repelled` を記録する（Project 直接成立と War 経由決着は排他なので二重計上しない）。
+- **エスカレーション補正（`evaluateDefenderEscalation`）**: defender 指導者（`getPolityLeaderOrOwnerHouseLeader` fallback）の aggressor Polity への attitude（`getAttitudeTowardPolity`、§6.73）で 2 軸判定を補正する。
+  - **深い恨み**（`attitude.affection <= escalationGrudgeAffectionThreshold`、既定 -40）: `warWinnable` 判定の戦力比係数を `escalationWarWinnableFactor`（既定 0.8）から `escalationGrudgeWarOddsFactor`（既定 0.65）へ緩和する。勝算が薄くても宿敵には抗戦する。
+  - **強い畏怖**（`attitude.respect >= escalationFearRespectThreshold`、既定 40）: `capitulation` 判定の実効比率を `seizureCapitulationPowerRatio × escalationFearCapitulationFactor`（既定 3.0 × 0.67 ≈ 2.0）に低減する。恐れる相手には早く屈服する。
+  - 恨みも畏怖も無い通常時は従来どおり `warWinnable = defenderPower > aggressorPower × escalationWarWinnableFactor`、`capitulation = aggressorPower > defenderPower × seizureCapitulationPowerRatio`。
+
 #### Config（保守的初期値・balance 保留）
 
 `*PrescriptionYears`=20 / `*OpportunityThreshold`=40 / 各 `*ProjectCooldownWeeks`=96 / `revoltOccupationNominalTaxRate`=0.5 / `seizeResistanceReference`=150 / `withholdMilitaryAdvantageFactor`=0.6 / `violenceOpportunityTargetWeaknessWeight`=0.2 / `violenceOpportunityPrizeWeight`=0.04 / `*EnforceResistanceThreshold` 系=40 / `terminalObligationRetentionWeeks`=48。観察メモ: 初期値での seize 起案頻度は seed により 16〜115 件/150年と高め（enforce 経由 resolved / 20年 prescription 経由 legalized は全 seed で観測）。頻度の絞り込みは balance phase へ defer（プロトタイプ方針 §4）。
+
+関係性レイヤー消費 config（§6.73 参照）: `seizureTargetGrudgeWeight`=0.5 / `seizureTargetFearWeight`=0.3（`seize_holding` ターゲットスコア） / `escalationWarWinnableFactor`=0.8 / `escalationGrudgeAffectionThreshold`=-40 / `escalationGrudgeWarOddsFactor`=0.65 / `escalationFearRespectThreshold`=40 / `escalationFearCapitulationFactor`=0.67（エスカレーション補正）。
 
 ### 6.71 商会・交易（MerchantCompany / TradeRoute・v0.61）
 
@@ -3149,3 +3169,120 @@ barracksUnpaidMoralePenalty: 10
 - 兵舎給与レート（soldiers 1.0 等）と他の経済フロー（office compensation・resource economy wage）とのバランス
 - 世界生産力の経年低下により treasury が枯渇すると全連隊が未払いに張り付く既存問題（v0.64 固有ではない。§14）
 - unpaidCount の蓄積速度と org/morale ペナルティの均衡
+
+### 6.73 関係性レイヤー（Attitude 書き込み・関係ラベル・v0.66）
+
+戦争・押領・外交劇（強要）は、既存の Attitude infra（Person の `attitudes: Record<AttitudeKey, {affection, respect}>`、-100..100、`house:<HouseId>` / `polity:<PolityId>` キー）に一切書き戻しておらず、押領・戦争のターゲット選定が地理と戦力だけの機会主義になっていた。本節は既存 infra に**書き込み経路**を足し、goal スコアリング・押領エスカレーション判定で**消費**し、敵対/友好ラベルとして**表示**する薄い層を追加する（新エンティティは作らない）。設計ドラフト: `docs/drafts/relation-layer-design.md`（git 管理外）。
+
+#### 書き込み: `recordHostileActMut`（`mutations/hostilityMutations.ts`）
+
+国家間の敵対行為を当事者の attitude に書き込む唯一の入口。`ws`（mutable draft）の `persons` を書き換える。イベント emit は行わない（呼び出し側 system の責務。悪化方向の閾値跨ぎのみ `RelationTransition[]` を返し、呼び出し側がそれを見て emit する）。
+
+**デルタ表（`config.hostileActAttitudeDeltas: Record<HostileActKind, {victimAffection, victimRespect, aggressorRespect}>`）**:
+
+| kind | victimAffection<br>（被害側→加害側） | victimRespect<br>（被害側→加害側） | aggressorRespect<br>（加害側→被害側） |
+|---|---|---|---|
+| seizure_started | -10 | 0 | 0 |
+| seizure_succeeded | -25 | +10（畏怖） | 0 |
+| seizure_repelled | -5 | -10（侮り） | +10（見直す） |
+| war_declared | -15 | 0 | 0 |
+| war_territory_lost | -30 | +15 | 0 |
+| war_defeated | -15 | +10 | 0 |
+| war_repelled | -10 | -15（侮り） | +15 |
+| demand_conceded | -10 | +5 | 0 |
+
+全 kind とも初期値は balance-defer（プロトタイプ方針 §4）。半減期 ≈11.5年（`attitudeMonthlyRetentionRate`=0.995）に対し、`war_territory_lost`（-30）の単発は約19年で hostile 閾値（-25）を下回って風化する。feud（-60）到達には複数回の敵対行為の重なりが要る。
+
+**書き込み対象の解決規則**（`resolveWriters` / `resolveTargetKey`）:
+
+- **書く人**（被害側）: 被害 Polity の `ownerHouseId` があれば**その生存成員全員**（子供にも書く — lifeStageInfluenceSystem 経由の世代継承と成人後の当主就任時の宿怨持続に効く）。`ownerHouseId` が無ければ（republic 等）被害 Polity 指導者個人（`getPolityLeader`）のみ。
+- **書く先キー**（加害側）: 加害 Polity に `ownerHouseId` があれば `house:` キー、無ければ `polity:` キー（`getAttitudeTowardPolity` の読み取り fallback と一致。republic 等の恨みは指導者交代を跨いで存続する Polity 自体に紐付ける）。
+- 両者とも解決不能（指導者不在等）→ no-op（throw しない）。
+- **双方向書き込みは `aggressorRespect` が非 0 の act のみ**（加害側統治家成員 → 被害側への respect のみ加算。恨みは基本一方向）。
+- **RelationTransition（イベント対象）は両側に統治家があるときのみ**成立する。fallback 経路（republic 等）でも attitude の書き込み自体は行うが、「X家とY家」というイベントが成立しないため transition は返さない。transition 判定は被害家当主（house leader）の attitude の before/after 比較（悪化方向のみ、1 act 1 delta）。
+
+**書き込み箇所（6 サイト）**:
+
+| system | 呼ぶ場所 | kind |
+|---|---|---|
+| `taskProjectCompletion.ts` | `execute_seizure` Project 起案（SeizureProcess 生成）時 | seizure_started |
+| `seizureProcessSystem.ts`（2 箇所） | SeizureProcess 成立 / deadline 失敗（§6.70） | seizure_succeeded / seizure_repelled |
+| `warCreationSystem.ts` | War 生成直後（`play.kind !== 'revolt_negotiation'`）（§6.44） | war_declared |
+| `peaceSettlementSystem.ts`（2 箇所） | War 決着（`recordWarOutcomeHostility`。revolt / resolve_seizure war は除外）（§6.46） / `applySeizureResolution`（resolve_seizure war の決着。§6.46） | war_territory_lost / war_defeated / war_repelled / seizure_succeeded / seizure_repelled |
+| `diplomaticPlayLandTax.ts`（2 箇所） | `land_claim` / `contract_tax_revision` の offer 受諾で `settled` になり、かつ `classifySettledOutcome` が `demands_met`（=status_quo 以外）のとき（§6.42） | demand_conceded |
+
+**二重計上防止**: 押領エスカレーション経由の開戦（`resolve_seizure` WarGoal）は `war_declared` を `warCreationSystem` の単一箇所で記録し、押領エスカレーション自体（§6.70 `evaluateDefenderEscalation`）では書き込まない。同様に resolve_seizure war の決着は `applySeizureResolution` が `seizure_succeeded`/`seizure_repelled` として記録し、War 決着側の `war_territory_lost`/`war_defeated`/`war_repelled` は呼ばれない。`revolt_negotiation`（国内問題）は開戦・決着とも対象外。
+
+#### decay と purge
+
+`attitudeDecaySystem`（§6.33）の 4 週ごと decay に、`|affection| + |respect| < attitudePruneEpsilon`（既定 0.5）のキー削除を追加した。詳細は §6.33 参照。
+
+#### 消費点 1: `seize_holding` ターゲットスコア（`goalSelectors.ts`）
+
+`seize_holding` aim（v0.65 Claim・SeizureProcess 由来の候補選定）の score（base 40 + 戦力優位 +15 + 既存 Claim +25 + 地理的一体化 +10）に、defender leader の対象 Polity への attitude（`getAttitudeTowardPolity`）を加算する:
+
+```
+score += config.seizureTargetGrudgeWeight * max(0, -attitude.affection)   // 既定 0.5
+score -= config.seizureTargetFearWeight   * max(0, attitude.respect)     // 既定 0.3
+```
+
+affection -60 の宿敵は +30 相当の優先度（base 40 に対し大きい）、respect +50 の畏怖対象は -15 の忌避。恨みが深い相手を優先し、恐れる相手を避ける＝機会主義から報復への転換。
+
+#### 消費点 2: `evaluateDefenderEscalation`（`seizureProcessSystem.ts`）
+
+§6.70「関係性レイヤー: hostile act 記録とエスカレーション補正」参照。
+
+#### 読み取り: 統一 selector（`selectors/relationSelectors.ts`）
+
+- `getAttitudeTowardPolity(state, person, targetPolityId)`: person から見た相手 Polity への実効 attitude。相手統治家への `house:` キーを優先し、`ownerHouseId` 不在（republic 等）なら `polity:` キーへ fallback する（書き込み側の `resolveTargetKey` と対）。
+- `relationLabelForAffection(config, affection)`: affection のみから関係ラベルを導出する（respect は行動補正専用。ラベルには使わない）。
+
+| ラベル | 条件 | config キー（既定値） |
+|---|---|---|
+| feud（宿敵） | affection ≤ -60 | `relationFeudAffectionThreshold`: -60 |
+| hostile（敵対） | affection ≤ -25 | `relationHostileAffectionThreshold`: -25 |
+| friendly（友好） | affection ≥ +25 | `relationFriendlyAffectionThreshold`: 25 |
+| neutral（中立） | それ以外 | — |
+
+- `getPolityRelationLabel(state, config, fromPolityId, toPolityId)`: from Polity の指導者（`getPolityLeaderOrOwnerHouseLeader` fallback）から見た to Polity への関係ラベル。指導者不在（死亡含む）なら `'neutral'`。
+- `getHouseRelationLabel(state, config, fromHouseId, toHouseId)`: from 家当主（`getHouseLeader`）から見た to 家への関係ラベル。当主不在なら `'neutral'`。
+- 判定基準は当主/指導者個人の attitude のため**関係は非対称**（A が憎んでも B は中立でありうる）。表示も「この家/国から見た」視点で出す。
+
+#### RELATION_BECAME_HOSTILE / RELATION_BECAME_FEUD イベント
+
+`recordHostileActMut` が返す `RelationTransition[]` を、呼び出し system が `emitRelationTransitions`（`tick/relationEvents.ts`。mutable draft 系は直接、immutable ctx 系は `recordHostileActCtx` 経由）で SimEvent に変換する。
+
+- 悪化方向の閾値跨ぎ（neutral/hostile → hostile/feud）のときのみ発行する。書き込み毎の delta イベントはスパムになるため出さない。
+- `RELATION_BECAME_HOSTILE`（importance `normal`）/ `RELATION_BECAME_FEUD`（importance `major`）。messageParams は被害家（`from`）と加害家（`to`）の nameKey（`entityRef('house', ...)`）。i18n 解決は eventRenderer（`i18n/`）側の責務（`sim/` は nameKey のみ保持）。
+- **decay による軟化（feud → hostile → neutral）は無音**。歴史の風化は静かに起きる（emit は悪化方向のみ）。
+
+#### UI
+
+- **PolityDetail**（外交セクション）: 全 active Polity に対する `getPolityRelationLabel` を引き、**中立以外のみ**（相手名＋ラベル）を一覧表示する。
+- **HouseDetail**: 当主の `house:` attitude が閾値を超える他家の一覧（宿敵/敵対/友好）。
+- どちらも app 層が selector を読むだけ（`sim` → `i18n`/`app` 依存なし。nameKey を渡す）。
+
+#### Config 一覧（全 balance-defer）
+
+| キー | 既定値 | 用途 |
+|---|---|---|
+| `hostileActAttitudeDeltas` | 上表 | act → デルタ対応表 |
+| `attitudePruneEpsilon` | 0.5 | decay 時の近零キー削除閾値（§6.33） |
+| `seizureTargetGrudgeWeight` | 0.5 | 押領ターゲットの恨みボーナス |
+| `seizureTargetFearWeight` | 0.3 | 押領ターゲットの畏怖ペナルティ |
+| `escalationWarWinnableFactor` | 0.8 | エスカレーション判定の既存戦力比係数（v0.66 で config 化） |
+| `escalationGrudgeAffectionThreshold` | -40 | 抗戦補正の発動閾値 |
+| `escalationGrudgeWarOddsFactor` | 0.65 | 抗戦時の warWinnable 緩和係数 |
+| `escalationFearRespectThreshold` | 40 | 屈服補正の発動閾値 |
+| `escalationFearCapitulationFactor` | 0.67 | 屈服閾値の低減係数 |
+| `relationFeudAffectionThreshold` | -60 | 宿敵ラベル |
+| `relationHostileAffectionThreshold` | -25 | 敵対ラベル |
+| `relationFriendlyAffectionThreshold` | 25 | 友好ラベル |
+
+#### スコープ外（明記して封印）
+
+- PopGroup の対外感情（民衆レベルの敵国憎悪）は書き込み対象外（decay/purge のみ既存 PopGroup attitudes に適用）。
+- 友好を生む正のイベント（同盟・援助・共同戦争）は未実装。本レイヤーは負のみで、decay が中立へ戻す一方通行。
+- `polity:` キーの lifeStageInfluence 継承対象化はしない（継承対象は現存する `person:` / `house:` のみ、§6.25 既存仕様を維持）。
+- 決定的勝利（将来 Phase）との接続は未実装。ただし respect＝畏怖の蓄積は将来の屈服判定の材料になる前提で設計している。
+- RNG 不使用・全書き込み決定的。150年×4seed integrity green・reproducibility 維持（実測は本 Task の統合検証を参照）。
