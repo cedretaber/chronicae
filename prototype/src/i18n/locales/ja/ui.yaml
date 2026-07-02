@@ -404,6 +404,8 @@ detail:
     active_task: '実行中のタスク'
     task_effort: '進行度'
     active_play: '進行中の外交劇'
+    relations: '外交関係'
+    relations_empty: '特筆すべき関係なし'
     chronicle: '国史'
 
   # 家系詳細
@@ -454,7 +456,14 @@ detail:
     active_task: '実行中のタスク'
     task_effort: '進行度'
     active_play: '進行中の外交劇'
+    relations: '対他家関係'
     chronicle: '家の記録'
+
+  # v0.66 関係性レイヤー: Polity/House 間の関係ラベル (relationSelectors.RelationLabel)
+  relation_label:
+    feud: '宿敵'
+    hostile: '敵対'
+    friendly: '友好'
 
   # 人物詳細
   person:

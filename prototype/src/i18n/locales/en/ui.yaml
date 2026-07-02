@@ -301,6 +301,8 @@ detail:
     active_task: 'Active Task'
     task_effort: 'Effort'
     active_play: 'Active Diplomatic Play'
+    relations: 'Diplomatic Relations'
+    relations_empty: 'No notable relations'
     chronicle: 'National Chronicle'
 
   # House detail
@@ -351,7 +353,14 @@ detail:
     active_task: 'Active Task'
     task_effort: 'Effort'
     active_play: 'Active Diplomatic Play'
+    relations: 'Relations with Other Houses'
     chronicle: 'House Records'
+
+  # v0.66 relation layer: Polity/House relation labels (relationSelectors.RelationLabel)
+  relation_label:
+    feud: 'Sworn Enemy'
+    hostile: 'Hostile'
+    friendly: 'Friendly'
 
   # Person detail
   person:

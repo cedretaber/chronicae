@@ -128,6 +128,7 @@ export function WindowManager() {
                 toggleWatchlist={toggleWatchlist}
                 onPersonClick={onPersonClick}
                 onHouseClick={onHouseClick}
+                onPolityClick={onPolityClick}
                 onProvinceClick={onProvinceClick}
                 onDiplomaticPlayClick={onDiplomaticPlayClick}
               />
