@@ -172,7 +172,8 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     if (
       play.kind !== 'land_claim' &&
       play.kind !== 'contract_tax_revision' &&
-      play.kind !== 'revolt_negotiation'
+      play.kind !== 'revolt_negotiation' &&
+      play.kind !== 'subjugation'
     )
       continue
     candidates.push(play)
@@ -226,9 +227,11 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     const requiredWarScore =
       play.kind === 'land_claim'
         ? config.defaultTransferLandWarScore
-        : play.kind === 'revolt_negotiation'
-          ? config.defaultPopularRevoltWarScore
-          : config.defaultChangeContractTaxWarScore
+        : play.kind === 'subjugation'
+          ? config.defaultSubjugationWarScore
+          : play.kind === 'revolt_negotiation'
+            ? config.defaultPopularRevoltWarScore
+            : config.defaultChangeContractTaxWarScore
     const goal = createWarGoalFromDiplomaticPlay(ws, play, requiredWarScore)
     if (!goal || !isWarGoalApplicable(ws, goal)) {
       setPlayStatusMut(ws, play.id, 'cancelled', 'voided')

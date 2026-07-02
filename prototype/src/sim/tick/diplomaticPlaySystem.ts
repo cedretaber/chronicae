@@ -3,6 +3,7 @@ import type { DiplomaticPlayId } from '../types/ids'
 import type { DiplomaticPlay } from '../types/diplomaticPlay'
 import { progressRevoltNegotiation } from './diplomaticPlayRevolt'
 import { progressLandClaim, progressContractTaxRevision } from './diplomaticPlayLandTax'
+import { progressSubjugation } from './diplomaticPlaySubjugation'
 import { ensureDelegates } from './diplomaticPlayHelpers'
 
 // compute* helpers は diplomaticPlayHelpers へ移設したが、外部 (diplomaticOfferEvaluation 等)
@@ -43,6 +44,8 @@ export function runDiplomaticPlaySystem(ctx: TickContext): TickContext {
       currentCtx = progressLandClaim(currentCtx, play)
     } else if (play.kind === 'contract_tax_revision') {
       currentCtx = progressContractTaxRevision(currentCtx, play)
+    } else if (play.kind === 'subjugation') {
+      currentCtx = progressSubjugation(currentCtx, play)
     }
   }
 

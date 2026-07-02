@@ -18,6 +18,8 @@ import { getOrganizationMilitaryPower } from '../selectors/organizationSelectors
 import { calcGeneralWarPowerModifier } from '../selectors/personAbilityEffects'
 import { getProvinceDevelopmentFromHoldings } from '../selectors/landContractSelectors'
 import { politiesShareOwnerHouse } from '../selectors/polityRelations'
+import { getPolityLeaderOrOwnerHouseLeader } from '../selectors/officeSelectors'
+import { getAttitudeTowardPolity } from '../selectors/relationSelectors'
 import {
   computeDefenderTreasuryNeed,
   computeProvinceValue,
@@ -296,6 +298,8 @@ export function evaluateOffer(
       return evaluateLandClaimOffer(state, config, play, offer, evaluator)
     case 'contract_tax_revision':
       return evaluateContractTaxRevisionOffer(state, config, play, offer, evaluator)
+    case 'subjugation':
+      return evaluateSubjugationOffer(state, config, play, offer, evaluator)
     default:
       return {
         accepted: false,
@@ -514,4 +518,51 @@ function evaluateContractTaxRevisionOffer(
     tensionDelta: config.rejectedOfferTensionDelta,
     reasonKey: 'offer_rejected_insufficient_value',
   }
+}
+
+// ─── Subjugation evaluation (v0.67 征服戦争: 戦わない屈服 = 城下の盟) ───
+
+// v0.67 征服戦争 (design §3.2): defender の submit_polity 評価。
+//   戦力比 >= subjugationSubmitPowerRatio (畏怖 respect >= escalationFearRespectThreshold で
+//   escalationFearCapitulationFactor 倍に減衰) なら戦わず屈服する (城下の盟)。
+function evaluateSubjugationOffer(
+  state: WorldState,
+  config: SimulationConfig,
+  play: DiplomaticPlay,
+  offer: DiplomaticOffer,
+  evaluator: OrganizationRef,
+): OfferEvaluation {
+  const rejected = (reasonKey: string): OfferEvaluation => ({
+    accepted: false,
+    score: -50,
+    progressDelta: 0,
+    tensionDelta: config.rejectedOfferTensionDelta,
+    reasonKey,
+  })
+  if (play.initiator.kind !== 'polity' || play.target.kind !== 'polity')
+    return rejected('invalid_actor_kind')
+  const demand = offer.demands.find((d) => d.kind === 'submit_polity')
+  if (!demand || !isSameOrganization(evaluator, play.target)) return rejected('unsupported_demand')
+
+  const attackerPower = getOrganizationMilitaryPower(state, config, play.initiator)
+  const defenderPower = getOrganizationMilitaryPower(state, config, play.target)
+  let effectiveRatio = config.subjugationSubmitPowerRatio
+  const leaderId = getPolityLeaderOrOwnerHouseLeader(state, play.target.id)
+  const leader = leaderId ? state.persons[leaderId] : undefined
+  if (leader && leader.alive) {
+    const att = getAttitudeTowardPolity(state, leader, play.initiator.id)
+    if (att.respect >= config.escalationFearRespectThreshold) {
+      effectiveRatio *= config.escalationFearCapitulationFactor
+    }
+  }
+  if (attackerPower >= defenderPower * effectiveRatio) {
+    return {
+      accepted: true,
+      score: 100,
+      progressDelta: 0,
+      tensionDelta: 0,
+      reasonKey: 'subjugation_submitted',
+    }
+  }
+  return rejected('subjugation_refused')
 }
