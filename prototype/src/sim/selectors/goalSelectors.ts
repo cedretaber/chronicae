@@ -37,7 +37,7 @@ import { estimateRealEstateSalePrice } from './realEstateSelectors'
 import { selectMostVulnerableHouseOwnedAsset } from './realEstateSeizureSelectors'
 import { getAttitudeOrDefault } from '../helpers/attitudeHelpers'
 import { getAttitudeTowardPolity } from './relationSelectors'
-import { getPolityLeader } from './officeSelectors'
+import { getPolityLeader, getPolityLeaderOrOwnerHouseLeader } from './officeSelectors'
 import { assetOwnerKey } from '../types/realEstateAsset'
 import { REAL_ESTATE_DEFINITIONS } from '../config/realEstateDefinitions'
 import { calcPolityMilitaryPower } from './militarySelectors'
@@ -418,7 +418,7 @@ function pickPolityAim(
   if (goalKind === 'aggressive_expansion') {
     const terminalProvinceIds = getPolityTerminalProvinceIds(state, polityId)
     const ownPower = calcPolityMilitaryPower(state, config, polityId)
-    const seizeLeaderId = getPolityLeader(state, polityId)
+    const seizeLeaderId = getPolityLeaderOrOwnerHouseLeader(state, polityId)
     const seizeLeader = seizeLeaderId ? state.persons[seizeLeaderId] : undefined
     for (const pid of terminalProvinceIds) {
       const province = state.provinces[pid]

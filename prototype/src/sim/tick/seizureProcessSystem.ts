@@ -54,7 +54,8 @@ export function evaluateDefenderEscalation(
 
   // v0.66 §3.4: 防御側指導者の加害側への attitude で 2 軸判定を補正する。
   //   深い恨み → 勝算が薄くても抗戦する / 強い畏怖 → 早く屈服する。
-  // polity:leader office が無い (現状の統治構造では常態) 場合は owner house の当主に
+  // polity:leader office は通常存在する (実測: 30 年時点で全 active Polity が保有) が、
+  // 不在 (worldgen 直後・遷移中・test fixture 等) の場合は owner house の当主に
   // fallback する (getPolityLeaderOrOwnerHouseLeader、officeSelectors.ts 参照)。
   const leaderId = getPolityLeaderOrOwnerHouseLeader(state, process.defenderPolityId)
   const leader = leaderId ? state.persons[leaderId] : undefined

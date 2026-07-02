@@ -113,8 +113,9 @@ export function getHouseLeader(state: WorldState, houseId: HouseId): PersonId | 
   return getPrimaryOfficeHolder(state, { kind: 'house', id: houseId }, 'leader')
 }
 
-// Polity の「指導者」の 2 段階解決: polity:leader Office の holder を優先し、
-// それが不在 (現状の統治構造では常態) の場合は ownerHouse の house:leader に fallback する。
+// Polity の「指導者」の 2 段階解決: polity:leader Office の holder を優先する
+// (通常存在する — 実測: 30 年時点で全 active Polity が保有)。それが不在
+// (worldgen 直後・遷移中・test fixture 等) の場合は ownerHouse の house:leader に fallback する。
 // relationSelectors.getPolityRelationLabel / seizureProcessSystem.evaluateDefenderEscalation
 // で共通のパターンだったため抽出。
 export function getPolityLeaderOrOwnerHouseLeader(
