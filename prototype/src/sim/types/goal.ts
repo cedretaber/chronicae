@@ -119,6 +119,8 @@ export type PolityAimKind =
   | 'seize_holding'
   // v0.65 押領対抗: 自国 Holding への押領を退ける (target=seizure_process)
   | 'resist_seizure'
+  // v0.67 征服戦争: 恨み+Claim+圧倒的軍事優位が揃った標的 Polity の打倒 (target=polity)
+  | 'subjugate_polity'
 
 export type HouseAimKind =
   // v0.42 §13.2: 具体的な政治権利の取得 (influence は read-model — 旧 increase_polity_share の置換)

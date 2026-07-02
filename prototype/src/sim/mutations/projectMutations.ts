@@ -201,6 +201,9 @@ export function aimKindToProjectKind(aimKind: AimKind): ProjectKind | undefined 
       return 'execute_seizure'
     case 'resist_seizure':
       return 'counter_seizure'
+    // v0.67 征服戦争: 標的 Polity への打倒戦争を仕掛ける
+    case 'subjugate_polity':
+      return 'wage_subjugation'
     default:
       return undefined
   }

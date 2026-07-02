@@ -575,6 +575,19 @@ function buildProjectFieldsForAim(
         currentStageKey: getInitialProjectStageKey('acquire_land'),
       }
     }
+    case 'wage_subjugation': {
+      if (aim.owner.kind !== 'polity') return undefined
+      if (aim.target?.kind !== 'polity') return undefined
+      const targetPolity = ws.polities[aim.target.id]
+      if (!targetPolity || !targetPolity.active) return undefined
+      return {
+        counterpartyPolityId: aim.target.id,
+        preparation: 0,
+        leverage: 0,
+        commitment: 0,
+        currentStageKey: getInitialProjectStageKey('wage_subjugation'),
+      }
+    }
     case 'improve_contract_terms': {
       if (aim.owner.kind !== 'polity') return undefined
       const target = findImproveTargetForProject(ws, config, aim)
