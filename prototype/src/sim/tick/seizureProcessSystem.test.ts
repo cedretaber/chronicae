@@ -23,7 +23,7 @@ import {
   withHouseLeader,
   withPerson,
 } from '../testFixtures'
-import { runSeizureProcessSystem } from './seizureProcessSystem'
+import { runSeizureProcessSystem, evaluateDefenderEscalation } from './seizureProcessSystem'
 
 const AGGRESSOR_ID = 'c-aggressor' as PolityId
 const DEFENDER_ID = 'c-defender' as PolityId
@@ -332,5 +332,58 @@ describe('runSeizureProcessSystem hostile-act writeback', () => {
       affection: 0,
       respect: defaultConfig.hostileActAttitudeDeltas.seizure_repelled.aggressorRespect,
     })
+  })
+})
+
+describe('evaluateDefenderEscalation attitude modifiers', () => {
+  // defender 当主に attitude を持たせるヘルパー (Task 4 の withRulingHouses を流用し、
+  // DEF_LEADER の attitudes を上書きする)
+  function withDefenderLeaderAttitude(
+    state: WorldState,
+    attitude: { affection: number; respect: number },
+  ): WorldState {
+    const leader = state.persons[DEF_LEADER]!
+    return {
+      ...state,
+      persons: {
+        ...state.persons,
+        [DEF_LEADER]: {
+          ...leader,
+          attitudes: { ...leader.attitudes, [`house:${AGG_HOUSE}`]: attitude },
+        },
+      },
+    }
+  }
+
+  it('a deep grudge loosens the warWinnable odds (fights at worse odds)', () => {
+    // 軍事力比: defenderPower = aggressorPower * 0.7
+    //   → 通常 (factor 0.8): 0.7 > 0.8 は false = warWinnable false
+    //   → 恨み (factor 0.65): 0.7 > 0.65 は true = warWinnable true
+    const { state, holdingId } = buildBase(100, 70)
+    const process = makeSeizureProcess(holdingId)
+    const base = withRulingHouses(withSeizureProcess(state, process))
+
+    const neutral = evaluateDefenderEscalation(base, defaultConfig, process)
+    expect(neutral.warWinnable).toBe(false)
+
+    const grudged = withDefenderLeaderAttitude(base, { affection: -50, respect: 0 })
+    const withGrudge = evaluateDefenderEscalation(grudged, defaultConfig, process)
+    expect(withGrudge.warWinnable).toBe(true)
+  })
+
+  it('strong fear lowers the capitulation threshold (capitulates sooner)', () => {
+    // 軍事力比: aggressorPower = defenderPower * 2.5
+    //   → 通常 (ratio 3.0): 2.5 > 3.0 は false = capitulation false
+    //   → 畏怖 (ratio 3.0*0.67≈2.0): 2.5 > 2.0 は true = capitulation true
+    const { state, holdingId } = buildBase(250, 100)
+    const process = makeSeizureProcess(holdingId)
+    const base = withRulingHouses(withSeizureProcess(state, process))
+
+    const neutral = evaluateDefenderEscalation(base, defaultConfig, process)
+    expect(neutral.capitulation).toBe(false)
+
+    const feared = withDefenderLeaderAttitude(base, { affection: 0, respect: 60 })
+    const withFear = evaluateDefenderEscalation(feared, defaultConfig, process)
+    expect(withFear.capitulation).toBe(true)
   })
 })

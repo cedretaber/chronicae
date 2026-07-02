@@ -1599,6 +1599,16 @@ export type SimulationConfig = {
   seizureTargetGrudgeWeight: number
   /** seize_holding スコア: 指導者の対象への正の respect (畏怖) 1 あたりの減点 (§3.3) */
   seizureTargetFearWeight: number
+  /** 押領エスカレーション: warWinnable 判定の基準係数 (既存 0.8 リテラルの config 化, §3.4) */
+  escalationWarWinnableFactor: number
+  /** 防御側指導者の加害側への affection がこの値以下なら「深い恨み」 (§3.4) */
+  escalationGrudgeAffectionThreshold: number
+  /** 深い恨み時の warWinnable 係数 (勝算が薄くても抗戦する) */
+  escalationGrudgeWarOddsFactor: number
+  /** 防御側指導者の加害側への respect がこの値以上なら「強い畏怖」 (§3.4) */
+  escalationFearRespectThreshold: number
+  /** 強い畏怖時に seizureCapitulationPowerRatio に掛ける係数 (早く屈服する) */
+  escalationFearCapitulationFactor: number
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: number
   claimSeizureLossStrength: number
@@ -3366,6 +3376,11 @@ export const defaultConfig: SimulationConfig = {
   },
   seizureTargetGrudgeWeight: 0.5,
   seizureTargetFearWeight: 0.3,
+  escalationWarWinnableFactor: 0.8,
+  escalationGrudgeAffectionThreshold: -40,
+  escalationGrudgeWarOddsFactor: 0.65,
+  escalationFearRespectThreshold: 40,
+  escalationFearCapitulationFactor: 0.67,
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: 5,
   claimSeizureLossStrength: 90,

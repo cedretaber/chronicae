@@ -11,6 +11,8 @@ import {
 } from '../mutations/seizureMutations'
 import { createPressureMut } from '../mutations/pressureMutations'
 import { calcPolityMilitaryPower } from '../selectors/militarySelectors'
+import { getPolityLeader, getHouseLeader } from '../selectors/officeSelectors'
+import { getAttitudeTowardPolity } from '../selectors/relationSelectors'
 import { createLogger } from '../debug/logger'
 import {
   buildSeizureSucceededInput,
@@ -49,8 +51,34 @@ export function evaluateDefenderEscalation(
   const defenderPower = calcPolityMilitaryPower(state, config, process.defenderPolityId)
   const taskOutlook: SeizureTaskOutlook =
     process.defenderProgressRate < process.aggressorProgressRate * 0.8 ? 'losing' : 'winning'
-  const warWinnable = defenderPower > aggressorPower * 0.8
-  const capitulation = aggressorPower > defenderPower * config.seizureCapitulationPowerRatio
+
+  // v0.66 §3.4: 防御側指導者の加害側への attitude で 2 軸判定を補正する。
+  //   深い恨み → 勝算が薄くても抗戦する / 強い畏怖 → 早く屈服する。
+  // polity:leader office が無い (現状の統治構造では常態) 場合は owner house の当主に
+  // fallback する (getPolityRelationLabel と同じパターン、relationSelectors.ts 参照)。
+  let leaderId = getPolityLeader(state, process.defenderPolityId)
+  if (!leaderId) {
+    const defenderPolity = state.polities[process.defenderPolityId]
+    if (defenderPolity?.ownerHouseId) {
+      leaderId = getHouseLeader(state, defenderPolity.ownerHouseId)
+    }
+  }
+  const leader = leaderId ? state.persons[leaderId] : undefined
+  const attitude =
+    leader && leader.alive
+      ? getAttitudeTowardPolity(state, leader, process.aggressorPolityId)
+      : { affection: 0, respect: 0 }
+  const grudge = attitude.affection <= config.escalationGrudgeAffectionThreshold
+  const fear = attitude.respect >= config.escalationFearRespectThreshold
+
+  const warWinnableFactor = grudge
+    ? config.escalationGrudgeWarOddsFactor
+    : config.escalationWarWinnableFactor
+  const capitulationRatio =
+    config.seizureCapitulationPowerRatio * (fear ? config.escalationFearCapitulationFactor : 1)
+
+  const warWinnable = defenderPower > aggressorPower * warWinnableFactor
+  const capitulation = aggressorPower > defenderPower * capitulationRatio
   return { taskOutlook, warWinnable, capitulation }
 }
 
