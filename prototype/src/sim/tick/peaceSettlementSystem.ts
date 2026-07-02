@@ -405,6 +405,7 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
     next = emitPolityCaptured(next, {
       targetPolityId: goal.targetPolityId,
       winnerPolityId: goal.attackerPolityId,
+      oldOwnerHouseId: captured.value.oldOwnerHouseId,
       mode: 'war_victory',
     })
     next = patchWar(next, warId, { status: 'attacker_won', endedWeek: next.state.absoluteWeek })

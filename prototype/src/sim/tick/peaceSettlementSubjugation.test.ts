@@ -147,7 +147,8 @@ function setupSubjugationWorldSingleHolding(): {
 
 describe('PeaceSettlementSystem — subjugate_polity 決着の段階化 (v0.67 Task 3)', () => {
   it('圧勝 (warScore >= target): ownerHouse が差し替わり POLITY_CAPTURED(war_victory) が emit され、旧統治家当主に polity_captured デルタのみ入る', () => {
-    const { world, attacker, target, attackerHouseId, targetLeader } = setupSubjugationWorld()
+    const { world, attacker, target, attackerHouseId, targetHouseId, targetLeader } =
+      setupSubjugationWorld()
     const war = createWar(world, {
       attacker: { kind: 'polity', id: attacker },
       defender: { kind: 'polity', id: target },
@@ -165,6 +166,26 @@ describe('PeaceSettlementSystem — subjugate_polity 決着の段階化 (v0.67 T
     const capturedEvent = next.events.find((e) => e.type === 'POLITY_CAPTURED')
     expect(capturedEvent).toBeDefined()
     expect(capturedEvent?.messageKey).toBe('polity.captured.war')
+    // 新旧統治家の house nameParam が messageParams に入る (旧 = applyPolityCapture の
+    // oldOwnerHouseId 由来。capture 適用後の state からは逆引きできない情報)。
+    const targetHouse = world.houses[targetHouseId]!
+    const attackerHouse = world.houses[attackerHouseId]!
+    expect(capturedEvent?.messageParams.oldHouse).toEqual({
+      kind: 'name',
+      category: 'house',
+      key: targetHouse.nameKey,
+    })
+    expect(capturedEvent?.messageParams.newHouse).toEqual({
+      kind: 'name',
+      category: 'house',
+      key: attackerHouse.nameKey,
+    })
+    expect(capturedEvent?.entityRefs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'house', id: targetHouseId, role: 'old_house' }),
+        expect.objectContaining({ kind: 'house', id: attackerHouseId, role: 'new_house' }),
+      ]),
+    )
 
     // 旧統治家 (targetHouseId) 当主に polity_captured デルタのみが入る (二重計上禁止)。
     const delta = defaultConfig.hostileActAttitudeDeltas.polity_captured

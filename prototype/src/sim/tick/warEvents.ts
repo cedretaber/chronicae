@@ -9,7 +9,7 @@ import type {
   BattleInitiationKind,
 } from '../types/war'
 import type { BattleOutcomeQuality } from '../types/battle'
-import type { PersonId, PolityId, ProvinceId } from '../types/ids'
+import type { HouseId, PersonId, PolityId, ProvinceId } from '../types/ids'
 import type { OrganizationRef } from '../types/office'
 import type { WorldState } from '../types/world'
 import type {
@@ -444,26 +444,34 @@ export function emitPeaceSettlementApplied(ctx: TickContext, war: War, goal: War
 // v0.67 征服戦争 (subjugation-war-design.md §5/§8): POLITY_CAPTURED — 対象 Polity 丸ごとの
 //   ownerHouse 差し替えが決着した際に発行する (major)。mode='war_victory' は戦争の圧勝、
 //   'submission' は Task 5 (城下の盟) が消費する平時降伏。
-//   NOTE: settleAttackerWon は applyPolityCapture 適用後の ctx でこれを呼ぶため、target の
-//   ownerHouseId は既に winner 側に差し替わっている。「旧統治家」を正確に指す情報は呼び出し時点の
-//   ctx から復元できないため、newHouse (= winner の統治家 = target の現ownerHouse) のみを
-//   ベストエフォートで付与する。
+//   NOTE: 呼び出しは applyPolityCapture 適用後の ctx で行うため、target の ownerHouseId は
+//   既に winner 側に差し替わっている。旧統治家は state から逆引きできないので、
+//   applyPolityCapture の戻り値 oldOwnerHouseId を呼び出し側が必ず渡す
+//   (歴史記述に「どの家が退けられたか」を残す)。
 export function emitPolityCaptured(
   ctx: TickContext,
-  input: { targetPolityId: PolityId; winnerPolityId: PolityId; mode: 'war_victory' | 'submission' },
+  input: {
+    targetPolityId: PolityId
+    winnerPolityId: PolityId
+    oldOwnerHouseId: HouseId
+    mode: 'war_victory' | 'submission'
+  },
 ): TickContext {
   const state = ctx.state
   const winnerRef = getPolityNameRefForEmit(state, input.winnerPolityId)
   const targetRef = getPolityNameRefForEmit(state, input.targetPolityId)
+  const oldHouseRef = getHouseNameRefForEmit(state, input.oldOwnerHouseId)
   const refs: EventEntityRef[] = [
     entityRef('polity', input.winnerPolityId, 'initiator', winnerRef.nameKey),
     entityRef('polity', input.targetPolityId, 'target', targetRef.nameKey),
+    entityRef('house', input.oldOwnerHouseId, 'old_house', oldHouseRef.nameKey),
   ]
   const messageParams: EventMessageParams = {
     winner: nameParam(winnerRef.category, winnerRef.nameKey),
     target: nameParam(targetRef.category, targetRef.nameKey),
+    oldHouse: nameParam(oldHouseRef.category, oldHouseRef.nameKey),
   }
-  // 可能なら新統治家 (winner の ownerHouse) の house nameParam を付与する。
+  // 新統治家 (winner の ownerHouse = target の現 ownerHouse) の house nameParam を付与する。
   const newHouseId = state.polities[input.winnerPolityId]?.ownerHouseId
   if (newHouseId) {
     const newHouseRef = getHouseNameRefForEmit(state, newHouseId)
