@@ -22,6 +22,8 @@ import { organizationKey } from '../selectors/organizationSelectors'
 import { politiesShareOwnerHouse } from '../selectors/polityRelations'
 import { createLogger } from '../debug/logger'
 import type { OrganizationRef } from '../types/office'
+import { recordHostileActMut, type RelationTransition } from '../mutations/hostilityMutations'
+import { emitRelationTransitions } from './relationEvents'
 
 // v0.34 §6 WarCreationSystem
 //
@@ -160,6 +162,8 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
 
   const ws: WorldState = {
     ...ctx.state,
+    // v0.66: recordHostileActMut が当事者統治家成員の attitudes を書き込む
+    persons: { ...ctx.state.persons },
     wars: { ...ctx.state.wars },
     warIndex: {
       byParticipant: { ...ctx.state.warIndex.byParticipant },
@@ -172,6 +176,7 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     war: War
     issueKind: DiplomaticPlay['kind']
     joinedSupporters: { sideKey: WarSideKey; polityId: PolityId }[]
+    hostilityTransitions: RelationTransition[]
   }[] = []
   const averted: {
     attacker: OrganizationRef
@@ -282,6 +287,15 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     }
     // §6.8: War 化成功 → 元 play は resolved_by_conflict (WAR_DECLARED のみ emit)。
     setPlayStatusMut(ws, play.id, 'resolved_by_conflict', 'escalated_to_war')
+    // v0.66: 開戦を被侵略側の記憶に刻む (revolt は国内なので対象外)
+    const hostilityTransitions =
+      play.kind !== 'revolt_negotiation'
+        ? recordHostileActMut(ws, config, {
+            kind: 'war_declared',
+            aggressorPolityId: play.initiator.id,
+            victimPolityId: play.target.id,
+          })
+        : []
     declared.push({
       war,
       issueKind: play.kind,
@@ -296,6 +310,7 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
           polityId: s.actor.id as PolityId,
         })),
       ],
+      hostilityTransitions,
     })
     created++
   }
@@ -307,6 +322,7 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     for (const j of d.joinedSupporters) {
       next = emitWarParticipantJoined(next, d.war, j.sideKey, j.polityId)
     }
+    next = emitRelationTransitions(next, d.hostilityTransitions)
   }
   for (const a of averted) {
     next = emitWarAverted(next, a.attacker, a.defender, a.winChance, a.threshold)

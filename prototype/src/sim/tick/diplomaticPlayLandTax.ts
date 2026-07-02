@@ -16,6 +16,7 @@ import {
   setPlayStatus,
   classifySettledOutcome,
 } from './diplomaticPlayHelpers'
+import { recordHostileActCtx } from './relationEvents'
 
 // ─── land_claim 進行 (v0.30 Phase B: offer-driven evaluation) ───
 
@@ -117,7 +118,16 @@ export function progressLandClaim(ctx: TickContext, play: DiplomaticPlay): TickC
   // Handle accepted offer -> settlement
   if (offerAccepted && acceptedOffer) {
     nextCtx = applySettledOffer(nextCtx, play, acceptedOffer)
-    nextCtx = setPlayStatus(nextCtx, play.id, 'settled', classifySettledOutcome(acceptedOffer))
+    const settledOutcome = classifySettledOutcome(acceptedOffer)
+    nextCtx = setPlayStatus(nextCtx, play.id, 'settled', settledOutcome)
+    // v0.66: 実質的譲歩 (status_quo 以外) は「屈辱」として被害側の記憶に刻む
+    if (settledOutcome === 'demands_met') {
+      nextCtx = recordHostileActCtx(nextCtx, {
+        kind: 'demand_conceded',
+        aggressorPolityId: initiatorPolityId,
+        victimPolityId: defenderPolityId,
+      })
+    }
 
     const hasPay = acceptedOffer.demands.some((d) => d.kind === 'pay_wealth')
     const provinceNameKey = nextCtx.state.provinces[provinceId]?.nameKey ?? provinceId
@@ -335,7 +345,16 @@ export function progressContractTaxRevision(ctx: TickContext, play: DiplomaticPl
         : undefined
 
     nextCtx = applySettledOffer(nextCtx, play, acceptedOffer)
-    nextCtx = setPlayStatus(nextCtx, play.id, 'settled', classifySettledOutcome(acceptedOffer))
+    const settledOutcome = classifySettledOutcome(acceptedOffer)
+    nextCtx = setPlayStatus(nextCtx, play.id, 'settled', settledOutcome)
+    // v0.66: 実質的譲歩 (status_quo 以外) は「屈辱」として被害側の記憶に刻む
+    if (settledOutcome === 'demands_met') {
+      nextCtx = recordHostileActCtx(nextCtx, {
+        kind: 'demand_conceded',
+        aggressorPolityId: initiatorPolityId,
+        victimPolityId: defenderPolityId,
+      })
+    }
 
     const provinceNameKey = nextCtx.state.provinces[provinceId]?.nameKey ?? provinceId
 

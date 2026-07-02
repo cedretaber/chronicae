@@ -35,11 +35,14 @@ export function buildRelationTransitionInput(
   }
 }
 
-// immutable ctx パターン用: persons を clone → 書き込み → transition を emit。
-export function recordHostileActCtx(ctx: TickContext, input: HostileActInput): TickContext {
-  const draft: WorldState = { ...ctx.state, persons: { ...ctx.state.persons } }
-  const transitions = recordHostileActMut(draft, ctx.config, input)
-  let next: TickContext = { ...ctx, state: draft }
+// v0.66: RelationTransition[] を RELATION_BECAME_HOSTILE/FEUD として順に emit する共有 helper。
+//   mutable draft パターン (peaceSettlementSystem の applySeizureResolution・warCreationSystem) と
+//   recordHostileActCtx の両方から使う。
+export function emitRelationTransitions(
+  ctx: TickContext,
+  transitions: RelationTransition[],
+): TickContext {
+  let next = ctx
   for (const tr of transitions) {
     const { event, ctx: nextCtx } = createSimEvent(
       next,
@@ -48,4 +51,11 @@ export function recordHostileActCtx(ctx: TickContext, input: HostileActInput): T
     next = { ...nextCtx, events: [...nextCtx.events, event] }
   }
   return next
+}
+
+// immutable ctx パターン用: persons を clone → 書き込み → transition を emit。
+export function recordHostileActCtx(ctx: TickContext, input: HostileActInput): TickContext {
+  const draft: WorldState = { ...ctx.state, persons: { ...ctx.state.persons } }
+  const transitions = recordHostileActMut(draft, ctx.config, input)
+  return emitRelationTransitions({ ...ctx, state: draft }, transitions)
 }

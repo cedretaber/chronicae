@@ -5,6 +5,8 @@ import {
   withProvince,
   withPolity,
   withHouse,
+  withPerson,
+  withHouseLeader,
   bindProvinceToHouseViaPolity,
 } from '../testFixtures'
 import { createRng } from '../rng/rng'
@@ -12,7 +14,16 @@ import { defaultConfig } from '../config/defaultConfig'
 import { createTickContext, type TickContext } from './context'
 import type { WorldState } from '../types/world'
 import type { DiplomaticPlay } from '../types/diplomaticPlay'
-import type { HoldingId, PolityId, ProvinceId, HouseId, DiplomaticPlayId } from '../types/ids'
+import type {
+  HoldingId,
+  PolityId,
+  ProvinceId,
+  HouseId,
+  DiplomaticPlayId,
+  PersonId,
+  ProjectId,
+  AimId,
+} from '../types/ids'
 import { createWar } from '../mutations/warMutations'
 import { getHoldingTerminalPolityId } from '../selectors/landContractSelectors'
 import { runWarCreationSystem } from './warCreationSystem'
@@ -21,6 +32,8 @@ import { runPeaceSettlementSystem } from './peaceSettlementSystem'
 import { runCleanupWarSystem } from './cleanupWarSystem'
 import { emitWarDeclared, emitPeaceSettlementApplied } from './warEvents'
 import type { ChangeContractTaxRateWarGoal } from '../types/war'
+import { createSeizureProcessMut } from '../mutations/seizureMutations'
+import type { ExecuteSeizureProject } from '../types/project'
 
 // v0.34 §B-10: War lifecycle system のテスト。decisive-path (land 移転 / tax 実変更 / stale→white_peace)
 //   は warScore が乱数なし＝CLI で全 War が white_peace に倒れる可能性があるため unit test で必ず踏ませる。
@@ -101,6 +114,8 @@ function setupTransferableHolding(): {
   holdingId: HoldingId
   attacker: PolityId
   defender: PolityId
+  attackerHouseId: HouseId
+  defenderHouseId: HouseId
 } {
   let s = makeEmptyV016State()
   const pAtt = 'pr-att' as ProvinceId
@@ -119,7 +134,18 @@ function setupTransferableHolding(): {
   s = bindProvinceToHouseViaPolity(s, pDef, defender, hDef)
   const holdingId = s.provinces[pDef]?.holdingIds[0]
   if (!holdingId) throw new Error('no holding in defender province')
-  return { world: s, holdingId, attacker, defender }
+  return { world: s, holdingId, attacker, defender, attackerHouseId: hAtt, defenderHouseId: hDef }
+}
+
+// v0.66 関係性レイヤー: House に当主 (living leader) を接ぎ足す (Task 4 の withRulingHouses と同型)。
+function withRulingHouseLeader(
+  state: WorldState,
+  houseId: HouseId,
+  leaderId: PersonId,
+): WorldState {
+  let s = withPerson(state, leaderId, { houseId })
+  s = withHouseLeader(s, houseId, leaderId)
+  return s
 }
 
 describe('WarCreationSystem (§6)', () => {
@@ -639,6 +665,179 @@ describe('PeaceSettlementSystem (§8) — decisive paths', () => {
     const next = runPeaceSettlementSystem(makeCtx(world))
     expect(next.state.wars[war.id]?.status).toBe('white_peace')
     expect(next.state.wars[war.id]?.endedWeek).toBe(world.absoluteWeek)
+  })
+})
+
+// v0.66 関係性レイヤー (relation-layer-design.md §1/§4): 戦争決着の hostile act 書き込み。
+describe('PeaceSettlementSystem hostile-act writeback (v0.66)', () => {
+  it('records war_territory_lost on attacker-won transfer_land_contract', () => {
+    const { world, holdingId, attacker, defender, attackerHouseId, defenderHouseId } =
+      setupTransferableHolding()
+    const attackerLeader = 'pe-atk-leader-1' as PersonId
+    const defenderLeader = 'pe-def-leader-1' as PersonId
+    let w = withRulingHouseLeader(world, attackerHouseId, attackerLeader)
+    w = withRulingHouseLeader(w, defenderHouseId, defenderLeader)
+
+    const war = createWar(w, {
+      attacker: { kind: 'polity', id: attacker },
+      defender: { kind: 'polity', id: defender },
+      warGoals: [
+        {
+          kind: 'transfer_land_contract',
+          holdingId,
+          fromPolityId: defender,
+          toPolityId: attacker,
+          requiredWarScore: 60,
+        },
+      ],
+      targetWarScore: 60,
+      startedWeek: w.absoluteWeek,
+    })
+    w.wars[war.id] = { ...w.wars[war.id]!, warScore: 60 }
+
+    const next = runPeaceSettlementSystem(makeCtx(w))
+
+    expect(next.state.wars[war.id]?.status).toBe('attacker_won')
+    const delta = defaultConfig.hostileActAttitudeDeltas.war_territory_lost
+    expect(next.state.persons[defenderLeader]?.attitudes[`house:${attackerHouseId}`]).toEqual({
+      affection: delta.victimAffection,
+      respect: delta.victimRespect,
+    })
+  })
+
+  it('records war_repelled on defender-won (non-seizure war)', () => {
+    const { world, holdingId, attacker, defender, attackerHouseId, defenderHouseId } =
+      setupTransferableHolding()
+    const attackerLeader = 'pe-atk-leader-2' as PersonId
+    const defenderLeader = 'pe-def-leader-2' as PersonId
+    let w = withRulingHouseLeader(world, attackerHouseId, attackerLeader)
+    w = withRulingHouseLeader(w, defenderHouseId, defenderLeader)
+
+    const war = createWar(w, {
+      attacker: { kind: 'polity', id: attacker },
+      defender: { kind: 'polity', id: defender },
+      warGoals: [
+        {
+          kind: 'transfer_land_contract',
+          holdingId,
+          fromPolityId: defender,
+          toPolityId: attacker,
+          requiredWarScore: 60,
+        },
+      ],
+      targetWarScore: 60,
+      startedWeek: w.absoluteWeek,
+    })
+    w.wars[war.id] = { ...w.wars[war.id]!, warScore: -60 }
+
+    const next = runPeaceSettlementSystem(makeCtx(w))
+
+    expect(next.state.wars[war.id]?.status).toBe('defender_won')
+    const delta = defaultConfig.hostileActAttitudeDeltas.war_repelled
+    // 防御側当主 → 攻撃側統治家: victim 側デルタ (侮り)
+    expect(next.state.persons[defenderLeader]?.attitudes[`house:${attackerHouseId}`]).toEqual({
+      affection: delta.victimAffection,
+      respect: delta.victimRespect,
+    })
+    // 攻撃側当主 → 防御側統治家: aggressorRespect のみ (見直す)
+    expect(next.state.persons[attackerLeader]?.attitudes[`house:${defenderHouseId}`]).toEqual({
+      affection: 0,
+      respect: delta.aggressorRespect,
+    })
+  })
+
+  it('does not record war_* acts for resolve_seizure wars (seizure act only)', () => {
+    // War の attacker = 押領 defender (被押領側・抵抗者)、War の defender = 押領 aggressor。
+    // War defender_won = 押領 aggressor 勝利 = 押領成功 (settleDefenderWon の resolve_seizure 分岐)。
+    let s = makeEmptyV016State()
+    const provinceId = 'pr-sz' as ProvinceId
+    const seizureAggressor = 'c-sz-agg' as PolityId
+    const seizureDefender = 'c-sz-def' as PolityId
+    const aggressorHouseId = 'h-sz-agg' as HouseId
+    const defenderHouseId = 'h-sz-def' as HouseId
+    const aggressorLeader = 'pe-sz-agg-leader' as PersonId
+    const defenderLeader = 'pe-sz-def-leader' as PersonId
+
+    s = withProvince(s, provinceId)
+    s = withHouse(s, aggressorHouseId)
+    s = withHouse(s, defenderHouseId)
+    s = withPolity(s, seizureAggressor, { rank: 2, capitalProvinceId: provinceId })
+    s = withPolity(s, seizureDefender, { rank: 2, capitalProvinceId: provinceId })
+    s = bindProvinceToHouseViaPolity(s, provinceId, seizureDefender, defenderHouseId)
+    s = withPolity(s, seizureAggressor, {
+      ...s.polities[seizureAggressor]!,
+      ownerHouseId: aggressorHouseId,
+    })
+    s = withRulingHouseLeader(s, aggressorHouseId, aggressorLeader)
+    s = withRulingHouseLeader(s, defenderHouseId, defenderLeader)
+
+    const holdingId = s.provinces[provinceId]?.holdingIds[0] as HoldingId
+    const aggressorProjectId = 'proj-sz-1' as ProjectId
+    const project: ExecuteSeizureProject = {
+      id: aggressorProjectId,
+      owner: { kind: 'polity', id: seizureAggressor },
+      origin: { kind: 'system', reasonKey: 'test' },
+      kind: 'execute_seizure',
+      creatorPersonId: 'pe-0' as PersonId,
+      supervisorPersonId: 'pe-0' as PersonId,
+      status: 'active',
+      progress: 0,
+      targetProgress: 100,
+      currentStageKey: 'execute_project',
+      createdWeek: 0,
+      reasonIds: [],
+      holdingId,
+      defenderPolityId: seizureDefender,
+    }
+    s = { ...s, projects: { ...s.projects, [aggressorProjectId]: project } }
+
+    const seizureProcessId = createSeizureProcessMut(
+      s,
+      defaultConfig,
+      seizureAggressor,
+      seizureDefender,
+      holdingId,
+      'ai-test' as AimId,
+      aggressorProjectId,
+      0,
+    )
+    s.seizureProcesses[seizureProcessId] = {
+      ...s.seizureProcesses[seizureProcessId]!,
+      status: 'contested',
+    }
+
+    const war = createWar(s, {
+      attacker: { kind: 'polity', id: seizureDefender },
+      defender: { kind: 'polity', id: seizureAggressor },
+      warGoals: [
+        {
+          kind: 'resolve_seizure',
+          seizureProcessId,
+          holdingId,
+          aggressorPolityId: seizureAggressor,
+          defenderPolityId: seizureDefender,
+          requiredWarScore: 50,
+        },
+      ],
+      targetWarScore: 50,
+      startedWeek: s.absoluteWeek,
+    })
+    s.wars[war.id] = { ...s.wars[war.id]!, warScore: -50 }
+
+    const next = runPeaceSettlementSystem(makeCtx(s))
+
+    expect(next.state.wars[war.id]?.status).toBe('defender_won')
+    expect(next.state.seizureProcesses[seizureProcessId]?.status).toBe('succeeded')
+    const delta = defaultConfig.hostileActAttitudeDeltas.seizure_succeeded
+    // 被押領側 (seizureDefender) 当主 → aggressor 統治家: seizure_succeeded の victim デルタのみ。
+    expect(next.state.persons[defenderLeader]?.attitudes[`house:${aggressorHouseId}`]).toEqual({
+      affection: delta.victimAffection,
+      respect: delta.victimRespect,
+    })
+    // war_repelled が二重計上されていれば aggressor 当主側にも書き込みが発生する — それが無いことを確認。
+    expect(
+      next.state.persons[aggressorLeader]?.attitudes[`house:${defenderHouseId}`],
+    ).toBeUndefined()
   })
 })
 
