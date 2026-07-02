@@ -1595,6 +1595,10 @@ export type SimulationConfig = {
   relationFriendlyAffectionThreshold: number
   /** 敵対行為 → attitude デルタ対応表 (design §1.1)。値は balance-defer */
   hostileActAttitudeDeltas: Record<HostileActKind, HostileActDelta>
+  /** seize_holding スコア: 指導者の対象への負の affection 1 あたりの加点 (§3.3) */
+  seizureTargetGrudgeWeight: number
+  /** seize_holding スコア: 指導者の対象への正の respect (畏怖) 1 あたりの減点 (§3.3) */
+  seizureTargetFearWeight: number
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: number
   claimSeizureLossStrength: number
@@ -3360,6 +3364,8 @@ export const defaultConfig: SimulationConfig = {
     war_repelled: { victimAffection: -10, victimRespect: -15, aggressorRespect: 15 },
     demand_conceded: { victimAffection: -10, victimRespect: 5, aggressorRespect: 0 },
   },
+  seizureTargetGrudgeWeight: 0.5,
+  seizureTargetFearWeight: 0.3,
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: 5,
   claimSeizureLossStrength: 90,

@@ -36,6 +36,7 @@ import { selectProductivityImprovementForBottleneck } from './productivityBottle
 import { estimateRealEstateSalePrice } from './realEstateSelectors'
 import { selectMostVulnerableHouseOwnedAsset } from './realEstateSeizureSelectors'
 import { getAttitudeOrDefault } from '../helpers/attitudeHelpers'
+import { getAttitudeTowardPolity } from './relationSelectors'
 import { getPolityLeader } from './officeSelectors'
 import { assetOwnerKey } from '../types/realEstateAsset'
 import { REAL_ESTATE_DEFINITIONS } from '../config/realEstateDefinitions'
@@ -417,6 +418,8 @@ function pickPolityAim(
   if (goalKind === 'aggressive_expansion') {
     const terminalProvinceIds = getPolityTerminalProvinceIds(state, polityId)
     const ownPower = calcPolityMilitaryPower(state, config, polityId)
+    const seizeLeaderId = getPolityLeader(state, polityId)
+    const seizeLeader = seizeLeaderId ? state.persons[seizeLeaderId] : undefined
     for (const pid of terminalProvinceIds) {
       const province = state.provinces[pid]
       if (!province) continue
@@ -450,6 +453,13 @@ function pickPolityAim(
             )
           )
             score += 10
+          // v0.66 §3.3: 恨みが深い相手を優先し (grudge)、畏怖する相手を避ける (fear)。
+          //   機会主義から報復へ — 宿敵 (affection -60) は +30 相当の優先度。
+          if (seizeLeader && isLivingPerson(seizeLeader)) {
+            const att = getAttitudeTowardPolity(state, seizeLeader, tp)
+            score += config.seizureTargetGrudgeWeight * Math.max(0, -att.affection)
+            score -= config.seizureTargetFearWeight * Math.max(0, att.respect)
+          }
 
           candidates.push({
             kind: 'seize_holding',
@@ -652,9 +662,10 @@ function pickPolityAim(
         //   grantorPower × factor (factor<1) を踏み倒し閾値とする (§8.2)。
         const advantageThreshold = grantorPower * config.withholdMilitaryAdvantageFactor
         if (ownPower <= advantageThreshold) continue
+        // v0.66 §3.5: polity: キー直読みから統一 selector へ (house: 優先 + polity: fallback)
         const badAttitude = Math.max(
           0,
-          -getAttitudeOrDefault(state, leader, { kind: 'polity', id: grantor.id }).affection,
+          -getAttitudeTowardPolity(state, leader, grantor.id).affection,
         )
         const score =
           config.violenceOpportunityMilitaryAdvantageWeight * (ownPower - advantageThreshold) +

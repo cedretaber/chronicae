@@ -5,8 +5,9 @@ import {
   createPolityId,
   createHouseId,
   createPersonId,
+  createGoalId,
 } from '../types/ids'
-import type { PersonId } from '../types/ids'
+import type { PersonId, ProvinceId } from '../types/ids'
 import type { EntityRef, DecisionSubjectRef } from '../types/goal'
 import {
   makeEmptyV016State,
@@ -15,6 +16,9 @@ import {
   withPerson,
   withProvince,
   bindProvinceToHouseViaPolity,
+  bindProvinceToPolity,
+  withPolityLeader,
+  withGoal,
 } from '../testFixtures'
 import { defaultConfig } from '../config/defaultConfig'
 import {
@@ -23,8 +27,11 @@ import {
   isPolityRoleEligibleCandidate,
   selectMovementBeneficiary,
   scoreHouseGoalKind,
+  pickAimForGoal,
 } from './goalSelectors'
 import { createHouseShare } from '../mutations/shareMutations'
+import { createRng } from '../rng/rng'
+import { houseAttitudeKey } from '../helpers/attitudeHelpers'
 
 // v0.43 Aim 並列化: aimSlotKey は「生成側の候補除外」と「integrity の重複検査」が共有する
 // 唯一のキー。両者が同じ (kind, target) に対して同じ文字列を返すこと、および異なる対象が
@@ -201,5 +208,162 @@ describe('scoreHouseGoalKind: decisionMaker personality (Phase 3b)', () => {
       (g) => g.kind === 'expand_power_base',
     )!.score
     expect(enabled).not.toBe(disabled)
+  })
+})
+
+// v0.66 関係性レイヤー §3.3: seize_holding のスコアリングに指導者の attitude
+// (grudge = 負の affection / fear = 正の respect) を反映する。pickPolityAim は非公開で
+// candidates 配列の score も外に出ないため、内部 score を直接比較する代わりに
+// 「同一 seed の決定的 RNG (roll≈0) を使い、topN 加重ランダム抽選の勝者が
+// スコア最大の候補と一致することを利用して、attitude 変化による勝者の入れ替わりを観測する」
+// アプローチをとる (task-6-brief の fallback 指示に基づく)。
+describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () => {
+  const mainPolityId = createPolityId('c', 0)
+  const mainHouseId = createHouseId('h', 0)
+  const leaderId = createPersonId('pe', 0)
+  const rivalAPolityId = createPolityId('c', 1)
+  const rivalAHouseId = createHouseId('h', 1)
+  const rivalALeaderId = createPersonId('pe', 1)
+  const rivalBPolityId = createPolityId('c', 2)
+  const rivalBHouseId = createHouseId('h', 2)
+  const rivalBLeaderId = createPersonId('pe', 2)
+  const mainProvinceId = createProvinceId('p', 0)
+  const neighborAProvinceId = createProvinceId('p', 1)
+  const neighborBProvinceId = createProvinceId('p', 2)
+
+  // roll ≈ 0.00048 (mulberry32 first draw for this seed text) — near-zero, so in
+  // pickPolityAim's weighted-random top-3 pick, the highest-scored candidate always wins
+  // (its cumulative share is always > 0.0005 as long as it has any positive score).
+  const DETERMINISTIC_SEED = 'test-seed-10'
+
+  // main / rivalA / rivalB は完全に対称な house/polity 構成にする (同 rank・同 wealth・
+  // 同一 ability profile の member 1 名ずつ) — calcPolityMilitaryPower が 3 polity で
+  // 完全に一致し、seize_holding の "ownPower > targetPower * 1.1/1.25" ボーナスや
+  // seize_weak_remote_holdings の副次候補が発生しない (attitude 以外の score 差を排除する)。
+  function baseFixture(
+    leaderAttitudes: Record<string, { affection: number; respect: number }> = {},
+  ) {
+    let s = makeEmptyV016State()
+    s = withHouse(s, mainHouseId, { nameKey: 'Main' })
+    s = withPolity(s, mainPolityId, { ownerHouseId: mainHouseId, rank: 2 })
+    s = withHouse(s, rivalAHouseId, { nameKey: 'RivalA' })
+    s = withPolity(s, rivalAPolityId, { ownerHouseId: rivalAHouseId, rank: 2 })
+    s = withHouse(s, rivalBHouseId, { nameKey: 'RivalB' })
+    s = withPolity(s, rivalBPolityId, { ownerHouseId: rivalBHouseId, rank: 2 })
+
+    s = withProvince(s, mainProvinceId, {
+      nameKey: 'Main',
+      neighbors: [neighborAProvinceId, neighborBProvinceId],
+    })
+    s = bindProvinceToPolity(s, mainProvinceId, mainPolityId)
+
+    s = withProvince(s, neighborAProvinceId, { nameKey: 'NeighborA', neighbors: [] })
+    s = bindProvinceToPolity(s, neighborAProvinceId, rivalAPolityId)
+
+    s = withProvince(s, neighborBProvinceId, { nameKey: 'NeighborB', neighbors: [] })
+    s = bindProvinceToPolity(s, neighborBProvinceId, rivalBPolityId)
+
+    s = withPerson(s, leaderId, { nameKey: 'Leader', houseId: mainHouseId, age: 40 })
+    s = withPolityLeader(s, mainPolityId, leaderId)
+    s = withPerson(s, rivalALeaderId, { nameKey: 'RivalALeader', houseId: rivalAHouseId, age: 40 })
+    s = withPerson(s, rivalBLeaderId, { nameKey: 'RivalBLeader', houseId: rivalBHouseId, age: 40 })
+
+    // leader の attitudes は withPerson 直後に上書き (attitudes は Partial<Person> overrides 経由)
+    s = {
+      ...s,
+      persons: {
+        ...s.persons,
+        [leaderId]: { ...s.persons[leaderId]!, attitudes: leaderAttitudes },
+      },
+    }
+    return s
+  }
+
+  function goalOf(state: ReturnType<typeof baseFixture>) {
+    const goalId = createGoalId(0)
+    const next = withGoal(
+      state,
+      goalId,
+      { kind: 'polity', id: mainPolityId },
+      'aggressive_expansion',
+    )
+    return { state: next, goal: next.goals[goalId]! }
+  }
+
+  function holdingIdOfProvince(state: ReturnType<typeof baseFixture>, provinceId: ProvinceId) {
+    const province = state.provinces[provinceId]
+    const hid = province?.holdingIds[0]
+    if (!hid) throw new Error(`missing holding for province ${String(provinceId)}`)
+    return hid
+  }
+
+  it('adds grudge bonus when the leader resents the target ruling house', () => {
+    // Baseline: no attitude toward either rival house → identical base scores (tie, 40 each).
+    // Stable sort keeps insertion order (neighborA processed before neighborB in
+    // getPolityTerminalProvinceIds' province.neighbors loop) → A wins the tie.
+    const baseline = goalOf(baseFixture())
+    const baselinePick = pickAimForGoal(
+      baseline.state,
+      defaultConfig,
+      baseline.goal,
+      createRng(DETERMINISTIC_SEED),
+    )
+    expect(baselinePick?.kind).toBe('seize_holding')
+    expect(baselinePick?.target).toEqual({
+      kind: 'holding',
+      id: holdingIdOfProvince(baseline.state, neighborAProvinceId),
+    })
+
+    // Grudge toward rival B's ruling house (affection -60) adds
+    // seizureTargetGrudgeWeight(0.5) * 60 = 30 to B's score (40 → 70), flipping the winner
+    // from A to B.
+    const grudge = goalOf(
+      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -60, respect: 0 } }),
+    )
+    const grudgePick = pickAimForGoal(
+      grudge.state,
+      defaultConfig,
+      grudge.goal,
+      createRng(DETERMINISTIC_SEED),
+    )
+    expect(grudgePick?.kind).toBe('seize_holding')
+    expect(grudgePick?.target).toEqual({
+      kind: 'holding',
+      id: holdingIdOfProvince(grudge.state, neighborBProvinceId),
+    })
+  })
+
+  it('subtracts fear penalty when the leader dreads the target', () => {
+    // Grudge alone (affection -60) makes B win (score 70 > A's 40), as established above.
+    const grudgeOnly = goalOf(
+      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -60, respect: 0 } }),
+    )
+    const grudgeOnlyPick = pickAimForGoal(
+      grudgeOnly.state,
+      defaultConfig,
+      grudgeOnly.goal,
+      createRng(DETERMINISTIC_SEED),
+    )
+    expect(grudgeOnlyPick?.target).toEqual({
+      kind: 'holding',
+      id: holdingIdOfProvince(grudgeOnly.state, neighborBProvinceId),
+    })
+
+    // Adding fear (respect 100) subtracts seizureTargetFearWeight(0.3) * 100 = 30, exactly
+    // canceling the grudge bonus (30) and reverting B's score to the baseline tie (40) — the
+    // winner reverts to A, demonstrating the fear term's magnitude.
+    const grudgeAndFear = goalOf(
+      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -60, respect: 100 } }),
+    )
+    const combinedPick = pickAimForGoal(
+      grudgeAndFear.state,
+      defaultConfig,
+      grudgeAndFear.goal,
+      createRng(DETERMINISTIC_SEED),
+    )
+    expect(combinedPick?.target).toEqual({
+      kind: 'holding',
+      id: holdingIdOfProvince(grudgeAndFear.state, neighborAProvinceId),
+    })
   })
 })
