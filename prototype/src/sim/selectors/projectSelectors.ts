@@ -877,7 +877,8 @@ function getProjectRoleForAim(aim: Aim): AppliedRoleKey {
     case 'consolidate_province_holdings':
     case 'seize_weak_remote_holdings':
     case 'seize_holding':
-      // v0.65 押領: 武力による Holding 奪取も既存の武力拡張系 aim と同じ role
+    case 'subjugate_polity':
+      // v0.65 押領・v0.67 征服戦争: 武力による奪取・打倒も既存の武力拡張系 aim と同じ role
       return 'warCommand'
     case 'improve_owned_contract_terms':
     case 'demand_tax_increase_from_vassal':
