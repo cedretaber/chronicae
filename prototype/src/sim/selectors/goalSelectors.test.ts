@@ -6,8 +6,10 @@ import {
   createHouseId,
   createPersonId,
   createGoalId,
+  createClaimId,
+  createLandContractId,
 } from '../types/ids'
-import type { PersonId, ProvinceId } from '../types/ids'
+import type { PersonId, ProvinceId, HouseId } from '../types/ids'
 import type { EntityRef, DecisionSubjectRef } from '../types/goal'
 import {
   makeEmptyV016State,
@@ -28,6 +30,7 @@ import {
   selectMovementBeneficiary,
   scoreHouseGoalKind,
   pickAimForGoal,
+  findSubjugationTarget,
 } from './goalSelectors'
 import { createHouseShare } from '../mutations/shareMutations'
 import { createRng } from '../rng/rng'
@@ -365,5 +368,297 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
       kind: 'holding',
       id: holdingIdOfProvince(grudgeAndFear.state, neighborAProvinceId),
     })
+  })
+})
+
+// v0.67 征服戦争 (design §2): findSubjugationTarget は「恨み (feud/hostile) + Claim (法的口実) +
+// 圧倒的軍事優位 (config.subjugationPowerRatio 倍)」の 4 条件がすべて揃ったときだけ標的を返す
+// ゲート。4 条件のうちどれか 1 つでも欠けると undefined になることを個別に確認する。
+describe('findSubjugationTarget (v0.67 征服戦争)', () => {
+  const mainPolityId = createPolityId('c', 10)
+  const mainHouseId = createHouseId('h', 10)
+  const mainLeaderId = createPersonId('pe', 10)
+  const targetHouseId = createHouseId('h', 11)
+  const targetPolityId = createPolityId('c', 11)
+  const mainProvinceId = createProvinceId('p', 10)
+  const targetProvinceId = createProvinceId('p', 11)
+
+  // rank: 2 → institutionalPowerFloorByRank[2] = 0 なので calcPolityMilitaryPower は
+  // adminPower * polityAdminMilitaryFactor(0.3) にほぼ一致する (houses に manpower/wealth なし)。
+  // mainAdminPower=100 → power=30 / targetAdminPower=1 → power=0.3 (比 100 倍) で
+  // subjugationPowerRatio(2.0) を確実に超える「圧倒的優位」を作る。
+  function baseFixture(
+    overrides: {
+      affection?: number
+      targetOwnerHouseId?: HouseId
+      mainAdminPower?: number
+      targetAdminPower?: number
+      withClaim?: boolean
+    } = {},
+  ) {
+    const {
+      affection = -30, // hostile (relationHostileAffectionThreshold = -25 以下)
+      targetOwnerHouseId = targetHouseId,
+      mainAdminPower = 100,
+      targetAdminPower = 1,
+      withClaim = true,
+    } = overrides
+    let s = makeEmptyV016State()
+    s = withHouse(s, mainHouseId, { nameKey: 'Main' })
+    s = withPolity(s, mainPolityId, {
+      ownerHouseId: mainHouseId,
+      rank: 2,
+      adminPower: mainAdminPower,
+    })
+    s = withHouse(s, targetHouseId, { nameKey: 'Target' })
+    s = withPolity(s, targetPolityId, {
+      ownerHouseId: targetOwnerHouseId,
+      rank: 2,
+      adminPower: targetAdminPower,
+    })
+
+    s = withProvince(s, mainProvinceId, { nameKey: 'Main', neighbors: [targetProvinceId] })
+    s = bindProvinceToPolity(s, mainProvinceId, mainPolityId)
+    s = withProvince(s, targetProvinceId, { nameKey: 'Target', neighbors: [mainProvinceId] })
+    s = bindProvinceToPolity(s, targetProvinceId, targetPolityId)
+
+    s = withPerson(s, mainLeaderId, { nameKey: 'Leader', houseId: mainHouseId, age: 40 })
+    s = withPolityLeader(s, mainPolityId, mainLeaderId)
+
+    s = {
+      ...s,
+      persons: {
+        ...s.persons,
+        [mainLeaderId]: {
+          ...s.persons[mainLeaderId]!,
+          attitudes: { [houseAttitudeKey(targetHouseId)]: { affection, respect: 0 } },
+        },
+      },
+    }
+
+    if (withClaim) {
+      const targetHoldingId = s.provinces[targetProvinceId]?.holdingIds[0]
+      if (!targetHoldingId) throw new Error('missing target holding')
+      const claimId = createClaimId(0)
+      s = {
+        ...s,
+        claims: {
+          ...s.claims,
+          [claimId]: {
+            id: claimId,
+            holdingId: targetHoldingId,
+            claimantPolityId: mainPolityId,
+            origin: { kind: 'contract_dissolved', landContractId: createLandContractId(999) },
+            strength: 1,
+            createdWeek: 0,
+            status: 'active',
+          },
+        },
+        claimIndex: {
+          byClaimant: {
+            ...s.claimIndex.byClaimant,
+            [mainPolityId as string]: [claimId],
+          },
+          byHolding: {
+            ...s.claimIndex.byHolding,
+            [targetHoldingId as string]: [claimId],
+          },
+        },
+      }
+    }
+    return s
+  }
+
+  it('4 条件 (恨み+Claim+圧倒的軍事優位+地理的接触) が揃うと標的を返す', () => {
+    const state = baseFixture()
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result?.targetPolityId).toBe(targetPolityId)
+    expect(result?.score).toBeGreaterThan(60)
+  })
+
+  it('恨みが浅い (neutral) と undefined', () => {
+    const state = baseFixture({ affection: -10 })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result).toBeUndefined()
+  })
+
+  it('Claim が無いと undefined', () => {
+    const state = baseFixture({ withClaim: false })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result).toBeUndefined()
+  })
+
+  it('軍事力比が subjugationPowerRatio(2.0) 未満だと undefined', () => {
+    const state = baseFixture({ mainAdminPower: 10, targetAdminPower: 10 })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result).toBeUndefined()
+  })
+
+  it('標的が同じ owner house (commonwealth 内) だと undefined', () => {
+    const state = baseFixture({ targetOwnerHouseId: mainHouseId })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result).toBeUndefined()
+  })
+
+  it('subjugationRequiredRelation: "feud" にすると hostile 止まりの相手は対象外', () => {
+    const feudOnlyConfig = { ...defaultConfig, subjugationRequiredRelation: 'feud' as const }
+    // affection -30 は hostile (feud 閾値 -60 には届かない)
+    const state = baseFixture({ affection: -30 })
+    const result = findSubjugationTarget(state, feudOnlyConfig, mainPolityId)
+    expect(result).toBeUndefined()
+
+    // feud (affection -70) なら 'feud' 限定でも対象になる
+    const feudState = baseFixture({ affection: -70 })
+    const feudResult = findSubjugationTarget(feudState, feudOnlyConfig, mainPolityId)
+    expect(feudResult?.targetPolityId).toBe(targetPolityId)
+  })
+
+  it('複数標的が条件を満たすとき恨み最深 (affection 最小) を選ぶ', () => {
+    const secondTargetHouseId = createHouseId('h', 12)
+    const secondTargetPolityId = createPolityId('c', 9) // main(c-10)より小さい id にして順序を攪乱
+    const secondTargetProvinceId = createProvinceId('p', 12)
+
+    let s = baseFixture({ affection: -30 }) // targetPolityId(c-11) の恨みは浅め
+    s = withHouse(s, secondTargetHouseId, { nameKey: 'Second' })
+    s = withPolity(s, secondTargetPolityId, {
+      ownerHouseId: secondTargetHouseId,
+      rank: 2,
+      adminPower: 1,
+    })
+    s = withProvince(s, secondTargetProvinceId, {
+      nameKey: 'Second',
+      neighbors: [mainProvinceId],
+    })
+    s = {
+      ...s,
+      provinces: {
+        ...s.provinces,
+        [mainProvinceId]: {
+          ...s.provinces[mainProvinceId]!,
+          neighbors: [...s.provinces[mainProvinceId]!.neighbors, secondTargetProvinceId],
+        },
+      },
+    }
+    s = bindProvinceToPolity(s, secondTargetProvinceId, secondTargetPolityId)
+
+    const secondHoldingId = s.provinces[secondTargetProvinceId]?.holdingIds[0]
+    if (!secondHoldingId) throw new Error('missing second target holding')
+    const claimId = createClaimId(1)
+    s = {
+      ...s,
+      claims: {
+        ...s.claims,
+        [claimId]: {
+          id: claimId,
+          holdingId: secondHoldingId,
+          claimantPolityId: mainPolityId,
+          origin: { kind: 'contract_dissolved', landContractId: createLandContractId(998) },
+          strength: 1,
+          createdWeek: 0,
+          status: 'active',
+        },
+      },
+      claimIndex: {
+        byClaimant: {
+          ...s.claimIndex.byClaimant,
+          [mainPolityId as string]: [
+            ...(s.claimIndex.byClaimant[mainPolityId as string] ?? []),
+            claimId,
+          ],
+        },
+        byHolding: {
+          ...s.claimIndex.byHolding,
+          [secondHoldingId as string]: [claimId],
+        },
+      },
+      persons: {
+        ...s.persons,
+        [mainLeaderId]: {
+          ...s.persons[mainLeaderId]!,
+          attitudes: {
+            ...s.persons[mainLeaderId]!.attitudes,
+            [houseAttitudeKey(secondTargetHouseId)]: { affection: -50, respect: 0 }, // より深い恨み
+          },
+        },
+      },
+    }
+
+    const result = findSubjugationTarget(s, defaultConfig, mainPolityId)
+    expect(result?.targetPolityId).toBe(secondTargetPolityId)
+  })
+
+  it('複数標的の恨みが同値なら PolityId 昇順で決定的に選ぶ', () => {
+    const secondTargetHouseId = createHouseId('h', 13)
+    const secondTargetPolityId = createPolityId('c', 12) // targetPolityId(c-11) より後の id
+    const secondTargetProvinceId = createProvinceId('p', 13)
+
+    let s = baseFixture({ affection: -30 })
+    s = withHouse(s, secondTargetHouseId, { nameKey: 'Second' })
+    s = withPolity(s, secondTargetPolityId, {
+      ownerHouseId: secondTargetHouseId,
+      rank: 2,
+      adminPower: 1,
+    })
+    s = withProvince(s, secondTargetProvinceId, {
+      nameKey: 'Second',
+      neighbors: [mainProvinceId],
+    })
+    s = {
+      ...s,
+      provinces: {
+        ...s.provinces,
+        [mainProvinceId]: {
+          ...s.provinces[mainProvinceId]!,
+          neighbors: [...s.provinces[mainProvinceId]!.neighbors, secondTargetProvinceId],
+        },
+      },
+    }
+    s = bindProvinceToPolity(s, secondTargetProvinceId, secondTargetPolityId)
+
+    const secondHoldingId = s.provinces[secondTargetProvinceId]?.holdingIds[0]
+    if (!secondHoldingId) throw new Error('missing second target holding')
+    const claimId = createClaimId(1)
+    s = {
+      ...s,
+      claims: {
+        ...s.claims,
+        [claimId]: {
+          id: claimId,
+          holdingId: secondHoldingId,
+          claimantPolityId: mainPolityId,
+          origin: { kind: 'contract_dissolved', landContractId: createLandContractId(998) },
+          strength: 1,
+          createdWeek: 0,
+          status: 'active',
+        },
+      },
+      claimIndex: {
+        byClaimant: {
+          ...s.claimIndex.byClaimant,
+          [mainPolityId as string]: [
+            ...(s.claimIndex.byClaimant[mainPolityId as string] ?? []),
+            claimId,
+          ],
+        },
+        byHolding: {
+          ...s.claimIndex.byHolding,
+          [secondHoldingId as string]: [claimId],
+        },
+      },
+      persons: {
+        ...s.persons,
+        [mainLeaderId]: {
+          ...s.persons[mainLeaderId]!,
+          attitudes: {
+            ...s.persons[mainLeaderId]!.attitudes,
+            [houseAttitudeKey(secondTargetHouseId)]: { affection: -30, respect: 0 }, // 同値
+          },
+        },
+      },
+    }
+
+    // targetPolityId = c-11, secondTargetPolityId = c-12 → 文字列昇順でも c-11 が先
+    const result = findSubjugationTarget(s, defaultConfig, mainPolityId)
+    expect(result?.targetPolityId).toBe(targetPolityId)
   })
 })

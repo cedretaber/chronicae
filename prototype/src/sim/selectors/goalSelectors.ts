@@ -36,7 +36,7 @@ import { selectProductivityImprovementForBottleneck } from './productivityBottle
 import { estimateRealEstateSalePrice } from './realEstateSelectors'
 import { selectMostVulnerableHouseOwnedAsset } from './realEstateSeizureSelectors'
 import { getAttitudeOrDefault } from '../helpers/attitudeHelpers'
-import { getAttitudeTowardPolity } from './relationSelectors'
+import { getAttitudeTowardPolity, relationLabelForAffection } from './relationSelectors'
 import { getPolityLeader, getPolityLeaderOrOwnerHouseLeader } from './officeSelectors'
 import { assetOwnerKey } from '../types/realEstateAsset'
 import { REAL_ESTATE_DEFINITIONS } from '../config/realEstateDefinitions'
@@ -334,6 +334,71 @@ export function pickAimForGoal(
   return undefined
 }
 
+// v0.67 征服戦争 (design §2): 恨み + Claim + 圧倒的軍事優位が揃った標的を 1 件選ぶ。
+//   標的候補 = 隣接 province に terminal holding を持つ他 Polity (地理的接触のある相手)。
+//   複数該当時は恨み最深 (affection 最小)、同点は PolityId 昇順で決定的に。
+export function findSubjugationTarget(
+  state: WorldState,
+  config: SimulationConfig,
+  polityId: PolityId,
+): { targetPolityId: PolityId; score: number } | undefined {
+  const self = state.polities[polityId]
+  if (!self || !self.active || self.ownerHouseId === undefined) return undefined
+  const leaderId = getPolityLeaderOrOwnerHouseLeader(state, polityId)
+  const leader = leaderId ? state.persons[leaderId] : undefined
+  if (!leader || !leader.alive) return undefined
+
+  // 地理的に接触のある候補 Polity を収集 (決定的順序)
+  const neighborPolityIds = new Set<string>()
+  for (const pid of getPolityTerminalProvinceIds(state, polityId)) {
+    const province = state.provinces[pid]
+    if (!province) continue
+    for (const neighborId of province.neighbors) {
+      for (const h of getProvinceHoldings(state, neighborId)) {
+        const tp = state.holdingTerminalPolityCache[h.id]
+        if (tp && (tp as string) !== (polityId as string)) neighborPolityIds.add(tp)
+      }
+    }
+  }
+
+  // 自国の active Claim が指す holding の terminal polity 集合 (法的口実の対象)
+  const claimedPolityIds = new Set<string>()
+  for (const cid of state.claimIndex.byClaimant[polityId as string] ?? []) {
+    const c = state.claims[cid]
+    if (!c || c.status !== 'active') continue
+    const tp = state.holdingTerminalPolityCache[c.holdingId]
+    if (tp) claimedPolityIds.add(tp)
+  }
+  if (claimedPolityIds.size === 0) return undefined
+
+  const ownPower = calcPolityMilitaryPower(state, config, polityId)
+  let best: { targetPolityId: PolityId; affection: number } | undefined
+  for (const tpStr of [...neighborPolityIds].sort()) {
+    const targetPolityId = tpStr as PolityId
+    const target = state.polities[targetPolityId]
+    if (!target || !target.active || target.ownerHouseId === undefined) continue
+    if (politiesShareOwnerHouse(state, polityId, targetPolityId)) continue
+    if (!claimedPolityIds.has(tpStr)) continue // 法的口実 (Claim) 必須
+    // 深い恨み: hostile 以下 (config で feud 限定に絞れる)
+    const att = getAttitudeTowardPolity(state, leader, targetPolityId)
+    const label = relationLabelForAffection(config, att.affection)
+    const deepEnough =
+      label === 'feud' || (config.subjugationRequiredRelation === 'hostile' && label === 'hostile')
+    if (!deepEnough) continue
+    // 圧倒的軍事優位
+    const targetPower = calcPolityMilitaryPower(state, config, targetPolityId)
+    if (ownPower < targetPower * config.subjugationPowerRatio) continue
+    if (!best || att.affection < best.affection) {
+      best = { targetPolityId, affection: att.affection }
+    }
+  }
+  if (!best) return undefined
+  return {
+    targetPolityId: best.targetPolityId,
+    score: 60 + config.seizureTargetGrudgeWeight * Math.max(0, -best.affection),
+  }
+}
+
 function pickPolityAim(
   state: WorldState,
   config: SimulationConfig,
@@ -468,6 +533,16 @@ function pickPolityAim(
           })
         }
       }
+    }
+
+    // v0.67 征服戦争: 条件が揃った標的が居るときだけ「打ち砕く選択肢」を解禁する (design §2)
+    const subjugation = findSubjugationTarget(state, config, polityId)
+    if (subjugation) {
+      candidates.push({
+        kind: 'subjugate_polity',
+        target: { kind: 'polity', id: subjugation.targetPolityId },
+        score: subjugation.score,
+      })
     }
   }
 
