@@ -403,6 +403,96 @@ describe('WarCreationSystem (§6)', () => {
   })
 })
 
+// v0.66 関係性レイヤー: escalated land_claim/tax play → War 化時の hostile-act 書き込み (dbd6d77)。
+describe('WarCreationSystem hostile-act writeback (v0.66)', () => {
+  it('escalated land_claim が War 化すると被侵略側統治家当主に war_declared デルタが書き込まれる', () => {
+    const { world, holdingId, attacker, defender, attackerHouseId, defenderHouseId } =
+      setupTransferableHolding()
+    const attackerLeader = 'pe-atk-hostile-1' as PersonId
+    const defenderLeader = 'pe-def-hostile-1' as PersonId
+    let w = withRulingHouseLeader(world, attackerHouseId, attackerLeader)
+    w = withRulingHouseLeader(w, defenderHouseId, defenderLeader)
+    injectEscalatedLandClaim(w, 'dp-a', attacker, defender, holdingId)
+
+    const next = runWarCreationSystem(makeCtx(w))
+
+    const war = Object.values(next.state.wars).find((wr) => wr?.originDiplomaticPlayId === 'dp-a')
+    expect(war).toBeDefined()
+    const delta = defaultConfig.hostileActAttitudeDeltas.war_declared
+    // 被侵略側 (defender) 当主 → 侵略側統治家: victim デルタのみ (aggressorRespect=0 で双方向書き込みなし)。
+    expect(next.state.persons[defenderLeader]?.attitudes[`house:${attackerHouseId}`]).toEqual({
+      affection: delta.victimAffection,
+      respect: delta.victimRespect,
+    })
+    expect(
+      next.state.persons[attackerLeader]?.attitudes[`house:${defenderHouseId}`],
+    ).toBeUndefined()
+  })
+
+  it('revolt_negotiation の War 化は war_declared を書き込まない (revolt は国内なので対象外)', () => {
+    let s = makeEmptyV016State()
+    const pRev = 'pr-rev-h' as ProvinceId
+    const holder = 'c-holder-h' as PolityId
+    const cw = 'c-cw-h' as PolityId
+    const holderHouseId = 'h-holder-h' as HouseId
+    s = withProvince(s, pRev, {})
+    s = withHouse(s, holderHouseId, { seatProvinceId: pRev, wealth: 100 })
+    s = withPolity(s, holder, { rank: 2, treasury: 500, capitalProvinceId: pRev })
+    s = bindProvinceToHouseViaPolity(s, pRev, holder, holderHouseId)
+    const holdingId = s.provinces[pRev]!.holdingIds[0]!
+    s = withPolity(s, cw, {
+      kind: 'commonwealth',
+      revoltState: { kind: 'revolting', revoltDefaultIds: [] },
+      origin: {
+        kind: 'popular_revolt',
+        originalPolityId: holder,
+        provinceId: pRev,
+        holdingIds: [holdingId],
+        popClass: 'lower',
+        leaderPersonId: 'pe-rebel-h' as never,
+        startedWeek: 0,
+      },
+    })
+    const holderLeader = 'pe-holder-h-leader' as PersonId
+    s = withRulingHouseLeader(s, holderHouseId, holderLeader)
+
+    const play: DiplomaticPlay = {
+      id: 'dp-rev-h' as DiplomaticPlayId,
+      kind: 'revolt_negotiation',
+      initiator: { kind: 'polity', id: cw },
+      target: { kind: 'polity', id: holder },
+      primaryDemand: { kind: 'status_quo' },
+      status: 'escalated',
+      startedWeek: s.absoluteWeek,
+      deadlineWeek: s.absoluteWeek + 48,
+      progress: 0,
+      tension: 80,
+      initiatorPreparation: 0,
+      initiatorLeverage: 0,
+      initiatorCommitment: 0,
+      targetPreparation: 0,
+      targetLeverage: 0,
+      targetCommitment: 0,
+      initiatorSupporters: [],
+      targetSupporters: [],
+      initiatorActiveTaskIds: [],
+      targetActiveTaskIds: [],
+      offerHistoryIds: [],
+    }
+    s.diplomaticPlays[play.id] = play
+
+    const next = runWarCreationSystem(makeCtx(s))
+
+    const war = Object.values(next.state.wars).find(
+      (wr) => wr?.originDiplomaticPlayId === 'dp-rev-h',
+    )
+    expect(war).toBeDefined()
+    expect(next.events.some((e) => e.type === 'RELATION_BECAME_HOSTILE')).toBe(false)
+    expect(next.events.some((e) => e.type === 'RELATION_BECAME_FEUD')).toBe(false)
+    expect(next.state.persons[holderLeader]?.attitudes[`polity:${cw}`]).toBeUndefined()
+  })
+})
+
 // v0.35: WarProgressSystem (§7) は WarManeuverSystem に置換。lastWarWeek 更新 / dead-participant guard の
 //   等価カバレッジは warManeuverSystem.test.ts に移管した (per-tick drift 撤廃で warScore の符号確定テストは廃止)。
 
