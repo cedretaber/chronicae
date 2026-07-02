@@ -75,6 +75,8 @@ import { createSeizureProcessMut, updateSeizureProgressMut } from '../mutations/
 import { getRoleScore, abilityOutputFactor } from '../selectors/abilitySelectors'
 import type { ClaimId } from '../types/ids'
 import { buildSeizureStartedInput } from './seizureClaimEvents'
+import { recordHostileActMut } from '../mutations/hostilityMutations'
+import { buildRelationTransitionInput } from './relationEvents'
 
 // --- prepare_project completion ---
 
@@ -1127,7 +1129,15 @@ function createSeizureProcessForExecuteSeizureMut(
   ws.projects[project.id] = { ...project, seizureProcessId }
 
   const process = ws.seizureProcesses[seizureProcessId]
-  if (process) emitEvent(buildSeizureStartedInput(ws, process))
+  if (process) {
+    emitEvent(buildSeizureStartedInput(ws, process))
+    const transitions = recordHostileActMut(ws, config, {
+      kind: 'seizure_started',
+      aggressorPolityId: process.aggressorPolityId,
+      victimPolityId: process.defenderPolityId,
+    })
+    for (const tr of transitions) emitEvent(buildRelationTransitionInput(ws, tr))
+  }
 }
 
 // v0.65 Task 8: advance_seizure task が成功したとき、SeizureProcess.aggressorProgress へ

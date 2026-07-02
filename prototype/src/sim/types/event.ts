@@ -212,6 +212,9 @@ export type EventType =
   | 'SEIZURE_CONTESTED'
   | 'CLAIM_CREATED'
   | 'CLAIM_EXPIRED'
+  // v0.66 関係性レイヤー: 当主の attitude が敵対/宿敵閾値を跨いだ (悪化方向のみ emit)
+  | 'RELATION_BECAME_HOSTILE'
+  | 'RELATION_BECAME_FEUD'
 
 export type EventReason = {
   label: string

@@ -291,6 +291,11 @@ claim:
   created_contract: '{{claimant}} retains a claim over {{holding}}, lost as its land contract dissolved.'
   expired: "{{claimant}}'s claim over {{holding}} has lapsed."
 
+# v0.66 relation layer: a house-head's attitude crossed the hostile/feud threshold (worsening only; decay is silent).
+relation:
+  became_hostile: '{{from}} has turned hostile toward {{to}}.'
+  became_feud: '{{from}} now regards {{to}} as a sworn enemy.'
+
 # v0.35: display labels for battle event enums (battlefieldKind / result / avoidingSide).
 #   sim-layer params stay raw enum strings; eventRenderer resolves these at render time.
 #   battlefieldKind labels are battle-type names so the template "A {kind} broke out" reads

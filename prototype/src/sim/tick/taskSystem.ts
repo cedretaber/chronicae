@@ -877,6 +877,10 @@ export function runTaskSystem(ctx: TickContext): TickContext {
   // Create mutable working state (shallow copy only of modified collections)
   const ws: WorldState = {
     ...ctx.state,
+    // v0.66: handlePreparatoryStageCompletionMut -> createSeizureProcessForExecuteSeizureMut ->
+    //   recordHostileActMut が当事者統治家成員の attitudes を書き込むため clone する
+    //   ([[project_mutable_draft_writeback_slices]])。
+    persons: { ...ctx.state.persons },
     tasks: { ...ctx.state.tasks },
     taskIndex: {
       byAssignee: { ...ctx.state.taskIndex.byAssignee },

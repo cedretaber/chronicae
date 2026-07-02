@@ -290,6 +290,11 @@ claim:
   created_contract: '{{claimant}}は契約解消で失った{{holding}}への請求権を保持している。'
   expired: '{{claimant}}が持つ{{holding}}への請求権が失効した。'
 
+# v0.66 関係性レイヤー: 当主間の敵対関係が閾値を跨いだ (悪化方向のみ。風化は無音)。
+relation:
+  became_hostile: '{{from}}は{{to}}への敵意を露わにした。'
+  became_feud: '{{from}}は{{to}}を宿敵と見なすようになった。'
+
 # v0.35: battle event の enum 表示ラベル (battlefieldKind / result / avoidingSide)。
 #   sim 層の params は raw enum 文字列のまま。表示時に eventRenderer がここを参照する。
 #   battlefieldKind は戦闘類型名（〜戦）として記述する。terrain (detail.terrain_value) とは

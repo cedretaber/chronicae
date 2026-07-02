@@ -18,6 +18,8 @@ import {
   buildSeizureContestedInput,
   buildClaimCreatedInput,
 } from './seizureClaimEvents'
+import { recordHostileActMut } from '../mutations/hostilityMutations'
+import { buildRelationTransitionInput } from './relationEvents'
 
 // v0.65 押領 (SeizureProcess): 毎週実行。active な SeizureProcess の週次進捗を積み上げ、
 // 成立 (effectiveProgress >= 100) / 失敗 (deadline 到達) / エスカレーション (防御側が外交劇/戦争へ
@@ -59,6 +61,8 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
 
   const ws: WorldState = {
     ...ctx.state,
+    // v0.66: recordHostileActMut が当事者統治家成員の attitudes を書き込む
+    persons: { ...ctx.state.persons },
     seizureProcesses: { ...ctx.state.seizureProcesses },
     seizureProcessIndex: {
       byHolding: { ...ctx.state.seizureProcessIndex.byHolding },
@@ -125,6 +129,12 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
       resolveSeizureFailureMut(ws, process.id)
       changed = true
       emitEvent(buildSeizureFailedInput(ws, process))
+      const transitions = recordHostileActMut(ws, config, {
+        kind: 'seizure_repelled',
+        aggressorPolityId: process.aggressorPolityId,
+        victimPolityId: process.defenderPolityId,
+      })
+      for (const tr of transitions) emitEvent(buildRelationTransitionInput(ws, tr))
       log.log('SEIZURE', {
         seizureProcessId: process.id,
         holdingId: process.holdingId,
@@ -174,6 +184,12 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
       emitEvent(buildSeizureSucceededInput(ws, updated))
       const claim = claimId ? ws.claims[claimId] : undefined
       if (claim) emitEvent(buildClaimCreatedInput(ws, claim))
+      const transitions = recordHostileActMut(ws, config, {
+        kind: 'seizure_succeeded',
+        aggressorPolityId: updated.aggressorPolityId,
+        victimPolityId: updated.defenderPolityId,
+      })
+      for (const tr of transitions) emitEvent(buildRelationTransitionInput(ws, tr))
       log.log('SEIZURE', {
         seizureProcessId: updated.id,
         holdingId: updated.holdingId,

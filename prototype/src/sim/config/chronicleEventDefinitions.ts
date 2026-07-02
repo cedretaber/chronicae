@@ -71,6 +71,10 @@ export const CHRONICLE_EVENT_TYPE_DEFINITIONS: Partial<
   SEIZURE_CONTESTED: { category: 'land' },
   CLAIM_CREATED: { category: 'land' },
   CLAIM_EXPIRED: { category: 'land' },
+  // v0.66 関係性レイヤー (§4): 当主間の敵対関係が閾値を跨いだ低頻度・高 signal な事象。
+  //   house ref のみ (from/to) なので byHouse index に乗る。ref 制限なし。
+  RELATION_BECAME_HOSTILE: { category: 'diplomacy' },
+  RELATION_BECAME_FEUD: { category: 'diplomacy' },
   // House
   HOUSE_FOUNDED: { category: 'house' },
   CADET_HOUSE_FOUNDED: { category: 'house' },

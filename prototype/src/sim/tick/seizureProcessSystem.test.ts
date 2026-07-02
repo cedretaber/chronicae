@@ -6,6 +6,7 @@ import type { ExecuteSeizureProject } from '../types/project'
 import type {
   AimId,
   HoldingId,
+  HouseId,
   PersonId,
   PolityId,
   ProjectId,
@@ -14,7 +15,14 @@ import type {
 } from '../types/ids'
 import { createRng } from '../rng/rng'
 import { defaultConfig } from '../config/defaultConfig'
-import { makeEmptyV016State, withProvince, withPolity } from '../testFixtures'
+import {
+  makeEmptyV016State,
+  withProvince,
+  withPolity,
+  withHouse,
+  withHouseLeader,
+  withPerson,
+} from '../testFixtures'
 import { runSeizureProcessSystem } from './seizureProcessSystem'
 
 const AGGRESSOR_ID = 'c-aggressor' as PolityId
@@ -259,5 +267,70 @@ describe('runSeizureProcessSystem', () => {
     expect(updated?.aggressorProgress).toBe(60)
     expect(updated?.defenderProgress).toBe(1)
     expect(Object.values(result.state.pressures).length).toBe(0)
+  })
+})
+
+const AGG_HOUSE = 'h-agg' as HouseId
+const DEF_HOUSE = 'h-def' as HouseId
+const AGG_LEADER = 'pe-agg' as PersonId
+const DEF_LEADER = 'pe-def' as PersonId
+
+// buildBase の state に統治家と当主を接ぎ足す (polity へ ownerHouseId を上書き)
+function withRulingHouses(state: WorldState): WorldState {
+  let s = state
+  s = withHouse(s, AGG_HOUSE)
+  s = withHouse(s, DEF_HOUSE)
+  s = withPerson(s, AGG_LEADER, { houseId: AGG_HOUSE })
+  s = withPerson(s, DEF_LEADER, { houseId: DEF_HOUSE })
+  s = withHouseLeader(s, AGG_HOUSE, AGG_LEADER)
+  s = withHouseLeader(s, DEF_HOUSE, DEF_LEADER)
+  s = withPolity(s, AGGRESSOR_ID, { ...s.polities[AGGRESSOR_ID]!, ownerHouseId: AGG_HOUSE })
+  s = withPolity(s, DEFENDER_ID, { ...s.polities[DEFENDER_ID]!, ownerHouseId: DEF_HOUSE })
+  return s
+}
+
+describe('runSeizureProcessSystem hostile-act writeback', () => {
+  it('writes seizure_succeeded grudge to defender ruling house on success', () => {
+    const { state, holdingId } = buildBase(1000, 10)
+    const process = makeSeizureProcess(holdingId, {
+      aggressorProgress: 95,
+      defenderProgress: 0,
+      aggressorProgressRate: 10,
+      defenderProgressRate: 0,
+    })
+    const ctx = makeCtx({
+      ...withRulingHouses(withSeizureProcess(state, process)),
+      absoluteWeek: 10,
+    })
+
+    const result = runSeizureProcessSystem(ctx)
+
+    const att = result.state.persons[DEF_LEADER]?.attitudes[`house:${AGG_HOUSE}`]
+    expect(att).toEqual({
+      affection: defaultConfig.hostileActAttitudeDeltas.seizure_succeeded.victimAffection,
+      respect: defaultConfig.hostileActAttitudeDeltas.seizure_succeeded.victimRespect,
+    })
+  })
+
+  it('writes seizure_repelled on deadline failure (deltas to both sides)', () => {
+    const { state, holdingId } = buildBase(100, 100)
+    const process = makeSeizureProcess(holdingId, { deadlineWeek: 100 })
+    const ctx = makeCtx({
+      ...withRulingHouses(withSeizureProcess(state, process)),
+      absoluteWeek: 100,
+    })
+
+    const result = runSeizureProcessSystem(ctx)
+
+    // 守り切った defender → aggressor: 侮り (respect -10)
+    expect(result.state.persons[DEF_LEADER]?.attitudes[`house:${AGG_HOUSE}`]).toEqual({
+      affection: defaultConfig.hostileActAttitudeDeltas.seizure_repelled.victimAffection,
+      respect: defaultConfig.hostileActAttitudeDeltas.seizure_repelled.victimRespect,
+    })
+    // aggressor → defender: 見直す (respect +10)
+    expect(result.state.persons[AGG_LEADER]?.attitudes[`house:${DEF_HOUSE}`]).toEqual({
+      affection: 0,
+      respect: defaultConfig.hostileActAttitudeDeltas.seizure_repelled.aggressorRespect,
+    })
   })
 })
