@@ -3191,7 +3191,7 @@ barracksUnpaidMoralePenalty: 10
 | war_repelled | -10 | -15（侮り） | +15 |
 | demand_conceded | -10 | +5 | 0 |
 
-全 kind とも初期値は balance-defer（プロトタイプ方針 §4）。半減期 ≈11.5年（`attitudeMonthlyRetentionRate`=0.995）に対し、`war_territory_lost`（-30）の単発は約19年で hostile 閾値（-25）を下回って風化する。feud（-60）到達には複数回の敵対行為の重なりが要る。
+全 kind とも初期値は balance-defer（プロトタイプ方針 §4）。半減期 ≈11.5年（`attitudeMonthlyRetentionRate`=0.995）に対し、`war_territory_lost`（-30）の単発は約3年で hostile 閾値（-25）を下回って風化する。feud（-60）到達には複数回の敵対行為の重なりが要る。
 
 **書き込み対象の解決規則**（`resolveWriters` / `resolveTargetKey`）:
 
@@ -3201,7 +3201,7 @@ barracksUnpaidMoralePenalty: 10
 - **双方向書き込みは `aggressorRespect` が非 0 の act のみ**（加害側統治家成員 → 被害側への respect のみ加算。恨みは基本一方向）。
 - **RelationTransition（イベント対象）は両側に統治家があるときのみ**成立する。fallback 経路（republic 等）でも attitude の書き込み自体は行うが、「X家とY家」というイベントが成立しないため transition は返さない。transition 判定は被害家当主（house leader）の attitude の before/after 比較（悪化方向のみ、1 act 1 delta）。
 
-**書き込み箇所（6 サイト）**:
+**書き込み箇所（8 サイト）**:
 
 | system | 呼ぶ場所 | kind |
 |---|---|---|
@@ -3219,7 +3219,7 @@ barracksUnpaidMoralePenalty: 10
 
 #### 消費点 1: `seize_holding` ターゲットスコア（`goalSelectors.ts`）
 
-`seize_holding` aim（v0.65 Claim・SeizureProcess 由来の候補選定）の score（base 40 + 戦力優位 +15 + 既存 Claim +25 + 地理的一体化 +10）に、defender leader の対象 Polity への attitude（`getAttitudeTowardPolity`）を加算する:
+`seize_holding` aim（v0.65 Claim・SeizureProcess 由来の候補選定）の score（base 40 + 戦力優位 +15 + 既存 Claim +25 + 地理的一体化 +10）に、自国（行動側）指導者の対象 Polity への attitude（`getAttitudeTowardPolity`）を加算する:
 
 ```
 score += config.seizureTargetGrudgeWeight * max(0, -attitude.affection)   // 既定 0.5
@@ -3258,7 +3258,7 @@ affection -60 の宿敵は +30 相当の優先度（base 40 に対し大きい�
 
 #### UI
 
-- **PolityDetail**（外交セクション）: 全 active Polity に対する `getPolityRelationLabel` を引き、**中立以外のみ**（相手名＋ラベル）を一覧表示する。
+- **CountryDetail**（外交セクション）: 全 active Polity に対する `getPolityRelationLabel` を引き、**中立以外のみ**（相手名＋ラベル）を一覧表示する。
 - **HouseDetail**: 当主の `house:` attitude が閾値を超える他家の一覧（宿敵/敵対/友好）。
 - どちらも app 層が selector を読むだけ（`sim` → `i18n`/`app` 依存なし。nameKey を渡す）。
 
