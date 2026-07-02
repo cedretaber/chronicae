@@ -11,7 +11,7 @@ import {
 } from '../mutations/seizureMutations'
 import { createPressureMut } from '../mutations/pressureMutations'
 import { calcPolityMilitaryPower } from '../selectors/militarySelectors'
-import { getPolityLeader, getHouseLeader } from '../selectors/officeSelectors'
+import { getPolityLeaderOrOwnerHouseLeader } from '../selectors/officeSelectors'
 import { getAttitudeTowardPolity } from '../selectors/relationSelectors'
 import { createLogger } from '../debug/logger'
 import {
@@ -55,14 +55,8 @@ export function evaluateDefenderEscalation(
   // v0.66 §3.4: 防御側指導者の加害側への attitude で 2 軸判定を補正する。
   //   深い恨み → 勝算が薄くても抗戦する / 強い畏怖 → 早く屈服する。
   // polity:leader office が無い (現状の統治構造では常態) 場合は owner house の当主に
-  // fallback する (getPolityRelationLabel と同じパターン、relationSelectors.ts 参照)。
-  let leaderId = getPolityLeader(state, process.defenderPolityId)
-  if (!leaderId) {
-    const defenderPolity = state.polities[process.defenderPolityId]
-    if (defenderPolity?.ownerHouseId) {
-      leaderId = getHouseLeader(state, defenderPolity.ownerHouseId)
-    }
-  }
+  // fallback する (getPolityLeaderOrOwnerHouseLeader、officeSelectors.ts 参照)。
+  const leaderId = getPolityLeaderOrOwnerHouseLeader(state, process.defenderPolityId)
   const leader = leaderId ? state.persons[leaderId] : undefined
   const attitude =
     leader && leader.alive

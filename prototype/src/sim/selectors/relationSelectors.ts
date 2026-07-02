@@ -4,7 +4,7 @@ import type { Person } from '../types/person'
 import type { Attitude } from '../types/attitude'
 import type { HouseId, PolityId } from '../types/ids'
 import { getAttitudeOrDefault } from '../helpers/attitudeHelpers'
-import { getPolityLeader, getHouseLeader } from './officeSelectors'
+import { getHouseLeader, getPolityLeaderOrOwnerHouseLeader } from './officeSelectors'
 
 // v0.66 関係性レイヤー (relation-layer-design.md §3):
 //   「Polity/House 間の関係」は専用エンティティではなく、当主/指導者個人の attitude から
@@ -46,14 +46,7 @@ export function getPolityRelationLabel(
   fromPolityId: PolityId,
   toPolityId: PolityId,
 ): RelationLabel {
-  let leaderId = getPolityLeader(state, fromPolityId)
-  // fallback: if no polity leader, use the owner house's leader
-  if (!leaderId) {
-    const polity = state.polities[fromPolityId]
-    if (polity?.ownerHouseId) {
-      leaderId = getHouseLeader(state, polity.ownerHouseId)
-    }
-  }
+  const leaderId = getPolityLeaderOrOwnerHouseLeader(state, fromPolityId)
   const leader = leaderId ? state.persons[leaderId] : undefined
   if (!leader || !leader.alive) return 'neutral'
   return relationLabelForAffection(
