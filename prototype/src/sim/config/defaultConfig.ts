@@ -432,6 +432,8 @@ export type SimulationConfig = {
   provinceRevoltSuppressionCollateralUnrestGain: number
   // Legacy Prestige
   attitudeMonthlyRetentionRate: number
+  /** decay 後に |affection|+|respect| がこの値未満の attitude キーを削除する (v0.66 §2) */
+  attitudePruneEpsilon: number
   initialPolityLegacyPrestigeMin: number
   initialPolityLegacyPrestigeMax: number
   initialHouseLegacyPrestigeMin: number
@@ -2046,6 +2048,7 @@ export const defaultConfig: SimulationConfig = {
   provinceRevoltSuppressionCollateralUnrestGain: 2,
   // Legacy Prestige
   attitudeMonthlyRetentionRate: 0.995,
+  attitudePruneEpsilon: 0.5,
   initialPolityLegacyPrestigeMin: 20,
   initialPolityLegacyPrestigeMax: 60,
   initialHouseLegacyPrestigeMin: 20,
