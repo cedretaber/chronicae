@@ -128,6 +128,31 @@ describe('recordHostileActMut', () => {
     expect(ws.persons[VIC_CHILD]?.attitudes[KEY_TO_AGG]).toBeUndefined()
   })
 
+  it('falls back to the aggressor polity: key when the aggressor has no ruling house', () => {
+    let s = buildState()
+    const agg = s.polities[POLITY_AGG]!
+    const { ownerHouseId: _drop, ...rest } = agg
+    void _drop
+    s = { ...s, polities: { ...s.polities, [POLITY_AGG]: rest }, polityIndex: { byOwnerHouse: {} } }
+    // republic 相当: getPolityLeader が AGG_LEADER を返すよう polity:leader Office を貼る
+    s = withPolityLeader(s, POLITY_AGG, AGG_LEADER)
+    const ws = draftOf(s)
+    const transitions = recordHostileActMut(ws, defaultConfig, {
+      kind: 'seizure_started',
+      aggressorPolityId: POLITY_AGG,
+      victimPolityId: POLITY_VIC,
+    })
+    // 書き込み先は加害 Polity の polity: キー (getAttitudeTowardPolity の読み取り fallback と一致)
+    const KEY_TO_AGG_POLITY = `polity:${POLITY_AGG}`
+    expect(ws.persons[VIC_LEADER]?.attitudes[KEY_TO_AGG_POLITY]).toEqual({
+      affection: -10,
+      respect: 0,
+    })
+    expect(ws.persons[VIC_LEADER]?.attitudes[KEY_TO_AGG]).toBeUndefined()
+    // 加害側に ownerHouse が無い act は transition を返さない (design §1)
+    expect(transitions).toEqual([])
+  })
+
   it('is a no-op when either polity does not exist', () => {
     const ws = draftOf(buildState())
     const transitions = recordHostileActMut(ws, defaultConfig, {

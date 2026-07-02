@@ -3,7 +3,7 @@ import type { SimulationConfig } from '../config/defaultConfig'
 import type { HouseId, PersonId, PolityId } from '../types/ids'
 import type { HostileActKind } from '../types/hostileAct'
 import type { AttitudeKey } from '../types/attitude'
-import { adjustAttitude, houseAttitudeKey, personAttitudeKey } from '../helpers/attitudeHelpers'
+import { adjustAttitude, houseAttitudeKey, polityAttitudeKey } from '../helpers/attitudeHelpers'
 import { getHouseLeader, getPolityLeader } from '../selectors/officeSelectors'
 import { relationLabelForAffection, type RelationLabel } from '../selectors/relationSelectors'
 
@@ -59,12 +59,14 @@ function resolveWriters(ws: WorldState, polityId: PolityId): PersonId[] {
   return leaderId && ws.persons[leaderId]?.alive ? [leaderId] : []
 }
 
+// 書き込み先キーを解決する: 統治家があれば house: キー / 無ければ polity: キー
+// (getAttitudeTowardPolity の読み取り fallback と一致させる。Polity は指導者交代を跨いで
+// 存続するため、republic 等の恨みは指導者個人ではなく Polity に紐付ける — design §1.2)
 function resolveTargetKey(ws: WorldState, polityId: PolityId): AttitudeKey | undefined {
   const polity = ws.polities[polityId]
   if (!polity) return undefined
   if (polity.ownerHouseId) return houseAttitudeKey(polity.ownerHouseId)
-  const leaderId = getPolityLeader(ws, polityId)
-  return leaderId ? personAttitudeKey(leaderId) : undefined
+  return polityAttitudeKey(polityId)
 }
 
 export function recordHostileActMut(
