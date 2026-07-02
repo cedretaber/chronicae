@@ -180,6 +180,15 @@ export function checkDiplomacyWarRegiment(
         })
       }
     }
+    // v0.67 征服戦争: subjugation issue anchor 検証
+    if (play.issue?.kind === 'subjugation') {
+      if (!state.polities[play.issue.targetPolityId]) {
+        errors.push({
+          code: 'INTEGRITY_VIOLATION',
+          message: `DiplomaticPlay ${idStr} issue.targetPolityId ${play.issue.targetPolityId as string} does not exist (§17)`,
+        })
+      }
+    }
     // v0.30: offer 整合性チェック
     if (play.currentOfferId) {
       const offer = state.diplomaticOffers[play.currentOfferId]
@@ -401,6 +410,28 @@ export function checkDiplomacyWarRegiment(
           errors.push({
             code: 'INTEGRITY_VIOLATION',
             message: `DiplomaticPlay ${idStr} (contract_tax_revision) change_contract_tax_rate.landContractId=${demand.landContractId} !== issue.landContractId=${play.issue.landContractId} (§5.4)`,
+          })
+        }
+      }
+      // v0.67 征服戦争: subjugation play の currentOffer は transfer/tax demand を含まず、
+      //   submit_polity は issue.targetPolityId と一致すること。
+      if (play.issue.kind === 'subjugation') {
+        if (
+          demand.kind === 'transfer_land_contract' ||
+          demand.kind === 'change_contract_tax_rate'
+        ) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `DiplomaticPlay ${idStr} (subjugation) currentOffer contains ${demand.kind} demand (§5.4)`,
+          })
+        }
+        if (
+          demand.kind === 'submit_polity' &&
+          demand.targetPolityId !== play.issue.targetPolityId
+        ) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `DiplomaticPlay ${idStr} (subjugation) submit_polity.targetPolityId=${demand.targetPolityId as string} !== issue.targetPolityId=${play.issue.targetPolityId as string} (§5.4)`,
           })
         }
       }

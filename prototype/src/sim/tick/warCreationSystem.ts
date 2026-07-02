@@ -70,6 +70,14 @@ function hasActiveWarForIssue(ws: WorldState, play: DiplomaticPlay): boolean {
       ) {
         return true
       }
+      // v0.67 征服戦争: subjugation issue の重複開戦防止 (Task 2 で先送りされていた分岐)。
+      if (
+        issue.kind === 'subjugation' &&
+        g.kind === 'subjugate_polity' &&
+        g.targetPolityId === issue.targetPolityId
+      ) {
+        return true
+      }
     }
   }
   return false

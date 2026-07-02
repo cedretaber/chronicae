@@ -192,6 +192,10 @@ export function getProjectRelatedRefs(project: Project): EntityRef[] {
         { kind: 'holding', id: project.holdingId },
         { kind: 'polity', id: project.aggressorPolityId },
       ]
+
+    // v0.67 征服戦争: 相手方 polity を related に (acquire_land と同型)
+    case 'wage_subjugation':
+      return [{ kind: 'polity', id: project.counterpartyPolityId }]
   }
 }
 
@@ -622,6 +626,17 @@ export function describeProject(project: Project): ProjectDescriptor {
         ent('counterpartyPolity', { kind: 'polity', id: project.aggressorPolityId }),
       ])
 
+    // v0.67 征服戦争: acquire_land と同型 (相手方 polity + preparation/leverage/commitment)
+    case 'wage_subjugation': {
+      const fields: ProjectInfoField[] = [
+        ent('counterpartyPolity', { kind: 'polity', id: project.counterpartyPolityId }),
+        { kind: 'number', role: 'preparation', value: project.preparation },
+        { kind: 'number', role: 'leverage', value: project.leverage },
+        { kind: 'number', role: 'commitment', value: project.commitment },
+      ]
+      return descriptor(fields)
+    }
+
     default: {
       const _exhaustive: never = project
       return _exhaustive
@@ -676,6 +691,8 @@ export const PROJECT_KIND_ROLE_MAP: Record<ProjectKind, AppliedRoleKey> = {
   // v0.65 押領・押領対抗: seize_real_estate_income と同じく力による収奪・防衛は軍事指揮
   execute_seizure: 'warCommand',
   counter_seizure: 'warCommand',
+  // v0.67 征服戦争: acquire_land と同じ軍事指揮
+  wage_subjugation: 'warCommand',
 }
 
 export function getPersonProjectWorkload(

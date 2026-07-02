@@ -311,13 +311,22 @@ const samples: Record<ProjectKind, Project> = {
     holdingId: 'hld-1' as HoldingId,
     aggressorPolityId: 'pol1' as PolityId,
   },
+  wage_subjugation: {
+    ...base,
+    kind: 'wage_subjugation',
+    owner: { kind: 'polity', id: 'pol1' as PolityId },
+    counterpartyPolityId: 'pol2' as PolityId,
+    preparation: 1,
+    leverage: 1,
+    commitment: 1,
+  },
 }
 
 describe('describeProject', () => {
   const kinds = Object.keys(samples) as ProjectKind[]
 
-  it('covers all 34 project kinds', () => {
-    expect(kinds.length).toBe(34)
+  it('covers all 35 project kinds', () => {
+    expect(kinds.length).toBe(35)
   })
 
   // v0.61: merchant_company / trade_route は EntityRef に無いため、これらの商会 Project は

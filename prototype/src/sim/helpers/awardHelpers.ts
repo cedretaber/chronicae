@@ -113,6 +113,9 @@ export const PROJECT_REPUTATION_CATEGORY_MAP: Record<ProjectKind, ReputationCate
     // v0.65 押領・押領対抗: seize_real_estate_income と同様、reputation は付与しない (暫定)。
     execute_seizure: undefined,
     counter_seizure: undefined,
+
+    // v0.67 征服戦争: acquire_land と同じ外交系。Play 側で delegate に評価が付くため undefined。
+    wage_subjugation: undefined,
   }
 
 export type AwardSourceKind = PersonReputationSource['kind']

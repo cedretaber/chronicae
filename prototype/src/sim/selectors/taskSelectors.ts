@@ -211,6 +211,8 @@ export const PROJECT_KIND_ABILITY_MAP: Record<ProjectKind, AbilityKey> = {
   // v0.65 押領・押領対抗: 力による収奪・防衛は指揮 (command)
   execute_seizure: 'command',
   counter_seizure: 'command',
+  // v0.67 征服戦争: acquire_land と同じ指揮 (command)
+  wage_subjugation: 'command',
 }
 
 // v0.51 陰謀リファイン: 陰謀 Project の advance_project Task は重く・高難度にする (スパム防止)。

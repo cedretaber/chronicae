@@ -263,6 +263,18 @@ export function createWarGoalFromDiplomaticPlay(
     }
   }
 
+  // v0.67 征服戦争: subjugation issue → subjugate_polity WarGoal。適用可否 (同家除外・
+  //   ownerHouseId 必須) は isWarGoalApplicable 側で検証する。
+  if (issue.kind === 'subjugation') {
+    if (play.initiator.kind !== 'polity') return undefined
+    return {
+      kind: 'subjugate_polity',
+      targetPolityId: issue.targetPolityId,
+      attackerPolityId: play.initiator.id,
+      requiredWarScore,
+    }
+  }
+
   // §6.6: contract_tax_revision。newTaxRateToGrantor <- issue.desiredTaxRateToGrantor。
   //   baseTaxRateToGrantor は「開戦時点の live 契約税率」を凍結する (歴史記述用)。
   //   交渉中に別経路で rate が動いていても honest な before を残せるよう issue 値コピーより live を優先。

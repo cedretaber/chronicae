@@ -9,6 +9,7 @@ import type {
   LandClaimProject,
   ContractRevisionProject,
   RespondToPressureProject,
+  SubjugationProject,
 } from '../types/project'
 import type { DiplomaticPlay } from '../types/diplomaticPlay'
 import { TERMINAL_DIPLOMATIC_PLAY_STATUSES } from '../types/diplomaticPlay'
@@ -48,6 +49,8 @@ const PREPARATORY_TASK_KIND_MAP: Record<string, TaskKind> = {
   // v0.65 Task 8: 押領 (seize_real_estate_income と同型の prepare_argument → execute_project)。
   //   counter_seizure は Task 8 では resist_seizure Aim 生成を見送るため未登録 (発生し得ない)。
   'execute_seizure:prepare_argument': 'prepare_argument',
+  // v0.67 征服戦争: acquire_land と同型
+  'wage_subjugation:prepare_claim': 'gather_claim_evidence',
   // v0.47 §3.6: petition 系 Project の preparatory stage は汎用 prepare_project / advance_project に
   //   落とす (未登録だと projectTaskGenerationSystem が task を生成せず stall するため明示登録が必須)。
   //   stage 前進は task kind ではなく stage type で駆動される (taskSystem の project 完了 routing)。
@@ -117,7 +120,11 @@ export function runProjectTaskGenerationSystem(ctx: TickContext): TickContext {
       generateNegotiateTaskMut(
         ws,
         config,
-        project as LandClaimProject | ContractRevisionProject | RespondToPressureProject,
+        project as
+          | LandClaimProject
+          | ContractRevisionProject
+          | RespondToPressureProject
+          | SubjugationProject,
         absoluteWeek,
       )
       continue
@@ -187,7 +194,11 @@ function actorRefsEqual(a: DecisionSubjectRef, b: OrganizationRef): boolean {
 function generateNegotiateTaskMut(
   ws: WorldState,
   config: SimulationConfig,
-  project: LandClaimProject | ContractRevisionProject | RespondToPressureProject,
+  project:
+    | LandClaimProject
+    | ContractRevisionProject
+    | RespondToPressureProject
+    | SubjugationProject,
   absoluteWeek: number,
 ): void {
   const playId = project.diplomaticPlayId

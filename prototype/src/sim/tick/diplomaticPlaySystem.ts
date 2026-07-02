@@ -78,6 +78,10 @@ export function cancelOrphanedPlays(ctx: TickContext): TickContext {
           if (!holdingChain.includes(play.issue.landContractId)) shouldCancel = true
         }
       }
+      // v0.67 征服戦争: 対象 polity が inactive 化した subjugation play は続行不能。
+      if (play.issue.kind === 'subjugation') {
+        if (!ctx.state.polities[play.issue.targetPolityId]?.active) shouldCancel = true
+      }
     }
 
     if (shouldCancel) {

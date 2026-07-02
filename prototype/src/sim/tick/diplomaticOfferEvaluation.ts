@@ -17,6 +17,7 @@ import { isSameOrganization } from '../selectors/organizationSelectors'
 import { getOrganizationMilitaryPower } from '../selectors/organizationSelectors'
 import { calcGeneralWarPowerModifier } from '../selectors/personAbilityEffects'
 import { getProvinceDevelopmentFromHoldings } from '../selectors/landContractSelectors'
+import { politiesShareOwnerHouse } from '../selectors/polityRelations'
 import {
   computeDefenderTreasuryNeed,
   computeProvinceValue,
@@ -99,6 +100,22 @@ export function validateOffer(
     }
   }
 
+  // v0.67 征服戦争: subjugation play は submit_polity 以外の実体 demand (transfer/tax) を許さない。
+  if (play.kind === 'subjugation') {
+    if (hasTransfer || hasTaxChange)
+      return { valid: false, reason: 'unsupported_demand_combination' }
+    if (play.issue?.kind === 'subjugation') {
+      for (const demand of offer.demands) {
+        if (
+          demand.kind === 'submit_polity' &&
+          demand.targetPolityId !== play.issue.targetPolityId
+        ) {
+          return { valid: false, reason: 'invalid_demand' }
+        }
+      }
+    }
+  }
+
   return { valid: true }
 }
 
@@ -169,6 +186,23 @@ function canApplyDemand(
 
     case 'secession':
       return { valid: true }
+
+    // v0.67 征服戦争: 対象 polity・勝者 polity ともに存在・active・ownerHouseId 必須、
+    //   両者非同家であること (奪取 = ownerHouse 差し替えのため)。
+    case 'submit_polity': {
+      const target = state.polities[demand.targetPolityId]
+      if (!target?.active || target.ownerHouseId === undefined) {
+        return { valid: false, reason: 'missing_actor' }
+      }
+      const winner = state.polities[demand.winnerPolityId]
+      if (!winner?.active || winner.ownerHouseId === undefined) {
+        return { valid: false, reason: 'missing_actor' }
+      }
+      if (politiesShareOwnerHouse(state, demand.targetPolityId, demand.winnerPolityId)) {
+        return { valid: false, reason: 'invalid_demand' }
+      }
+      return { valid: true }
+    }
   }
 }
 

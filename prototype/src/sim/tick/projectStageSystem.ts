@@ -17,6 +17,7 @@ import type {
   HandleCrisisProject,
   LandClaimProject,
   ContractRevisionProject,
+  SubjugationProject,
   RespondToPressureProject,
   RequestLandGrantProject,
   RequestCadetBranchTitleTransferProject,
@@ -1270,8 +1271,8 @@ function resolveOpenDiplomaticPlay(
       playId: result.playId,
     })
 
-    const updatedProject: LandClaimProject | ContractRevisionProject = {
-      ...(project as LandClaimProject | ContractRevisionProject),
+    const updatedProject: LandClaimProject | ContractRevisionProject | SubjugationProject = {
+      ...(project as LandClaimProject | ContractRevisionProject | SubjugationProject),
       currentStageKey: nextKey,
       diplomaticPlayId: result.playId,
       deadlineWeek: play.deadlineWeek,

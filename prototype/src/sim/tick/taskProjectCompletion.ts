@@ -11,6 +11,7 @@ import type {
   Project,
   LandClaimProject,
   ContractRevisionProject,
+  SubjugationProject,
   ProjectBudget,
   ProjectKind,
   ExecuteSeizureProject,
@@ -1174,7 +1175,7 @@ function applyPreparatoryGainMut(
   if (!isDiplomaticProjectKind(project.kind)) return project
   if (project.kind === 'respond_to_pressure') return project
 
-  const lcp = project as LandClaimProject | ContractRevisionProject
+  const lcp = project as LandClaimProject | ContractRevisionProject | SubjugationProject
   const prepGain =
     level === 'full'
       ? config.diplomaticProjectPreparationGainSuccess

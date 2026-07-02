@@ -90,6 +90,10 @@ function applyDemand(
 
     case 'secession':
       return ctx
+
+    // v0.67: 奪取の適用は progressSubjugation 側の責務 (hostility 記録順序の都合)。ここでは no-op。
+    case 'submit_polity':
+      return ctx
   }
 }
 

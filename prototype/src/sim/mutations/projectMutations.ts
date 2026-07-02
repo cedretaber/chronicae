@@ -214,7 +214,9 @@ export function isDiplomaticProjectKind(kind: ProjectKind): boolean {
     kind === 'demand_tax_increase' ||
     kind === 'respond_to_pressure' ||
     // v0.53 Phase 4: LandContractDefault 強制は外交経路。seize 用 enforce_obligation は self-executed のまま。
-    kind === 'enforce_land_contract_default'
+    kind === 'enforce_land_contract_default' ||
+    // v0.67 征服戦争: acquire_land と同型の外交 3 段 (open_diplomatic_play/negotiate を持つ)。
+    kind === 'wage_subjugation'
   )
 }
 

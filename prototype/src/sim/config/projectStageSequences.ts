@@ -190,6 +190,13 @@ export const PROJECT_STAGE_SEQUENCES: Record<ProjectKind, readonly ProjectStageE
     { key: 'prepare_argument', type: 'preparatory' },
     { key: 'execute_project', type: 'final' },
   ],
+
+  // v0.67 征服戦争: acquire_land と同型の外交 3 段。
+  wage_subjugation: [
+    { key: 'prepare_claim', type: 'preparatory' },
+    { key: 'open_diplomatic_play', type: 'immediate' },
+    { key: 'negotiate', type: 'final' },
+  ],
 }
 
 export function getInitialProjectStageKey(kind: ProjectKind): ProjectStageKey {

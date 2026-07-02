@@ -21,7 +21,13 @@ import type { PopClass } from './popGroup'
 // v0.18 Stage F: land_purchase + land_transfer_demand を land_claim に統合。
 //   外交劇は中立な「土地請求」として開始し、交渉プロセスと outcome (補償あり妥協 /
 //   補償なし妥協 / 武力奪取) で結果の色を表現する。
-export type DiplomaticPlayKind = 'land_claim' | 'contract_tax_revision' | 'revolt_negotiation'
+// v0.67 征服戦争: submit_polity demand 1 本の最後通牒型 play。受諾 = 城下の盟 (流血なしの奪取)、
+// 拒否 → tension 上昇 → escalation → subjugate_polity War。
+export type DiplomaticPlayKind =
+  | 'land_claim'
+  | 'contract_tax_revision'
+  | 'revolt_negotiation'
+  | 'subjugation'
 
 // v0.18 Stage D 更新:
 //   'escalated' を ActiveDiplomaticPlayStatus に追加。
@@ -106,6 +112,13 @@ export type DiplomaticDemand =
       targetContractId: LandContractId
       claimantPopClass: PopClass
     }
+  // v0.67 征服戦争: Polity 丸ごとの臣従要求。受諾時は applyPolityCapture (適用は
+  // progressSubjugation 側の責務 — applyDemand では no-op。bailiff_dismissal と同パターン)。
+  | {
+      kind: 'submit_polity'
+      targetPolityId: PolityId
+      winnerPolityId: PolityId
+    }
   | { kind: 'status_quo' }
 
 // v0.30: DiplomaticIssue — immutable anchor for diplomatic play
@@ -129,7 +142,12 @@ export type ContractTaxRevisionIssue = {
   resolvesLandContractDefaultId?: LandContractDefaultId
 }
 
-type DiplomaticIssue = LandClaimIssue | ContractTaxRevisionIssue
+type SubjugationIssue = {
+  kind: 'subjugation'
+  targetPolityId: PolityId
+}
+
+type DiplomaticIssue = LandClaimIssue | ContractTaxRevisionIssue | SubjugationIssue
 
 // v0.30: DiplomaticOffer — mutable proposal for resolving an issue
 type DiplomaticOfferStatus = 'pending' | 'accepted' | 'rejected' | 'withdrawn'

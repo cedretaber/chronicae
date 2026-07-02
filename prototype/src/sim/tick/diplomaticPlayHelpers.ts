@@ -160,7 +160,9 @@ export function classifySettledOutcome(
       d.kind === 'change_contract_tax_rate' ||
       d.kind === 'popular_tax_relief' ||
       d.kind === 'bailiff_dismissal' ||
-      d.kind === 'secession',
+      d.kind === 'secession' ||
+      // v0.67 征服戦争: submit_polity 受諾 = 城下の盟 (Polity 丸ごとの臣従)
+      d.kind === 'submit_polity',
   )
   return substantive ? 'demands_met' : 'status_quo'
 }
