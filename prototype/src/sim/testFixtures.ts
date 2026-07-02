@@ -481,6 +481,45 @@ export function withHouseLeader(
   }
 }
 
+// republic 等 ownerHouse の無い Polity 向け: polity:leader OfficeAssignment を貼る
+// (getPolityLeader が解決する構造。withHouseLeader の polity 版)。
+export function withPolityLeader(
+  state: WorldState,
+  polityId: PolityId,
+  leaderPersonId: PersonId,
+): WorldState {
+  const officeId = ('oa-' + state.nextOfficeAssignmentId) as OfficeAssignmentId
+  const orgKey = 'polity:' + polityId
+  const holderKey = leaderPersonId as string
+  return {
+    ...state,
+    officeAssignments: {
+      ...state.officeAssignments,
+      [officeId]: {
+        id: officeId,
+        organization: { kind: 'polity', id: polityId },
+        role: 'leader',
+        holderPersonId: leaderPersonId,
+        active: true,
+        startYear: 1,
+        slotIndex: 0,
+        unpaidCount: 0,
+      },
+    },
+    officeIndex: {
+      byOrganization: {
+        ...state.officeIndex.byOrganization,
+        [orgKey]: [...(state.officeIndex.byOrganization[orgKey] ?? []), officeId],
+      },
+      byHolderPerson: {
+        ...state.officeIndex.byHolderPerson,
+        [holderKey]: [...(state.officeIndex.byHolderPerson[holderKey] ?? []), officeId],
+      },
+    },
+    nextOfficeAssignmentId: state.nextOfficeAssignmentId + 1,
+  }
+}
+
 // Create a root LandContract (world → polity) for a Province, plus a placeholder bailiff.
 // If the Province already has a chain, this is a no-op.
 export function bindProvinceToPolity(

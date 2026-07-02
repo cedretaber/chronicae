@@ -14,6 +14,7 @@ import type { NeedTier } from '../types/needCategory'
 import type { BattlefieldKind, SupplyShortageBand } from '../types/war'
 import type { BattleTickUnit } from '../types/battle'
 import type { RealEstateInfrastructureModifier } from './realEstateDefinitions'
+import type { HostileActKind, HostileActDelta } from '../types/hostileAct'
 import type { RealEstateProductionFacilityModifier } from './resourceEconomyDefinitions'
 import { REAL_ESTATE_PRODUCTION_FACILITY_MODIFIERS } from './resourceEconomyDefinitions'
 import type { LandContractConfig } from './landContractConfig'
@@ -1590,6 +1591,8 @@ export type SimulationConfig = {
   relationHostileAffectionThreshold: number
   /** 友好ラベル: affection がこの値以上 */
   relationFriendlyAffectionThreshold: number
+  /** 敵対行為 → attitude デルタ対応表 (design §1.1)。値は balance-defer */
+  hostileActAttitudeDeltas: Record<HostileActKind, HostileActDelta>
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: number
   claimSeizureLossStrength: number
@@ -3344,6 +3347,16 @@ export const defaultConfig: SimulationConfig = {
   relationFeudAffectionThreshold: -60,
   relationHostileAffectionThreshold: -25,
   relationFriendlyAffectionThreshold: 25,
+  hostileActAttitudeDeltas: {
+    seizure_started: { victimAffection: -10, victimRespect: 0, aggressorRespect: 0 },
+    seizure_succeeded: { victimAffection: -25, victimRespect: 10, aggressorRespect: 0 },
+    seizure_repelled: { victimAffection: -5, victimRespect: -10, aggressorRespect: 10 },
+    war_declared: { victimAffection: -15, victimRespect: 0, aggressorRespect: 0 },
+    war_territory_lost: { victimAffection: -30, victimRespect: 15, aggressorRespect: 0 },
+    war_defeated: { victimAffection: -15, victimRespect: 10, aggressorRespect: 0 },
+    war_repelled: { victimAffection: -10, victimRespect: -15, aggressorRespect: 15 },
+    demand_conceded: { victimAffection: -10, victimRespect: 5, aggressorRespect: 0 },
+  },
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: 5,
   claimSeizureLossStrength: 90,
