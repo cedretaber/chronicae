@@ -29,6 +29,8 @@ type SimErrorCode =
   | 'RIGHT_NOT_FOUND'
   | 'RIGHT_ALREADY_EXISTS'
   | 'INVALID_RIGHT_TARGET'
+  // v0.67 征服戦争
+  | 'INVALID_INPUTS'
 
 export type SimError = {
   code: SimErrorCode

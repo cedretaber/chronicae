@@ -1609,6 +1609,17 @@ export type SimulationConfig = {
   escalationFearRespectThreshold: number
   /** 強い畏怖時に seizureCapitulationPowerRatio に掛ける係数 (早く屈服する) */
   escalationFearCapitulationFactor: number
+  // ─── v0.67 征服戦争 (subjugation-war-design.md) ───
+  /** subjugate_polity aim 解禁に必要な関係ラベル下限 ('feud' でさらに絞れる) */
+  subjugationRequiredRelation: 'hostile' | 'feud'
+  /** 解禁に必要な軍事力比 (自国 >= 標的 × この値) */
+  subjugationPowerRatio: number
+  /** 戦わず屈服 (城下の盟) する軍事力比の基準。畏怖 (respect) で escalationFearCapitulationFactor 倍に減衰 */
+  subjugationSubmitPowerRatio: number
+  /** 征服戦争の targetWarScore (既存の土地移転戦争 12 の約 2.5 倍) */
+  defaultSubjugationWarScore: number
+  /** 期限切れ時に部分割譲が発生する warScore 下限 = 1 holding あたりのスコア単価 */
+  subjugationPartialScoreFloor: number
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: number
   claimSeizureLossStrength: number
@@ -3373,6 +3384,7 @@ export const defaultConfig: SimulationConfig = {
     war_defeated: { victimAffection: -15, victimRespect: 10, aggressorRespect: 0 },
     war_repelled: { victimAffection: -10, victimRespect: -15, aggressorRespect: 15 },
     demand_conceded: { victimAffection: -10, victimRespect: 5, aggressorRespect: 0 },
+    polity_captured: { victimAffection: -50, victimRespect: 20, aggressorRespect: 0 },
   },
   seizureTargetGrudgeWeight: 0.5,
   seizureTargetFearWeight: 0.3,
@@ -3381,6 +3393,11 @@ export const defaultConfig: SimulationConfig = {
   escalationGrudgeWarOddsFactor: 0.65,
   escalationFearRespectThreshold: 40,
   escalationFearCapitulationFactor: 0.67,
+  subjugationRequiredRelation: 'hostile',
+  subjugationPowerRatio: 2.0,
+  subjugationSubmitPowerRatio: 3.0,
+  defaultSubjugationWarScore: 30,
+  subjugationPartialScoreFloor: 12,
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: 5,
   claimSeizureLossStrength: 90,

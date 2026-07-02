@@ -47,6 +47,8 @@ export const CHRONICLE_EVENT_TYPE_DEFINITIONS: Partial<
   SUPPLY_ATTRITION: { category: 'war' },
   SUPPLY_PLUNDER: { category: 'war' },
   SUPPLY_HARSH_REQUISITION: { category: 'war' },
+  // v0.67 征服戦争: Polity 丸ごと奪取が決着した (低頻度・高 signal)。
+  POLITY_CAPTURED: { category: 'war' },
   // Diplomacy (v0.43 §17): 支援宣言。宣言と参戦のペア有無で「宣言したが参戦しなかった」を読める。
   DIPLOMATIC_SUPPORT_DECLARED: { category: 'diplomacy' },
   BATTLE_OCCURRED: { category: 'battle', templateKey: selectBattleTemplate },

@@ -10,6 +10,9 @@ export type HostileActKind =
   | 'war_defeated' // 領土喪失なしの敗戦 (税率変更等のみ)
   | 'war_repelled' // 攻撃側が敗退 (防御側が守り切った)
   | 'demand_conceded' // 外交劇の強要に屈服 (税率改定・領土割譲の受諾)
+  // v0.67 征服戦争: Polity 丸ごと奪取 (ownerHouse 差し替え)。旧統治家は Polity 内に残留し
+  // 新王家への深い恨みを抱く (war_defeated 等と二重計上しない — 奪取決着はこれのみ記録)。
+  | 'polity_captured'
 
 // 全フィールド必須・0 = 変化なし (exactOptionalPropertyTypes 対策で optional にしない)。
 export type HostileActDelta = {

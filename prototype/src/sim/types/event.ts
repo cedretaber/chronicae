@@ -215,6 +215,8 @@ export type EventType =
   // v0.66 関係性レイヤー: 当主の attitude が敵対/宿敵閾値を跨いだ (悪化方向のみ emit)
   | 'RELATION_BECAME_HOSTILE'
   | 'RELATION_BECAME_FEUD'
+  // v0.67 征服戦争: Polity 丸ごと奪取が決着した
+  | 'POLITY_CAPTURED'
 
 export type EventReason = {
   label: string
