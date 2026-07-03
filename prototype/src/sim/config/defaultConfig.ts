@@ -1612,7 +1612,9 @@ export type SimulationConfig = {
   // ─── v0.67 征服戦争 (subjugation-war-design.md) ───
   /** subjugate_polity aim 解禁に必要な関係ラベル下限 ('feud' でさらに絞れる) */
   subjugationRequiredRelation: 'hostile' | 'feud'
-  /** 解禁に必要な軍事力比 (自国 >= 標的 × この値) */
+  /** 解禁に必要な軍事力比 = 明確な軍事優位 (自国 >= 標的 × この値)。
+   *  2.0 → 1.3 (2026-07-03): feud ペアの戦力比実測 max 1.45 に基づく引き下げ。
+   *  決着の安全網は winChance ゲート + targetWarScore 30 が担う */
   subjugationPowerRatio: number
   /** 戦わず屈服 (城下の盟) する軍事力比の基準。畏怖 (respect) で escalationFearCapitulationFactor 倍に減衰 */
   subjugationSubmitPowerRatio: number
@@ -3394,7 +3396,7 @@ export const defaultConfig: SimulationConfig = {
   escalationFearRespectThreshold: 40,
   escalationFearCapitulationFactor: 0.67,
   subjugationRequiredRelation: 'hostile',
-  subjugationPowerRatio: 2.0,
+  subjugationPowerRatio: 1.3,
   subjugationSubmitPowerRatio: 3.0,
   defaultSubjugationWarScore: 30,
   subjugationPartialScoreFloor: 12,

@@ -334,12 +334,12 @@ export function pickAimForGoal(
   return undefined
 }
 
-// v0.67 征服戦争 (design §2): 恨み + 圧倒的軍事優位が揃った標的を 1 件選ぶ。
+// v0.67 征服戦争 (design §2): 恨み + 明確な軍事優位が揃った標的を 1 件選ぶ。
 //   標的候補 = 隣接 province に terminal holding を持つ他 Polity (地理的接触のある相手)。
 //   複数該当時は恨み最深 (affection 最小)、同点は PolityId 昇順で決定的に。
 //   法的口実 (Claim) の要否は恨みの深さで分かれる:
 //   - feud (宿敵): Claim 不要 — 深い宿怨自体が開戦事由。恨みと Claim は被害側 (弱い側) に
-//     蓄積される一方、戦力比 2 倍は強者の条件のため、Claim を常に要求すると積集合が
+//     蓄積される一方、戦力比条件は強者の条件のため、Claim を常に要求すると積集合が
 //     空になり征服戦争が一度も発火しない (150y×4seed funnel 分析、2026-07-03 ユーザー決定)。
 //   - hostile (subjugationRequiredRelation === 'hostile' で許可される層): 従来どおり
 //     Claim 必須 — 浅い敵意だけでは法的口実が要る。
@@ -394,7 +394,7 @@ export function findSubjugationTarget(
     } else {
       continue
     }
-    // 圧倒的軍事優位
+    // 明確な軍事優位
     const targetPower = calcPolityMilitaryPower(state, config, targetPolityId)
     if (ownPower < targetPower * config.subjugationPowerRatio) continue
     if (!best || att.affection < best.affection) {

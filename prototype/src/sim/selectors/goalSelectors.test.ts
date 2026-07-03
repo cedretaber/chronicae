@@ -389,7 +389,7 @@ describe('findSubjugationTarget (v0.67 征服戦争)', () => {
   // rank: 2 → institutionalPowerFloorByRank[2] = 0 なので calcPolityMilitaryPower は
   // adminPower * polityAdminMilitaryFactor(0.3) にほぼ一致する (houses に manpower/wealth なし)。
   // mainAdminPower=100 → power=30 / targetAdminPower=1 → power=0.3 (比 100 倍) で
-  // subjugationPowerRatio(2.0) を確実に超える「圧倒的優位」を作る。
+  // subjugationPowerRatio をどの設定値でも確実に超える「明確な優位」を作る。
   function baseFixture(
     overrides: {
       affection?: number
@@ -499,10 +499,25 @@ describe('findSubjugationTarget (v0.67 征服戦争)', () => {
     expect(result?.score).toBeCloseTo(95)
   })
 
-  it('軍事力比が subjugationPowerRatio(2.0) 未満だと undefined', () => {
+  it('軍事力比が subjugationPowerRatio 未満だと undefined', () => {
+    // 比 1.0 (互角) は default 1.3 を含むあらゆる有意な閾値 (>1.0) を下回る
     const state = baseFixture({ mainAdminPower: 10, targetAdminPower: 10 })
     const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
     expect(result).toBeUndefined()
+
+    // 閾値を明示した境界確認: 比 2.0 は subjugationPowerRatio=1.3 を超え、3.0 には届かない
+    const okState = baseFixture({ mainAdminPower: 20, targetAdminPower: 10 })
+    expect(
+      findSubjugationTarget(okState, { ...defaultConfig, subjugationPowerRatio: 1.3 }, mainPolityId)
+        ?.targetPolityId,
+    ).toBe(targetPolityId)
+    expect(
+      findSubjugationTarget(
+        okState,
+        { ...defaultConfig, subjugationPowerRatio: 3.0 },
+        mainPolityId,
+      ),
+    ).toBeUndefined()
   })
 
   it('標的が同じ owner house (commonwealth 内) だと undefined', () => {
