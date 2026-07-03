@@ -334,9 +334,15 @@ export function pickAimForGoal(
   return undefined
 }
 
-// v0.67 征服戦争 (design §2): 恨み + Claim + 圧倒的軍事優位が揃った標的を 1 件選ぶ。
+// v0.67 征服戦争 (design §2): 恨み + 圧倒的軍事優位が揃った標的を 1 件選ぶ。
 //   標的候補 = 隣接 province に terminal holding を持つ他 Polity (地理的接触のある相手)。
 //   複数該当時は恨み最深 (affection 最小)、同点は PolityId 昇順で決定的に。
+//   法的口実 (Claim) の要否は恨みの深さで分かれる:
+//   - feud (宿敵): Claim 不要 — 深い宿怨自体が開戦事由。恨みと Claim は被害側 (弱い側) に
+//     蓄積される一方、戦力比 2 倍は強者の条件のため、Claim を常に要求すると積集合が
+//     空になり征服戦争が一度も発火しない (150y×4seed funnel 分析、2026-07-03 ユーザー決定)。
+//   - hostile (subjugationRequiredRelation === 'hostile' で許可される層): 従来どおり
+//     Claim 必須 — 浅い敵意だけでは法的口実が要る。
 export function findSubjugationTarget(
   state: WorldState,
   config: SimulationConfig,
@@ -361,7 +367,7 @@ export function findSubjugationTarget(
     }
   }
 
-  // 自国の active Claim が指す holding の terminal polity 集合 (法的口実の対象)
+  // 自国の active Claim が指す holding の terminal polity 集合 (hostile 層の法的口実)
   const claimedPolityIds = new Set<string>()
   for (const cid of state.claimIndex.byClaimant[polityId as string] ?? []) {
     const c = state.claims[cid]
@@ -369,7 +375,6 @@ export function findSubjugationTarget(
     const tp = state.holdingTerminalPolityCache[c.holdingId]
     if (tp) claimedPolityIds.add(tp)
   }
-  if (claimedPolityIds.size === 0) return undefined
 
   const ownPower = calcPolityMilitaryPower(state, config, polityId)
   let best: { targetPolityId: PolityId; affection: number } | undefined
@@ -378,13 +383,17 @@ export function findSubjugationTarget(
     const target = state.polities[targetPolityId]
     if (!target || !target.active || target.ownerHouseId === undefined) continue
     if (politiesShareOwnerHouse(state, polityId, targetPolityId)) continue
-    if (!claimedPolityIds.has(tpStr)) continue // 法的口実 (Claim) 必須
-    // 深い恨み: hostile 以下 (config で feud 限定に絞れる)
+    // 深い恨み: feud は宿怨単独で開戦事由 (Claim 免除)。hostile は config 許可時のみ、
+    // かつ法的口実 (Claim) 必須。
     const att = getAttitudeTowardPolity(state, leader, targetPolityId)
     const label = relationLabelForAffection(config, att.affection)
-    const deepEnough =
-      label === 'feud' || (config.subjugationRequiredRelation === 'hostile' && label === 'hostile')
-    if (!deepEnough) continue
+    if (label === 'feud') {
+      // 宿敵 — Claim 不要
+    } else if (config.subjugationRequiredRelation === 'hostile' && label === 'hostile') {
+      if (!claimedPolityIds.has(tpStr)) continue // hostile 層は法的口実 (Claim) 必須
+    } else {
+      continue
+    }
     // 圧倒的軍事優位
     const targetPower = calcPolityMilitaryPower(state, config, targetPolityId)
     if (ownPower < targetPower * config.subjugationPowerRatio) continue

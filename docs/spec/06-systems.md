@@ -3229,7 +3229,7 @@ score -= config.seizureTargetFearWeight   * max(0, attitude.respect)     // 既�
 
 affection -60 の宿敵は +30 相当の優先度（base 40 に対し大きい）、respect +50 の畏怖対象は -15 の忌避。恨みが深い相手を優先し、恐れる相手を避ける＝機会主義から報復への転換。
 
-**消費点 3（v0.67 征服戦争、§6.74）**: `findSubjugationTarget` は「消費」ではなく「解禁ゲート」として `getAttitudeTowardPolity` を使う — hostile 以下でなければ候補にすら載らない（score 加算ではなく必須条件）。同じ Claim（`claimIndex`。型は `types/claim.ts`。`SeizureProcess`/`transfer_land_contract` War 敗北/`prescriptionSystem` 由来。**この Claim entity 自体の spec 記述は v0.65 由来の既存 gap** — 本節・§6.74 は利用側の記述に留める）を「法的口実」として同様に必須条件化している。
+**消費点 3（v0.67 征服戦争、§6.74）**: `findSubjugationTarget` は「消費」ではなく「解禁ゲート」として `getAttitudeTowardPolity` を使う — hostile 以下でなければ候補にすら載らない（score 加算ではなく必須条件）。同じ Claim（`claimIndex`。型は `types/claim.ts`。`SeizureProcess`/`transfer_land_contract` War 敗北/`prescriptionSystem` 由来。**この Claim entity 自体の spec 記述は v0.65 由来の既存 gap** — 本節・§6.74 は利用側の記述に留める）を「法的口実」として hostile 止まりの相手にのみ必須条件化している（feud は Claim 免除 — 2026-07-03 緩和、§6.74 参照）。
 
 #### 消費点 2: `evaluateDefenderEscalation`（`seizureProcessSystem.ts`）
 
@@ -3292,7 +3292,7 @@ affection -60 の宿敵は +30 相当の優先度（base 40 に対し大きい�
 
 ### 6.74 征服戦争（決定的勝利・Polity 奪取、v0.67）
 
-既存の戦争・外交劇は「1 holding の移転」または「税率改定」までしか戦果にならず、Polity 自体を奪う手段が無かった。本節は**深い恨み＋法的請求権（Claim）＋圧倒的軍事優位**が揃ったときだけ解禁される新しい戦争目的 `subjugate_polity` を追加し、圧勝すると敗者 Polity を**丸ごと奪取**する（勝者の統治家が敗者 Polity の `ownerHouseId` になる = 同君連合型の征服）。関係性レイヤー（§6.73）の上に積む機能で、既存の「goal → aim → project → DiplomaticPlay → escalation → War → peaceSettlement」パイプラインに各層 1 kind ずつ追加するだけで、戦争・外交劇の機構自体は変更しない。設計ドラフト: `docs/drafts/subjugation-war-design.md`（git 管理外）。
+既存の戦争・外交劇は「1 holding の移転」または「税率改定」までしか戦果にならず、Polity 自体を奪う手段が無かった。本節は**深い恨み＋圧倒的軍事優位**（宿敵 = feud 未満の相手にはさらに法的請求権 Claim）が揃ったときだけ解禁される新しい戦争目的 `subjugate_polity` を追加し、圧勝すると敗者 Polity を**丸ごと奪取**する（勝者の統治家が敗者 Polity の `ownerHouseId` になる = 同君連合型の征服）。関係性レイヤー（§6.73）の上に積む機能で、既存の「goal → aim → project → DiplomaticPlay → escalation → War → peaceSettlement」パイプラインに各層 1 kind ずつ追加するだけで、戦争・外交劇の機構自体は変更しない。設計ドラフト: `docs/drafts/subjugation-war-design.md`（git 管理外）。
 
 #### パイプライン
 
@@ -3315,10 +3315,12 @@ PolityGoal: aggressive_expansion（既存のまま）
 | 条件 | 実装 | config（既定値） |
 |---|---|---|
 | 地理的接触 | 自国 terminal holding の隣接 province に相手の terminal holding がある | — |
-| 法的口実（Claim） | 自国が標的の terminal holding への `status: 'active'` な Claim（`state.claimIndex.byClaimant`）を 1 件以上保有 | — |
+| 法的口実（Claim） | **feud（宿敵）は免除・hostile 止まりは必須**: 関係ラベルが `feud` なら宿怨単独で開戦事由となり Claim 不要。`hostile` 止まりの相手（`subjugationRequiredRelation === 'hostile'` で許可される層）にのみ、自国が標的の terminal holding への `status: 'active'` な Claim（`state.claimIndex.byClaimant`）を 1 件以上保有していることを要求 | — |
 | 深い恨み | 自国指導者（`getPolityLeaderOrOwnerHouseLeader`）から見た標的への関係ラベル（§6.73 `relationLabelForAffection`）が `hostile` 以下 | `subjugationRequiredRelation`: `'hostile'`（`'feud'` に絞る調整余地あり） |
 | 圧倒的軍事優位 | `calcPolityMilitaryPower(self) >= calcPolityMilitaryPower(target) × subjugationPowerRatio` | `subjugationPowerRatio`: 2.0 |
 | 構造条件 | 両者 `active`・`politiesShareOwnerHouse` でない・**両者とも `ownerHouseId` を持つ**（commonwealth は攻守とも対象外。奪取 = ownerHouse 差し替えのため統治家必須） | — |
+
+**feud の Claim 免除（2026-07-03 緩和・ユーザー決定）**: 当初は関係ラベルに依らず Claim を必須としていたが、150年×4 seed の funnel 分析（地理 43 ペア → 構造 34 ペア → active Claim 保有 0 ペア）で一度も発火しないことが判明。恨みと Claim は被害側（弱い側）に蓄積される一方、戦力比 2 倍は強者の条件のため、両者の積集合が構造的に空になる。そこで「深い宿怨（feud）自体が開戦事由になる」と再定義し、法的口実の概念は hostile 層にのみ残した。
 
 候補が複数いる場合は恨みが最も深い相手（affection 最小）を選ぶ。同点は PolityId 昇順（`[...neighborPolityIds].sort()`）で決定的に。aim score は `60 + seizureTargetGrudgeWeight × max(0, -affection)`（§6.73 と同じ重みを再利用、専用 config は無い）。base 60 は他の拡張系 aim（consolidate 30〜／seize_holding 40〜）より高いため、条件を満たした瞬間はほぼ最優先候補になる（実測: 4 seed 150年ではこの条件自体が一度も揃わず、優先度の影響は未観測。後述「観察メモ」参照）。
 
@@ -3419,3 +3421,5 @@ WarGoal `subjugate_polity` の検査を追加: `targetPolityId`/`attackerPolityI
 150年×4 seed（1/42/123/999）で `POLITY_CAPTURED` 発火数は**全 seed で 0 件**（部分割譲・城下の盟・戦争経由の奪取いずれも未発火。`war.declared.subjugation` messageKey も同様に 0 件）。整合性違反は 4 seed とも無し（green）。
 
 seed 1 の year-150 dump-world で解禁ゲートの前提条件を分解すると: 地理的に接触する Polity ペアは 43、うち構造条件（両者 active+`ownerHouseId`・別家）を満たすペアは 34 に対し、**この時点で `status: 'active'` な Claim は 0 件**（150年間で生成された Claim 11 件は全て `expired`）。4 seed 通算の `CLAIM_CREATED` は 11〜110 件（seed 1: 11 / seed 42: 110 / seed 123: 22 / seed 999: 63）と seed 間で 10 倍のばらつきがあるが、**いずれの seed でも `CLAIM_EXPIRED` がほぼ同数**（11 / 110 / 20 / 63）— 生成された Claim のほぼ全量が「消費（`exercised`）」されず期限切れで失効している。`claimStrengthDecayPerYear`=5 に対し `claimWarLossStrength`=70/`claimSeizureLossStrength`=90/`claimContractDissolvedStrength`=50 なので寿命は 10〜18 年、その窓の外では法的口実条件が恒常的に不成立になる。恨み（hostile 以下）・戦力比 2 倍・地理的接触・別家という残り 3 条件が同時に成立しても、Claim が生きている 10〜18 年の窓と重ならなければ解禁されない。**4 条件の AND ゲートのうち Claim の生存期間が他条件と揃うタイミングの希少性がボトルネックである可能性が高い**（`aim score` base 60 が実質支配的になる状況自体が観測できていない）。config の初期値変更はユーザー判断を仰ぐべき事項のため本 Task では変更しない。i18n レンダリング（`polity.captured.war`/`submission` 含む全 6 キー）は ja/en とも未解決 `{{...}}` プレースホルダ無しを実測確認済み（eventRenderer 経由の手動レンダリング + 4 seed chronicle grep）。
+
+**feud の Claim 免除後の再観測（2026-07-03）**: 上記分析を受けた緩和（feud は Claim 不要）の適用後も、150年×4 seed で `POLITY_CAPTURED` / `war.declared.subjugation` / `started_subjugation` は**依然として全 seed 0 件**（integrity は 4 seed とも green）。year-150 dump の funnel を 4 seed で再分解すると、構造条件を満たす有向ペア 26〜68 のうち feud ペアは 1〜10 件（seed 1: 3 / seed 42: 10 / seed 123: 1 / seed 999: 4）**存在する**ようになったが、**その全 18 ペアで戦力比が 2.0 未満**（実測 0.10〜1.45、大半は 0.6〜1.2 の互角圏）で軍事優位条件に届かない。一方、戦力比 2.0 以上のペアは各 seed に 6〜22 件あるが、それらの関係ラベルはほぼ neutral。つまり**恨みの方向（弱い側→強い側に蓄積）と攻撃側条件（強い側であること）の反相関そのものが次のボトルネック**であり、Claim 免除では解消されない。強者が弱者を宿敵視する経路（戦争被害の相互記録・挑発行為など）か、戦力比条件の緩和がなければ発火しない構造。hostile ペアの active Claim 保有も引き続き 4 seed 全て 0 件。config 変更はユーザー判断待ちのため保留。

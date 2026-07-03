@@ -317,11 +317,12 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
       id: holdingIdOfProvince(baseline.state, neighborAProvinceId),
     })
 
-    // Grudge toward rival B's ruling house (affection -60) adds
-    // seizureTargetGrudgeWeight(0.5) * 60 = 30 to B's score (40 → 70), flipping the winner
-    // from A to B.
+    // Grudge toward rival B's ruling house (affection -50, deep hostile but below the feud
+    // threshold -60 — feud would unlock the claim-exempt subjugate_polity candidate, v0.67)
+    // adds seizureTargetGrudgeWeight(0.5) * 50 = 25 to B's score (40 → 65), flipping the
+    // winner from A to B.
     const grudge = goalOf(
-      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -60, respect: 0 } }),
+      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -50, respect: 0 } }),
     )
     const grudgePick = pickAimForGoal(
       grudge.state,
@@ -337,9 +338,9 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
   })
 
   it('subtracts fear penalty when the leader dreads the target', () => {
-    // Grudge alone (affection -60) makes B win (score 70 > A's 40), as established above.
+    // Grudge alone (affection -50) makes B win (score 65 > A's 40), as established above.
     const grudgeOnly = goalOf(
-      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -60, respect: 0 } }),
+      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -50, respect: 0 } }),
     )
     const grudgeOnlyPick = pickAimForGoal(
       grudgeOnly.state,
@@ -352,11 +353,11 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
       id: holdingIdOfProvince(grudgeOnly.state, neighborBProvinceId),
     })
 
-    // Adding fear (respect 100) subtracts seizureTargetFearWeight(0.3) * 100 = 30, exactly
-    // canceling the grudge bonus (30) and reverting B's score to the baseline tie (40) — the
-    // winner reverts to A, demonstrating the fear term's magnitude.
+    // Adding fear (respect 100) subtracts seizureTargetFearWeight(0.3) * 100 = 30, more than
+    // canceling the grudge bonus (25) and dropping B's score to 35 (below A's baseline 40) —
+    // the winner reverts to A, demonstrating the fear term's magnitude.
     const grudgeAndFear = goalOf(
-      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -60, respect: 100 } }),
+      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -50, respect: 100 } }),
     )
     const combinedPick = pickAimForGoal(
       grudgeAndFear.state,
@@ -371,9 +372,11 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
   })
 })
 
-// v0.67 征服戦争 (design §2): findSubjugationTarget は「恨み (feud/hostile) + Claim (法的口実) +
-// 圧倒的軍事優位 (config.subjugationPowerRatio 倍)」の 4 条件がすべて揃ったときだけ標的を返す
-// ゲート。4 条件のうちどれか 1 つでも欠けると undefined になることを個別に確認する。
+// v0.67 征服戦争 (design §2): findSubjugationTarget は「恨み + 圧倒的軍事優位
+// (config.subjugationPowerRatio 倍) + 地理的接触」が揃ったときだけ標的を返すゲート。
+// 法的口実 (Claim) の要否は恨みの深さで分かれる (2026-07-03 ユーザー決定):
+//   feud (宿敵) = Claim 免除 — 宿怨単独で開戦事由 / hostile 止まり = Claim 必須。
+// 各条件が欠けると undefined になることを個別に確認する。
 describe('findSubjugationTarget (v0.67 征服戦争)', () => {
   const mainPolityId = createPolityId('c', 10)
   const mainHouseId = createHouseId('h', 10)
@@ -469,7 +472,7 @@ describe('findSubjugationTarget (v0.67 征服戦争)', () => {
     return s
   }
 
-  it('4 条件 (恨み+Claim+圧倒的軍事優位+地理的接触) が揃うと標的を返す', () => {
+  it('hostile + Claim + 圧倒的軍事優位 + 地理的接触が揃うと標的を返す', () => {
     const state = baseFixture()
     const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
     expect(result?.targetPolityId).toBe(targetPolityId)
@@ -482,10 +485,18 @@ describe('findSubjugationTarget (v0.67 征服戦争)', () => {
     expect(result).toBeUndefined()
   })
 
-  it('Claim が無いと undefined', () => {
+  it('hostile 止まりで Claim が無いと undefined (法的口実必須)', () => {
     const state = baseFixture({ withClaim: false })
     const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
     expect(result).toBeUndefined()
+  })
+
+  it('feud (宿敵) なら Claim 無しでも標的を返す — 宿怨単独で開戦事由 (2026-07-03 緩和)', () => {
+    const state = baseFixture({ affection: -70, withClaim: false })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result?.targetPolityId).toBe(targetPolityId)
+    // score = 60 + seizureTargetGrudgeWeight(0.5) * 70 = 95
+    expect(result?.score).toBeCloseTo(95)
   })
 
   it('軍事力比が subjugationPowerRatio(2.0) 未満だと undefined', () => {
