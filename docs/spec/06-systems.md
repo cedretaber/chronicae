@@ -2142,7 +2142,7 @@ active War の warScore が閾値に達したら終結させ、WarGoal を state
 - tax: 底層 mutation が event を出さないため、PeaceSettlement 側で `PEACE_SETTLEMENT_APPLIED`（major）を発行する。
 - 勝敗時に `WAR_WON` / `WAR_LOST`（major）、white_peace / cancelled 等の終結時に `WAR_ENDED`（major）。
 
-**敗戦の記憶への記録（v0.66 関係性レイヤー、§6.73）**: 決着時、両 primary が polity actor の War に限り `recordWarOutcomeHostility`（`recordHostileActCtx` wrapper）を呼ぶ。kind は WarGoal と勝敗で決まる: `transfer_land_contract` の attacker 勝利（領地移転成功）→ `war_territory_lost`（旧 holder 視点）、`change_contract_tax_rate` の attacker 勝利 → `war_defeated`、defender 勝利（通常 status quo）→ `war_repelled`。**`popular_revolt_independence`（revolt War）と `resolve_seizure`（押領由来 War）は対象外**: revolt は国内問題のため記録しない（`establishCommonwealth` / `suppressRevolt` 分岐は `recordWarOutcomeHostility` を呼ばず終わる）。resolve_seizure war の決着（attacker 勝利=押領阻止 / defender 勝利=押領成立）は `applySeizureResolution`（§6.70）が `seizure_repelled` / `seizure_succeeded` として既に記録するため、War 決着側では重複して記録しない。white_peace / cancelled は記録しない（実質的な勝敗が生じていないため）。**`subjugate_polity`（v0.67 征服戦争、§6.74）も対象外**: `recordWarOutcomeHostility` は経由せず、専用コードパスが `polity_captured` を単独記録する（二重計上禁止は§6.74参照）。
+**敗戦の記憶への記録（v0.66 関係性レイヤー、§6.73）**: 決着時、両 primary が polity actor の War に限り `recordWarOutcomeHostility`（`recordHostileActCtx` wrapper）を呼ぶ。kind は WarGoal と勝敗で決まる: `transfer_land_contract` の attacker 勝利（領地移転成功）→ `war_territory_lost`（旧 holder 視点）、`change_contract_tax_rate` の attacker 勝利 → `war_defeated`、defender 勝利（通常 status quo）→ `war_repelled`。**`popular_revolt_independence`（revolt War）と `resolve_seizure`（押領由来 War）は対象外**: revolt は国内問題のため記録しない（`establishCommonwealth` / `suppressRevolt` 分岐は `recordWarOutcomeHostility` を呼ばず終わる）。resolve_seizure war の決着（attacker 勝利=押領阻止 / defender 勝利=押領成立）は `applySeizureResolution`（§6.70）が `seizure_repelled` / `seizure_succeeded` として既に記録するため、War 決着側では重複して記録しない。white_peace / cancelled は記録しない（実質的な勝敗が生じていないため）。**`subjugate_polity`（v0.67 征服戦争、§6.74）は決着経路で分岐**: 圧勝（Polity 丸ごと奪取）は `recordWarOutcomeHostility` を経由しない専用コードパスが `polity_captured` を単独記録する。一方、期限切れ部分割譲は通常の `war_territory_lost` 経路を、defender 勝利は通常の `war_repelled` 経路を通る（いずれの経路でも二重計上は無い。詳細は§6.74参照）。
 
 **戦災（war_damage Crisis）の生成（v0.48 Phase B）**: `settleAttackerWon` の `transfer_land_contract` goal 分岐で `applyLandContractTransferGoal` が **領地移転に成功した後**、`spawnWarDamageCrisis(holdingId, owner=goal.toPolityId, sourceWarId)` で war_damage Crisis を生成する（§6.6 CrisisSystem）。**transfer goal 限定**（tax / popular_revolt goal では領地移転が無いので生成しない）。owner は終戦後の新支配 polity。land transfer の **完了後** に spawn することで旧 owner を掴まない。これにより「征服直後の荒廃を新領主が代官・予算で復興する／放置して住民の不満が燻る」ドラマが生まれる。なお treasury 直接ダメージ・厭戦（war exhaustion）は依然未実装（将来再設計）。`subjugate_polity`（§6.74）の期限切れ部分割譲も同型で 1 holding 分の crisis を spawn するが、圧勝によるPolity丸ごと奪取では spawn しない（holding 単位の戦災ではなく統治家交代のため）。
 
@@ -3337,7 +3337,7 @@ PolityGoal: aggressive_expansion（既存のまま）
 
 #### 戦果の段階決着テーブル（`peaceSettlementSystem.ts` の `subjugate_polity` 分岐）
 
-和平判定は既存の 3 分岐（`warScore >= targetWarScore` / `warScore <= -targetWarScore` / 期限切れ `maxWarDurationWeeks`=520週=10年）をそのまま使い、`subjugate_polity` goal の決着処理だけを段階化する:
+和平判定は既存の 3 分岐（`warScore >= targetWarScore` / `warScore <= -targetWarScore` / 期限切れ `maxWarDurationWeeks`=520週≈10.8年。1年=48週）をそのまま使い、`subjugate_polity` goal の決着処理だけを段階化する:
 
 | 決着条件 | 戦果 |
 |---|---|
@@ -3375,7 +3375,7 @@ Polity 奪取の一次操作。既存プリミティブの組み合わせのみ�
 
 - **候補**: 敗者の terminal holding（`getPolityTerminalProvinceIds` → `getProvinceHoldings` → `holdingTerminalPolityCache` で敗者所属のもの）。
 - **選定順序（決定的）**: ① 勝者の active Claim がある holding（`claimIndex.byHolding` を辿り `claimantPolityId === winnerId` かつ `status === 'active'`）→ ② `weight`（development）降順 → ③ 同点は `HoldingId` 昇順。
-- **rank 不変式によるスキップ**: 各候補を優先順に 1 件ずつ `applyLandContractTransferGoal`（内部で `planLandContractTransfer` の rank 不変式検証を経由）で移転を試み、`err` ならスキップして次候補へ。成功した移転は逐次 state に適用してから次の候補を評価する（開戦から最長 10 年の並行戦争・押領でチェーン構成が変わり得るため、移転可否は事前保証せず決着時に逐次判定する）。目標数に達するか候補が尽きたら終了。
+- **rank 不変式によるスキップ**: 各候補を優先順に 1 件ずつ `applyLandContractTransferGoal`（内部で `planLandContractTransfer` の rank 不変式検証を経由）で移転を試み、`err` ならスキップして次候補へ。成功した移転は逐次 state に適用してから次の候補を評価する（開戦から最長約 10.8 年（520週）の並行戦争・押領でチェーン構成が変わり得るため、移転可否は事前保証せず決着時に逐次判定する）。目標数に達するか候補が尽きたら終了。
 - **全滅時の退化**: 1 件も移転できなければ（`transferred.length === 0`）`settleWhitePeace` に退化する。
 - 各移転成功時に `addWarLossClaim` で敗者に `war_loss` Claim を発行する（削られた側の復讐材料）。
 - `applyLandContractTransferGoal` は内部で `LAND_CONTRACT_CONQUERED` 系イベントを既に発行するため、`settleSubjugationPartialCession` 側では重ねて emit しない。
@@ -3385,7 +3385,11 @@ Polity 奪取の一次操作。既存プリミティブの組み合わせのみ�
 
 `emitPolityCaptured`（`tick/warEvents.ts`）が `messageKey: 'polity.captured.war'`（`mode: 'war_victory'`）/ `'polity.captured.submission'`（`mode: 'submission'`）で発行する（`importance: 'major'`、`category: 'war'`）。messageParams は `winner` / `target` / `oldHouse`（必須） / `newHouse`（winner の現 ownerHouseId が解決できれば付与）の nameParam。**現状の i18n 文面（ja/en とも）は winner/target のみを使い、oldHouse/newHouse パラメータ自体は文面に現れない**（Task 8 完了時点の既知の未使用 — 旧統治家名を Chronicle 文に出す拡張余地として残る）。
 
-**hostile act の二重計上禁止（design §8、§6.73 の規約と同型）**: `subjugate_polity` goal の War 決着・城下の盟のいずれも `recordHostileActMut(kind: 'polity_captured')` **のみ**を記録し、通常の War 決着が書く `war_territory_lost` / `war_defeated` / `war_repelled`（§6.73 デルタ表参照）は呼ばれない（`peaceSettlementSystem.ts` の `subjugate_polity` 分岐は `recordWarOutcomeHostility` を経由しない専用コードパス）。城下の盟側も `demand_conceded` を記録しない（`applySettledOffer` の `submit_polity` demand 処理は no-op）。
+**hostile act の二重計上禁止（design §8、§6.73 の規約と同型）**: 記録される hostile act kind は決着経路で分岐する（いずれの経路でも二重計上は無い）:
+
+- **圧勝（丸ごと奪取）と城下の盟（submission）**: `recordHostileActMut(kind: 'polity_captured')` **のみ**を記録する。通常の War 決着が書く `war_territory_lost` / `war_defeated`（§6.73 デルタ表参照）は呼ばれない（`peaceSettlementSystem.ts` の `settleAttackerWon` の `subjugate_polity` 分岐と `progressSubjugation` は `recordWarOutcomeHostility` を経由しない専用コードパス）。城下の盟側は `demand_conceded` も記録しない（`applySettledOffer` の `submit_polity` demand 処理は no-op）。
+- **期限切れ部分割譲（`settleSubjugationPartialCession`）**: `polity_captured` は記録せず、通常の `recordWarOutcomeHostility('war_territory_lost')` 経路を通る（1 War につき 1 回。`transfer_land_contract` の attacker 勝利と同型 — 奪われたのは領土の一部であって Polity ではないため）。
+- **defender 勝利（`settleDefenderWon`）**: `subjugate_polity` 専用分岐は無く、通常の `recordWarOutcomeHostility('war_repelled')` 経路を通る。
 
 `polity_captured` の attitude デルタ（`hostileActAttitudeDeltas.polity_captured`）は `victimAffection: -50 / victimRespect: +20 / aggressorRespect: 0`（既存の `war_defeated`: -15/+10 より深い恨み）。書き込み方向・対象解決規則は §6.73 の規約（victim=旧統治家生存成員 → aggressor への `house:`/`polity:` キー）にそのまま従う。
 
