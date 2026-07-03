@@ -285,6 +285,8 @@ export function DiplomaticPlayDetail({
         <div className="text-sm font-semibold text-gray-300">{t('detail.play.demand')}</div>
         <div className="text-xs text-gray-400" style={{ marginLeft: 8 }}>
           {play.issue?.kind === 'land_claim' && `${t('detail.play.demand_transfer_land')}`}
+          {/* v0.67 征服戦争: submit_polity demand 1 本の最後通牒型 (issue.kind === 'subjugation') */}
+          {play.issue?.kind === 'subjugation' && `${t('detail.play.demand_subjugation')}`}
           {play.issue?.kind === 'contract_tax_revision' &&
             (() => {
               const currentRate =

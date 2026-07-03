@@ -11,6 +11,7 @@ polity:
   seek_rank_promotion: 陞爵の請願
   seize_vulnerable_real_estate_income: 不動産収益の押領
   seize_holding: 所領の押領
+  subjugate_polity: 標的国の打倒
 house:
   acquire_political_right: 政治的権利の獲得
   steer_polity_diplomatic_expansion: 国の外交的拡張を主導

@@ -60,6 +60,10 @@ polity:
   rank_promoted: '{{polity}}は陞爵し、{{rank}}に昇った。'
   title_transferred: '{{polity}}の称号が分家に譲られた。'
   consolidated: '{{house}}は所領を{{polity}}に集約した。'
+  # v0.67 征服戦争: 対象 Polity 丸ごとの ownerHouse 差し替え。war=戦争による征服、submission=城下の盟。
+  captured:
+    war: '{{winner}}が{{target}}を征服し、その玉座を奪った。'
+    submission: '{{target}}は{{winner}}の威に屈し、戦わずして臣従した。'
 
 succession:
   crisis: '{{house}}で継承危機が勃発した！'
@@ -110,6 +114,7 @@ war:
     dissolve_contract: '{{attacker}}が{{subject}}の土地契約の解除を巡り{{defender}}に宣戦布告した。'
     revolt: '{{province}}の反乱軍が{{defender}}に対して独立戦争を開始した。'
     resolve_seizure: '{{attacker}}が{{from}}による{{subject}}の押領を巡り{{defender}}に宣戦布告した。'
+    subjugation: '{{attacker}}が{{defender}}の打倒を掲げて宣戦した。'
   ended: '{{attacker}}と{{defender}}の戦争は決着がつかずに終わった。'
   participant_joined: '{{supporter}}が{{primary}}側として参戦した。'
   averted: '{{attacker}}は{{defender}}への開戦を検討したが、勝算が低いと見て見送った（勝率{{winChance}}% 対 必要{{threshold}}%）。'
@@ -184,6 +189,9 @@ diplomatic_play:
   escalated_claim: '膠着した請求権争いが武力衝突に発展：{{initiator}}が{{province}}へ攻撃。'
   escalated_subjugation: '{{defender}}が臣従を拒み、{{initiator}}が武力での服属を強いるべく進軍した。'
   stood_down: '{{initiator}}は{{province}}を巡る戦争で勝ち目がないと見て、要求を取り下げ矛を収めた。'
+  # v0.67 征服戦争: subjugation play の stand-down は province を持たないため専用 key を使う
+  #   (province 前提の汎用 stood_down を使い回すと {{province}} が未解決のまま Chronicle に出る)。
+  stood_down_subjugation: '{{initiator}}は{{defender}}打倒の戦に勝ち目がないと見て、最後通牒を取り下げた。'
   resolved_by_conflict: '{{summary}}'
 
 conflict:
@@ -442,6 +450,7 @@ enum:
     seize_real_estate_income: '不動産収益の押領'
     withhold_land_contract_tax: '上納の拒否'
     enforce_obligation: '義務の強制'
+    wage_subjugation: '打倒戦の遂行'
 merchant:
   company_dissolved: '{{company}}が後ろ盾を失い解散した。'
   route_opened: '{{company}}が新たな交易路を開設した。'

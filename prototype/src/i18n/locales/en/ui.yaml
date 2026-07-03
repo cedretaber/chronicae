@@ -72,6 +72,7 @@ sidebar:
     revolt: 'Revolt'
     claim: 'Claim'
     tax: 'Tax'
+    subjugation: 'Subjugation'
   play_status:
     active: 'Active'
     escalated: 'Escalated'
@@ -197,6 +198,7 @@ detail:
     build_company_branch: 'Open Branch Office'
     open_trade_route: 'Open Trade Route'
     upgrade_trade_route: 'Upgrade Trade Route'
+    wage_subjugation: 'Wage Subjugation War'
   # v0.48 Crisis (holding 詳細パネルの active Crisis セクション)
   crisis:
     section_title: 'Active Crises'
@@ -466,6 +468,7 @@ detail:
     demand_secession: 'Independence'
     demand_status_quo: 'Status Quo'
     demand_pay_wealth: 'Pay Wealth'
+    demand_subjugation: 'Submission of the Polity'
     status_settled: 'Settled'
     status_failed: 'Failed'
     status_resolved_by_conflict: 'Resolved by Conflict'
@@ -556,6 +559,7 @@ detail:
       develop_real_estate: 'Builds or upgrades an unowned real estate asset in the target holding, raising its employment capacity.'
       acquire_real_estate: 'Purchases an unowned real estate asset for the house, generating ongoing owner income from its production.'
       upgrade_owned_real_estate: "Upgrades the house's owned real estate asset to a higher level, increasing its income and employment capacity."
+      wage_subjugation: 'Delivers an ultimatum demanding submission; if refused, wages war to seize the target polity outright.'
     pressure_source: 'Pressure From'
     pressure_type: 'Pressure Type'
     pressure_play: 'Related Play'

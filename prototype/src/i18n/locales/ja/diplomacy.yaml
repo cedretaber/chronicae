@@ -3,6 +3,7 @@ play_kind:
   land_claim: 土地請求
   contract_tax_revision: 税率改定
   revolt_negotiation: 反乱交渉
+  subjugation: 臣従要求
 
 delegate:
   initiator: 発起方代表

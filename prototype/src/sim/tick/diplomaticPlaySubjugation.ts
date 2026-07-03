@@ -153,7 +153,9 @@ export function progressSubjugation(ctx: TickContext, play: DiplomaticPlay): Tic
           entityRef('polity', defenderPolityId, 'defender', defenderName),
         ],
       },
-      'diplomatic_play.stood_down',
+      // v0.67 Task 8: subjugation play は province を持たないため、province 前提の汎用
+      //   'diplomatic_play.stood_down' ではなく専用 key を使う (§8 i18n 整合)。
+      'diplomatic_play.stood_down_subjugation',
     )
   }
 
@@ -181,7 +183,7 @@ export function progressSubjugation(ctx: TickContext, play: DiplomaticPlay): Tic
           entityRef('polity', defenderPolityId, 'defender', defenderName),
         ],
       },
-      'diplomatic_play.stood_down',
+      'diplomatic_play.stood_down_subjugation',
     )
   }
 
