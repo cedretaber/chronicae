@@ -12,7 +12,7 @@ Chronicae はまだプロトタイプ段階であり、観賞用シミュレー�
 
 ### 2. 仕様書に無い修正も、方向性に合致していれば実装する
 
-仕様書 (`docs/spec/`, `docs/drafts/spec-v0XX-update.md`) は実装中の判断基盤だが、
+仕様書 (正本 = `docs/spec/`、作業ドラフト = `docs/drafts/`・git 管理外) は実装中の判断基盤だが、
 実装中に「仕様書には無いがゲーム全体の目的に沿った拡張・調整」が必要だと気付くことがある。
 
 そのような場合は、仕様書の文面に縛られず実装してよい。
@@ -26,16 +26,17 @@ Chronicae はまだプロトタイプ段階であり、観賞用シミュレー�
 
 ### 3. 仕様書追従の責務
 
-実装でやったことは必ず仕様書に反映する。
-- 新しい挙動を入れた → 該当ドラフト spec の対応セクションを更新
-- パラメータの推奨値を変えた → §配下の config セクションを更新
-- spec の既存条文を緩和・拡張した → その条文に「v0.15 でこう拡張」と注記
+実装でやったことは必ず `docs/spec/` (git 管理の正本) に反映する。作業ドラフトの更新だけで済ませない。
+- 新しい挙動を入れた → 該当章を更新 (システムは `06-systems.md`、UI 表示は `11-ui.md`)
+- パラメータの推奨値を変えた → `09-config.md` を更新
+- spec の既存条文を緩和・拡張した → その条文に「v0.XX でこう拡張」と注記
+- バージョンを区切る変更 → `docs/SPEC.md` 冒頭の「最終更新」も更新
 
 この同期を怠ると、後続の Phase で「spec が古くて誤った判断をする」事故が起きる。
 
 ### 4. バランス調整は機能完成後に行う
 
-v0.15 段階では機能拡張が続いている。各機能追加がバランスに影響するため、
+現在も機能拡張が続いている。各機能追加がバランスに影響するため、
 現段階でバランス調整に時間を割いても次の機能で台無しになる。
 
 そのため:
@@ -44,14 +45,9 @@ v0.15 段階では機能拡張が続いている。各機能追加がバラン�
 - **任意条件 (現段階では不問)**: バランスの良さ・面白さ・収束パターン (どの Polity が勝ちやすいか、houses が分裂する頻度、年あたりイベント数など)
 
 機能追加 PR ではバランスの善し悪しを判断基準にしない。
-予定された機能（LandContract / Faction / 称号 / 多重臣従など）がひと通り入った段階で、
-改めて歴史を観察してまとめてバランス調整を行う。
+予定された機能がひと通り入った段階で、改めて歴史を観察してまとめてバランス調整を行う。
 
 ユーザーが「観察してみた」報告をくれた際も、エラーや矛盾の指摘でなければ即座に config を触らないこと。「いずれ調整しましょう」と保留する。
-
-### 参考
-
-- 上記方針が初めて適用された例: v0.15 §13.2 拡張 (AppointmentSystem に `ownerHouseId 経由の候補者許容` を追加し、ドラフト spec も同時に追記)
 
 ---
 
@@ -63,8 +59,10 @@ Chronicae/
 ├── docs/            # 仕様書（SPEC.md = 目次, spec/ = 各章）
 └── prototype/       # 実装本体（Vite + React + TypeScript）
     └── src/
-        ├── app/     # UI 層（components, stores）
-        └── sim/     # シミュレーション層（types, tick, selectors など）
+        ├── app/     # UI 層（components, stores, utils など）
+        ├── cli/     # CLI 実行・分析用ハーネス
+        ├── i18n/    # 翻訳リソースとイベント文の描画
+        └── sim/     # シミュレーション層（types, tick, selectors, mutations, worldgen など）
 ```
 
 ### レイヤー間の依存ルール
@@ -88,6 +86,8 @@ UI 上で「時点 (timestamp)」を表示する場合は、**必ず「N年M月�
 - i18n キーは `detail.common.{year_month_week,month_week,year_only}`（ns=ui）。
 - **「期間・年齢」は時点ではない**ので対象外（「X年前」「残りX年」「派閥の年齢」等はそのまま）。
 
+### npm コマンド
+
 すべての npm コマンドは `prototype/` ディレクトリ内で実行する。
 
 `npx` は使わず、常に `npm run <script>` を使う。
@@ -102,9 +102,8 @@ npm run lint -- src/sim/tick/someFile.ts
 
 仕様書を読む・編集する前に、まず **`docs/SPEC.md`（目次）を開く**。ファイル名は推測しない（過去に実在しない spec ファイル名を幻覚してコミットメッセージに書いた手戻りがある）。
 
-- **spec は章別構成**（機能別ファイルではない）。全サブシステムは `docs/spec/06-systems.md` に集約される（例: IntegrityCheck = §6.24、War ライフサイクル = §6.27a-d）。`12-war-lifecycle.md` のような直感的なファイルは**存在しない**。
-- **コードコメント・エラーメッセージ・型定義の `§X` は作業ドラフト (`docs/drafts/spec-v0XX-update.md`) の番号**で、統合 spec の §番号とは一致しない。さらにドラフト本体は git 管理外で repo に無いことがある（v0.34 の `spec-v034-update.md` は実在しない）。spec 上の該当箇所は **§番号で探さず、キーワードで内容検索する**（例: `rg "WarGoal" docs/spec/06-systems.md`）。コードの `(§X)` は引用ではなく主張として扱い、裏取りする。
-- **実装→spec 同期（§3 の責務）は `docs/spec/`（git 管理の正本）に対して行う**。§3 本文は「ドラフト spec を更新」とあるが、ドラフトが repo に無い場合は統合 spec の対応章（多くは `06-systems.md`）を更新するのが正しい同期先。
+- **spec は章別構成**（機能別ファイルではない）。全サブシステムは `docs/spec/06-systems.md` に集約される（IntegrityCheck も War ライフサイクルもこのファイル内）。`12-war-lifecycle.md` のような直感的なファイルは**存在しない**。
+- **コードコメント・エラーメッセージ・型定義の `§X` は、多くが作業ドラフト (`docs/drafts/spec-v0XX-update.md`) の番号**で、統合 spec の §番号とは一致しない。ドラフトは git 管理外なので、環境によっては手元に無い。統合 spec 側の §番号も改版で振り直される。該当箇所は **§番号で探さず、キーワードで内容検索する**（例: `rg "WarGoal" docs/spec/06-systems.md`）。コードの `(§X)` は引用ではなく主張として扱い、裏取りする。
 - コミットメッセージやレポートに spec のパス・§番号・「spec ではこうなっている」と書く前に、**引用元を実際に開いて実在と内容を確認する**。
 
 ## 動作確認の方針
@@ -113,7 +112,7 @@ npm run lint -- src/sim/tick/someFile.ts
 
 - **ロジック・状態の確認**: CLI (`node src/cli/run.mjs`) + `--debug` フラグ
 - **整合性検証**: CLI × 複数シード（後述）
-- **パフォーマンス計測**: CLI × `--debug` の PERF ログ
+- **パフォーマンス計測**: CLI × `--perf`（後述）
 - **UI 表示の確認**: ブラウザ（dev server `npm run dev` 起動後）
 
 ブラウザは起動・操作に時間がかかるため、ロジックのデバッグには使わないこと。
@@ -175,66 +174,36 @@ cd prototype && npm run check
 `npm run check` が通った後、CLI で複数シード × シミュレーションを実行して整合性エラーがないことを確認する。
 
 ```bash
-# 開発中の繰り返し確認 / commit 前の確認（4 seed × 150年、~2.5分）
+# 開発中の繰り返し確認 / commit 前の確認（4 seed × 150年、~3分）
 cd prototype
 for s in 1 42 123 999; do
-  node src/cli/run.mjs --years 150 --seed $s > /tmp/seed$s.log 2>&1 &
+  node src/cli/run.mjs --years 150 --seed $s --no-chronicle > /tmp/seed$s.log 2>&1 &
 done
 wait
-echo "All 4 seeds finished"
+rg -n "Error" /tmp/seed{1,42,123,999}.log || echo "All 4 seeds OK"
 
 # リリース前の追加確認（任意。300年 × 1 seed、~8分）
 cd prototype
-node src/cli/run.mjs --years 300 --seed 1 > /tmp/seed1_300y.log 2>&1
+node src/cli/run.mjs --years 300 --seed 1 --no-chronicle > /tmp/seed1_300y.log 2>&1
 echo "300y finished"
 ```
 
 エラーなく完走すれば OK。`integritySystem` が検知した違反は `Error:` で即時終了する (default では year-end のみ走るが、検知即座に throw して exit code 非 0 で停止)。
 
-### 所要時間の目安
+**ゲートに `--debug` を付けないこと**。`--debug` では年末の違反が throw されず `[DEBUG:INTEGRITY]` ログになるだけで、exit code 0 で完走してしまう。
 
-> **前提: この節の数値はすべて default の `tiny` preset (4 states / 6 counties)**。
-> `--preset small/standard/perfLarge` を付けると桁違いに遅くなる (後述「⚠️ preset と所要時間」)。
+### 所要時間と用途別の推奨
 
-v0.47 perf 最適化後の実測値 (16 コア・4 seed 並列 wall-clock):
-
-| 年数 | 1 seed 直列 | 4 seed 並列 | 旧 (v0.46 main) |
-|---|---|---|---|
-| 100年 | ~60 sec | ~70 sec (実測 68s) | ~105 sec |
-| 150年 | 2m04s (実測) | ~2.5 min 見込み | — |
-| 200年 | 3m34s (実測) | ~4 min 見込み | — |
-| 300年 | 8m18s (実測) | ~11 min 見込み | ~18.5 min |
-
-後年ほど 1 年あたりのコストが伸びる超線形性は残存 (150→200年 +90s / 200→300年 +284s)。
-
-**v0.47 perf 最適化** (state spread の構造改善・全 bit-identical) で 100年 × 4 seed が
-105s → 68s (-35%) になった。主な内容: houseSurplus・landRevenue・factionPatronage・goalOutcome・houseShareUpdate の
-mutable-draft 化 / republic 候補列挙の家単位 memo 化 /
-personActivityLogs の person key 2 層バケット化。残る後年成長項は
-死者・評判の蓄積 (watermark 増分化・死者 compaction は将来候補。
-docs/drafts/perf-optimization-design.md 参照)。
-
-**v0.62 Chronicle 外部化**: Chronicle を WorldState から完全に分離し外部ストレージへ移行。
-state の 65% (30年 small で 24.56 MB) を占めていた chronicleEntries/chronicleIndex を除去。
-ブラウザの OOM (preset=small 30年) を解消。CLI は JSONL ファイル出力
-(`--chronicle-dir`/`--chronicle-tag`/`--no-chronicle`)、Browser は IndexedDB にバッチ書き出し。
-
-### 用途別の推奨設定
+default の `tiny` preset での値。後年ほど 1 年あたりのコストが伸びる。
 
 | 用途 | 推奨 | 所要時間 |
 |---|---|---|
-| 開発中の繰り返し確認 | **150年 × 4 seed 並列** | ~2.5 min |
-| commit 前の確認 | **150年 × 4 seed 並列** | ~2.5 min |
-| リリース前 | 150年 × 4 seed 並列 + 任意で 300年 × 1 seed | ~2.5 min (+ ~8 min) |
-| 時間計測・perf 比較 | 直列 (CPU 競合でブレるため) | — |
+| 開発中・commit 前 (**標準ゲート**) | **150年 × 4 seed 並列** | ~3 min (2026-12-30 実測 2m43s〜2m58s) |
+| リリース前 | 標準ゲート + 任意で 300年 × 1 seed | + ~8 min (v0.47 時点の実測。現在は延びている可能性あり) |
+| 時間計測・perf 比較 | 直列 (並列だと CPU 競合でブレるため) | — |
 
-**標準ゲートは 150年 × 4 seed (v0.47)**。v0.47 perf 最適化で 150年が ~2.5 分に収まるようになった
-ため、開発中・commit 前の標準を 100年から 150年に引き上げた (長期蓄積バグの検出窓を 1.5 倍に拡大)。
-150年で integrity が green なら commit してよい。**CI はさらに広い 200年 × 4 seed** (ci.yml の
-YEARS=200。timeout-minutes 20 に収まらなければ 150 に戻す)。300年はリリース前や長期蓄積バグの
-疑いがあるときの任意確認 (~8 min/seed)。
-
-20年では検出できない長期蓄積バグが100年で顕在化した実績がある（DiplomaticPlay delegate 死亡バグ等）。開発中でも最低 150 年は確認すること。
+150年で integrity が green なら commit してよい。CI はさらに広い 200年 × 4 ランダム seed (`ci.yml`)。
+20年では検出できない長期蓄積バグが100年で顕在化した実績があるため、開発中でも最低 150 年は確認すること。
 
 ### ⚠️ preset と所要時間 (不意の長時間実行を防ぐ)
 
@@ -276,15 +245,7 @@ YEARS=200。timeout-minutes 20 に収まらなければ 150 に戻す)。300年�
 - Province 数の異常増加、memberIds 重複など、数十〜数百ターン後に初めて顕在化するバグがある
 - 異なるシードで確認することで、RNG 分岐の多様なパスをカバーできる
 
-### デバッグモードの活用
-
-整合性エラーが発生した場合、`--debug` フラグで原因システムを特定する：
-
-```bash
-cd prototype && npm run cli -- --years 50 --seed 1 --debug 2>&1 | rg INTEGRITY_VIOLATION | head -5
-```
-
-最初に `after=XXX` が出たシステムが原因。詳細は「状態整合性バグのデバッグ手法」を参照。
+整合性エラーが出たら「状態整合性バグのデバッグ手法」に従う。
 
 ## TypeScript 厳格設定
 
@@ -297,7 +258,7 @@ cd prototype && npm run cli -- --years 50 --seed 1 --debug 2>&1 | rg INTEGRITY_V
 
 ## Branded ID の扱い
 
-`PersonId`, `HouseId`, `CountryId`, `EventId` 等は branded string 型。
+`PersonId`, `HouseId`, `PolityId`, `EventId` 等は branded string 型。
 
 ```typescript
 // NG: string[] に BrandedId を渡すと型エラー
@@ -315,6 +276,8 @@ const id = person.id
 
 `EventId` → `string` への代入は直接できる（unnecessary assertion 扱い）。
 `BrandedId` を `string[]` と比較するときだけ `(id as string)` を使う。
+
+新しい ID 型を足すときは `src/sim/types/ids.ts` の既存 prefix と衝突しないものを選ぶ。runtime 生成の House / Polity は `dh-` / `dp-` (`src/sim/tick/context.ts`)、worldgen 生成は `h-` / `c-`。
 
 ## パスエイリアス
 
@@ -360,141 +323,44 @@ cd prototype && node src/cli/run.mjs --years 20 --seed 1 --integrity-per-system 
 - `--integrity-per-system` はコード変更不要で即座に利用可能
 - 原因システムさえ特定できれば、そのファイルだけ読めば十分
 
-## パフォーマンス分析手法 (per-system perf log)
+## パフォーマンス分析手法
 
-シミュレーションが遅い・seed 間で実行時間に大きな差がある場合は、`--debug` の `[PERF:<system>] ms=X.XXX` ログを集計してホットスポットを特定する。
-
-### 手順
-
-**Step 1: 2 seed 分の perf log を取る**
-
-比較対象として「遅い seed」と「速い seed」の両方を計測する。1 seed だけでは絶対値しか分からない。
+シミュレーションが遅い場合は、`--perf` で system ごとの合計時間を見てホットスポットを特定する。
 
 ```bash
 cd prototype
-node src/cli/run.mjs --years 10 --seed 1   --debug 2>/tmp/perf1.log   > /dev/null
-node src/cli/run.mjs --years 10 --seed 999 --debug 2>/tmp/perf999.log > /dev/null
+# 遅い seed と速い seed を直列で比較する
+node src/cli/run.mjs --years 10 --seed 1   --perf --no-chronicle > /tmp/perf1.log   2>&1
+node src/cli/run.mjs --years 10 --seed 999 --perf --no-chronicle > /tmp/perf999.log 2>&1
 ```
 
-NOTE: v0.23 以降は 10 年で十分なデータが取れる。300 年 perf 計測は非常に時間がかかるため避ける。
-
-**Step 2: per-system に合計時間を集計する**
-
-```bash
-node -e "
-const fs = require('fs');
-function aggregate(path) {
-  const totals = new Map();
-  for (const line of fs.readFileSync(path, 'utf8').split('\n')) {
-    const m = /^\[PERF:(\S+)\] ms=([\d.]+)/.exec(line);
-    if (!m) continue;
-    totals.set(m[1], (totals.get(m[1]) ?? 0) + parseFloat(m[2]));
-  }
-  return totals;
-}
-const a = aggregate('/tmp/perf1.log');
-const b = aggregate('/tmp/perf999.log');
-const sys = new Set([...a.keys(), ...b.keys()]);
-const rows = [...sys].map(s => ({ s, a: a.get(s) ?? 0, b: b.get(s) ?? 0 }));
-rows.sort((x, y) => y.a - x.a);
-for (const r of rows) {
-  if (r.a < 1000 && r.b < 1000) continue;
-  console.log(r.s.padEnd(34), r.a.toFixed(0).padStart(10), r.b.toFixed(0).padStart(10), (r.a / Math.max(1, r.b)).toFixed(2).padStart(7));
-}
-"
-```
-
-**Step 3: 結果の読み方**
+tick 単位の内訳が要るときは `--debug` の `[PERF:<system>] ms=X.XXX` (stderr) を集計する。
 
 | 観察 | 解釈 |
 |---|---|
-| 特定 system の ratio が突出して悪い (例: 3x+) | その system が seed 1 の state 構造 (Faction 数や Polity owner churn など) に対して non-linear | 
-| ほぼ全 system が同じ ratio (例: 全部 2x) | アルゴリズムバグではなく state 累積差。Object.keys 系の走査が状態サイズに連動 |
-| 絶対値が大きい system | 最適化候補。ratio が小さくても share が大きければ価値あり |
+| 特定 system だけ seed 間の比が突出 (3x+) | その system が state 構造 (Faction 数など) に対して non-linear |
+| ほぼ全 system が同じ比 | アルゴリズムではなく state 累積量の差 |
+| 絶対値が大きい system | 比が小さくても最適化候補 |
 
-### 既知のベースライン
-
-**v0.17.3 時点 (TaskSystem 導入前):**
-
-300 年 × 1 seed の wallclock 直列:
-- seed 1: ~40 sec (最長)
-- seed 999: ~26 sec (最短)
-
-**v0.23 時点 (TaskSystem 導入後、最適化前):**
-
-10 年 × 1 seed の per-system 実測:
-- taskSystem: 6.9 sec (全体の 79%)
-- personAimMaintenanceSystem: 0.9 sec
-- 他全システム合計: 0.9 sec
-- 50 年 × 1 seed: ~2 min 39 sec
-
-**v0.23.1 時点 (mutable draft + Schwartzian 最適化後):**
-
-10 年 × 1 seed の per-system 実測:
-- personAimMaintenanceSystem: 0.8 sec (全体の 39%)
-- taskSystem: 0.45 sec (全体の 22%) — 93% 削減
-- 他全システム合計: 0.8 sec
-- 50 年 × 1 seed: ~27 sec (5.9x 高速化)
-
-**v0.23.2 時点 (taskIndex 空エントリ purge + 死亡者ログ purge 後):**
-
-10 年 × 1 seed の per-system 実測:
-- integrityCheck: 303 ms (debug only)
-- taskSystem: 264 ms — さらに 42% 削減
-- personAimMaintenanceSystem: 129 ms — 84% 削減
-- 50 年 × 1 seed: ~5 sec (v0.23.1 比 5.4x 高速化)
-- 300 年 × 4 seed 並列: ~68 sec
-
-**v0.23.3 時点 (personAimMaintenanceSystem mutable draft 後):**
-
-10 年 × 1 seed の per-system 実測:
-- integrityCheck: 283 ms (debug only)
-- taskSystem: 247 ms
-- personAimMaintenanceSystem: 50 ms — 59% 削減
-- 全体: 951 ms (v0.23.2 比 8% 削減)
-
-最適化の中身 (v0.23.1):
-- **taskSystem mutable draft**: 1 tick あたり数十回の WorldState spread を初回/最終の1回に集約。-93%。
-- **Schwartzian transform**: batchProcessTasks の priority sort で computeEffectivePriority の呼び出しを O(n log n) → O(n) に削減。
-- **officeIndex 活用**: personAimSelectors の officeAssignment 全走査を byHolderPerson インデックス参照に置換。-9%。
-
-最適化の中身 (v0.23.2):
-- **taskIndex 空エントリ purge**: removeTaskMut で filter 後に空配列となった byAssignee/byOwner/byTarget エントリを delete。state spread コスト削減。
-- **死亡者 personActivityLog purge**: deadPersonLogPurgeSystem を新設。死亡時にログを収集してから削除。state 全体の 60-70% を占めていた死亡者ログを解消。
-
-最適化の中身 (v0.23.3):
-- **personAimMaintenanceSystem mutable draft**: taskSystem と同パターンを適用。createInitialTaskForAim のインライン mutable 版、emitEvent ローカル accumulator、RNG ローカル追跡を導入。-59%。
-
-過去の最適化 (v0.17.3):
-- integrityCheck を年末のみ実行 (default 非 debug 時)。-38%。
-- inactive OfficeAssignment を完全削除。state.officeAssignments の累積を解消。-76%。
-- inactive FactionMembership を完全削除。誤差レベル。
-
-### パフォーマンス最適化の方針
-
-v0.23.1 / v0.23.3 で taskSystem・personAimMaintenanceSystem に mutable draft パターンを導入済み。今後同様のボトルネックが発生した場合は同パターンの適用を検討する。
-
-残る最適化候補（機能完成後に検討）:
-- 死亡 Person の compaction (lineage 参照を保ちつつ archive map に逃がす)
-- `state.persons` を `living / dead` 二分割
+最適化の定石は **mutable draft** (1 tick 内の多数の WorldState spread を最初と最後の 1 回に集約。taskSystem などで導入済み)、
+index 参照による全走査の回避、sort key の事前計算。
+残る候補は死亡 Person の compaction / `persons` の living・dead 分割。詳細は `docs/drafts/perf-optimization-design.md`。
 
 ## tick システムの追加規約
 
-`prototype/src/sim/tick/tick.ts` に新しいサブシステムを追加する際は、直接呼び出しではなく `run` ヘルパーを使うこと。
+新しいサブシステムは `prototype/src/sim/tick/tick.ts` の **`scheduledSystems` 配列に登録する**。並び順が同じ週の中での実行順になる。
 
 ```typescript
-// NG: PERF ログが出ない
-ctx = runNewSystem(ctx)
-
-// OK: debug モードで自動的に計測・ログ出力される
-run('newSystem', runNewSystem)
+{ name: 'newSystem', intervalWeeks: 4, phaseOffsetWeeks: 0, run: runNewSystem },
 ```
 
-`run` ヘルパーは debug モード時のみ `performance.now()` で前後を計測し `[PERF:newSystem] ms=X.XXX` を stderr に出力する。非 debug モードではオーバーヘッドなし。
+`tick()` 本体で特別に呼ぶ場合も、直接 `ctx = runNewSystem(ctx)` とせず `run('newSystem', runNewSystem)` を使う。
+計測 (`--perf` / `--debug`) と `--integrity-per-system` の検査は `run` ヘルパー経由でのみ行われる。
+追加したら `docs/spec/05-tick-order.md` の実行順も更新する。
 
 ## Agent 起動時のモデル選択
 
-Agent / Workflow で subagent を起動する際は、**モデルを常に明示指定する**。省略するとセッションのモデル（通常 opus）を継承し、コストが無駄になる。
+Agent / Workflow で subagent を起動する際は、**モデルを常に明示指定する**。省略するとセッションのモデルを継承し、コストが無駄になる。
 
 ### 選択基準
 
@@ -518,14 +384,13 @@ Agent / Workflow で subagent を起動する際は、**モデルを常に明示
 Agent({ model: "haiku", ... })   // 機械的・定型作業
 Agent({ model: "sonnet", subagent_type: "Explore", ... })  // 検索
 Agent({ model: "sonnet", ... })  // 統合・中規模実装
-Agent({ ... })                   // opus 継承 = 設計・判断が必要な作業
+Agent({ model: "opus", ... })    // 設計・判断が必要な作業
 ```
 
 ---
 
 ## ローカル設定の取り込み
 
-以下は git 管理外の手元固有設定 (LSP セットアップ、環境依存の注意書きなど)。
-この環境では `CLAUDE.local.md` が自動ロードされないため、明示インポートで文脈に取り込む。
+以下は git 管理外の手元固有設定 (LSP セットアップ、環境依存の注意書きなど)。明示インポートで文脈に取り込む。
 
 @CLAUDE.local.md
