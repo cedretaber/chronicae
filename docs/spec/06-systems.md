@@ -2056,6 +2056,10 @@ v0.69: 敵軍の総大将・指揮官・参謀・兵站官は候補から外す�
 
 **war_damage Crisis**: plunder 時に `createCrisisMut` で直接生成（`spawnWarDamageCrisis` は呼ばない。理由: 全 improvement 一律 condition -40 + POP size -2% が二重計上・POP casualties 不導入と矛盾）。既存 active war_damage があれば severity 加算 + deadline 延長。新規生成時は `resolveCrisisHandlers` + `createHandleCrisisProjectMut` + `CRISIS_CREATED` event。
 
+**需要と供給の単位（v0.70）**: `supplyDemand` は兵力 100 を 1 とする値、`supplyAccess × forageEfficiency` は 0〜200 程度の指数なので、後者に `warSupplyCapacityPerAccess`（0.2）を掛けて養える兵力に換算してから比べる。`pressureGain = max(0, supplyDemand − 換算後の供給) × warSupplyPressureGainFactor`。v0.69 まではこの換算が無く、補給不足が一度も起きていなかった。係数は「小〜中規模の軍は養え、大軍や補給の届かない土地での戦いでは不足する」強さに合わせている。
+
+**徴発・略奪の対象（v0.70）**: 係争 Province の holding のうち、略奪は敵陣営の Polity が terminal の土地だけを対象とし、無ければ起きない。徴発と通常の現地調達は敵陣営の土地を優先し、無ければ自陣営の土地で行う。どちらも WarGoal の holding を先頭、残りを ID 順とし、波及先も同じ一覧から選ぶ。戦争に関係の無い Polity の土地には及ばない。
+
 **新 Event**: `SUPPLY_ATTRITION`（normal/major）、`SUPPLY_HARSH_REQUISITION`（normal）、`SUPPLY_PLUNDER`（major）。いずれも warId を messageParams に含み、entityRefs に war ref を含むため `chronicleIndex.byWar` に載る。
 
 **新 selector ファイル**: `selectors/warSupplySelectors.ts`（computeSupplyAccess / computeForageEfficiency / computeSupplyDemand / computeCavalryRatio / computeShortageBand / selectWarStaffForSide / getProvinceAveragePopUnrest / isFriendlyTerritory）

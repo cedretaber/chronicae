@@ -1419,6 +1419,8 @@ export type SimulationConfig = {
   warSupplyLocalHostilityToPressureFactor: number
   warSupplyLocalHostilityDecayPerWeek: number
   warSupplyPlunderPressureDecayPerWeek: number
+  // v0.70: supplyAccess × forageEfficiency (0..200 程度の指数) を、養える兵力 (100 人単位) に換算する係数
+  warSupplyCapacityPerAccess: number
   warSupplyPressureToPlunderFactor: number
   warSupplyHostilityToPlunderFactor: number
   warSupplyPressureToHostilityFactor: number
@@ -3151,7 +3153,8 @@ export const defaultConfig: SimulationConfig = {
   warSupplyPressureSevereThreshold: 85,
   warSupplyPressureCatastrophicThreshold: 110,
   warSupplyPressureDecayPerWeek: 5,
-  warSupplyPressureGainFactor: 8.0,
+  warSupplyPressureGainFactor: 3.0,
+  warSupplyCapacityPerAccess: 0.2,
   warSupplyLocalHostilityToPressureFactor: 0.05,
   warSupplyLocalHostilityDecayPerWeek: 2,
   warSupplyPlunderPressureDecayPerWeek: 4,

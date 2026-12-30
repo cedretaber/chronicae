@@ -214,7 +214,8 @@
 | warSupplyPressureSevereThreshold | 85 | supplyPressure → severe band 閾値 |
 | warSupplyPressureCatastrophicThreshold | 110 | supplyPressure → catastrophic band 閾値 |
 | warSupplyPressureDecayPerWeek | 5 | supplyPressure 週次自然減衰 |
-| warSupplyPressureGainFactor | 8.0 | supplyPressure 蓄積係数 |
+| warSupplyPressureGainFactor | 3.0 | supplyPressure 蓄積係数（v0.70 で 8.0 から変更） |
+| warSupplyCapacityPerAccess | 0.2 | v0.70: supplyAccess × forageEfficiency を養える兵力（100 人単位）へ換算する係数 |
 | warSupplyLocalHostilityToPressureFactor | 0.05 | localHostility → supplyPressure 寄与 |
 | warSupplyLocalHostilityDecayPerWeek | 2 | localHostility 週次自然減衰 |
 | warSupplyPlunderPressureDecayPerWeek | 4 | plunderPressure 週次自然減衰 |

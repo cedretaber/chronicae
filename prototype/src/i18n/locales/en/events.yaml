@@ -132,9 +132,10 @@ war:
     dissolve_contract: 'The peace settlement dissolved the land contract of {{holding}} in favor of {{attacker}}.'
 
 supply:
-  attrition: 'Supply shortage takes its toll on {{side}} forces (supply pressure: {{supplyPressure}}). Strength loss: {{strengthDamage}}, organization: -{{organizationDamage}}, morale: -{{moraleDamage}}. Regiments collapsed: {{collapsedRegimentCount}}.'
-  plunder: 'Forces on the {{side}} side plundered {{holding}} — damaged {{damagedKinds}} (condition -{{conditionDrop}}). Wealth: {{wealthDelta}}, unrest: +{{unrestDelta}}. Supply pressure reduced by {{supplyPressureReduction}}.'
-  harsh_requisition: 'Forces on the {{side}} side imposed harsh requisition on {{holding}} — damaged storage (condition -{{conditionDrop}}). Wealth: {{wealthDelta}}, unrest: +{{unrestDelta}}. Supply pressure reduced by {{supplyPressureReduction}}.'
+  attrition: 'Supply shortage takes its toll on the {{side}} forces (supply pressure: {{supplyPressure}}). Strength loss: {{strengthDamage}}, organization: -{{organizationDamage}}, morale: -{{moraleDamage}}. Regiments collapsed: {{collapsedRegimentCount}}.'
+  plunder: 'The {{side}} forces plundered {{holding}} — damaged {{damagedKinds}} (condition -{{conditionDrop}}). Wealth: {{wealthDelta}}, unrest: +{{unrestDelta}}. Supply pressure reduced by {{supplyPressureReduction}}.'
+  plunder_goods: 'The {{side}} forces plundered {{holding}}. Wealth: {{wealthDelta}}, unrest: +{{unrestDelta}}. Supply pressure reduced by {{supplyPressureReduction}}.'
+  harsh_requisition: 'The {{side}} forces imposed harsh requisition on {{holding}} — damaged storage (condition -{{conditionDrop}}). Wealth: {{wealthDelta}}, unrest: +{{unrestDelta}}. Supply pressure reduced by {{supplyPressureReduction}}.'
 
 # v0.38 Phase 4: chronicle-specific battle narrative. selectBattleTemplate swaps in
 #   these only for distinctive victories (ordinary / non-victory reuse war.battle_occurred).
@@ -358,6 +359,9 @@ enum:
     attacker_victory: 'Attacker Victory'
     defender_victory: 'Defender Victory'
     inconclusive: 'Inconclusive'
+  side:
+    attacker: 'attacking'
+    defender: 'defending'
   avoidingSide:
     attacker: 'The attacker'
     defender: 'The defender'
