@@ -98,12 +98,12 @@ npm run cli -- --help
 | `--years <n>` | `10` | Number of years to simulate (1 year = 48 ticks) |
 | `--weeks <n>` | — | Number of weeks (ticks) to simulate. Cannot be used with `--years`. |
 | `--integrity-per-system` | off | Run integrity check after every system (logs violations, for diagnosis; very slow) |
-| `--json` | off | Output NDJSON instead of human-readable text |
+| `--json` | off | Output NDJSON instead of human-readable text: one line per tick, told apart by `kind` (`tick` / `perf` / `summary`). Cannot be combined with `--digest` or `--report -`. |
 | `--debug` | off | Debug mode (see below) |
 | `--dump-world` | off | Dump full WorldState JSON to stderr after simulation ends |
 | `--digest` | off | Print a compact final-state summary as JSON to stdout (active polities, bailiff counts, event counts, etc.) |
 | `--config <json>` | `{}` | Override config values with a JSON object. Unknown keys produce a warning and are ignored. |
-| `--report <path>` | off | Write an Activity Report JSON to `<path>` (use `-` for stdout). See below. |
+| `--report <path>` | off | Write an Activity Report JSON to `<path>` (use `-` for stdout, which suppresses the normal text output). See below. |
 | `--report-snapshot <n>` | off | When `--report` is set, capture state snapshots every `<n>` years for time-series view |
 
 ### Debug Mode (`--debug`)

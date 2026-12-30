@@ -56,7 +56,7 @@ export function buildActivityReport(
       const role = inferRoleFromEvent(e)
       bumpChurn(officeAggregate, role, 'revokes')
     } else if (e.type === 'OFFICE_TERM_ENDED') {
-      bumpChurn(officeAggregate, 'unknown', 'termEnds')
+      bumpChurn(officeAggregate, inferRoleFromEvent(e), 'termEnds')
     }
   }
 
@@ -104,9 +104,10 @@ function inferRoleFromEvent(e: SimEvent): string {
   // emit 側 (appointmentSystem / officeTermSystem / organizationConsistencySystem) は
   // role を nameParam('role', `${orgKind}_${officeRole}`) で渡す (例 'polity_administrator')。
   // prefix を剥がした残りが OfficeRole = カテゴリ ('administrator' | 'treasurer' | ...) に一致する。
+  // v0.69: orgKind 側は 'merchant_company' のように '_' を含みうるので、最後の '_' で切る。
   const role = e.messageParams?.role
   if (role && typeof role === 'object' && 'kind' in role && role.kind === 'name') {
-    const underscore = role.key.indexOf('_')
+    const underscore = role.key.lastIndexOf('_')
     return underscore >= 0 ? role.key.slice(underscore + 1) : role.key
   }
   return 'unknown'

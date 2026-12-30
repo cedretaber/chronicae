@@ -150,7 +150,12 @@ describe('buildActivityReport', () => {
         [polityId],
         { messageParams: { role: nameParam('role', 'polity_administrator') } },
       ),
-      makeEvent(2, 1054, 'OFFICE_TERM_ENDED', "Admin's term ended.", [adminPid], [], []),
+      makeEvent(2, 1054, 'OFFICE_TERM_ENDED', "Admin's term ended.", [adminPid], [], [], {
+        messageParams: { role: nameParam('role', 'polity_administrator') },
+      }),
+      makeEvent(14, 1054, 'OFFICE_TERM_ENDED', "FMember's term ended.", [factionMemberId], [], [], {
+        messageParams: { role: nameParam('role', 'merchant_company_treasurer') },
+      }),
       // Polity Office: advisor assigned via factional (outsider house member)
       makeEvent(
         3,
@@ -238,6 +243,10 @@ describe('buildActivityReport', () => {
     expect(report.office.aggregateByRole['administrator']?.assignments).toBe(1)
     expect(report.office.aggregateByRole['treasurer']?.assignments).toBe(1)
     expect(report.office.aggregateByRole['advisor']?.assignments).toBe(1)
+    // v0.69: 任期満了も役職ごとに数える
+    expect(report.office.aggregateByRole['administrator']?.termEnds).toBe(1)
+    expect(report.office.aggregateByRole['treasurer']?.termEnds).toBe(1)
+    expect(report.office.aggregateByRole['unknown']).toBeUndefined()
 
     // Polity report: 1 Polity, 2 assignments to polity (admin + advisor)
     expect(report.office.polity.length).toBe(1)

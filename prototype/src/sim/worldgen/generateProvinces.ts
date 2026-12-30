@@ -182,6 +182,20 @@ export function generateProvinces(
     }
   }
 
+  // v0.69: 地図端への丸めで既存点と完全に同じ座標になった点を、地図の内側へ 1 ずつずらす。
+  //   重複点は Delaunay 分割の辺に現れず、隣接州の無い孤立州になる。RNG は消費しない。
+  function shiftOffExistingPoint(x: number, y: number): { x: number; y: number } {
+    const stepX = x < mapConfig.worldMapWidth / 2 ? 1 : -1
+    const stepY = y < mapConfig.worldMapHeight / 2 ? 1 : -1
+    let px = x
+    let py = y
+    while (allPoints.some((pt) => pt.x === px && pt.y === py)) {
+      px += stepX
+      py += stepY
+    }
+    return { x: px, y: py }
+  }
+
   let globalIndex = 0
 
   for (let si = 0; si < preset.stateCount; si++) {
@@ -225,7 +239,11 @@ export function generateProvinces(
         rng = rf2
         const cx = Math.max(0, Math.min(mapConfig.worldMapWidth, center.x + (fx - 0.5) * 20))
         const cy = Math.max(0, Math.min(mapConfig.worldMapHeight, center.y + (fy - 0.5) * 20))
-        const pt: ProvincePoint = { index: globalIndex, stateIndex: si, x: cx, y: cy }
+        const pt: ProvincePoint = {
+          index: globalIndex,
+          stateIndex: si,
+          ...shiftOffExistingPoint(cx, cy),
+        }
         allPoints.push(pt)
         addToGrid(pt)
         globalIndex++
