@@ -2905,7 +2905,7 @@ type PersonReputation = {
 - Project: terminal status は terminalReason 必須（active は持たない）/ personal_training の本人 4 役一致 + trainingAbilityKey 有効
 - DiplomaticPlay: terminal status は terminalOutcome 必須（active/escalated は持たない）
 
-**年末 flush の取りこぼし（v0.69 で解消）**: 年末 tick では flushTerminalEntities の前に ProjectOutcomeSystem をもう一度実行する。この週に terminal 化した Project も、効果・残予算の還付・経験付与・enforce 参照の後始末を通常どおり受ける。処理した Project はその場で削除されるため二重には適用されない。
+**年末 flush の取りこぼし（v0.69 で解消）**: 年末 tick では flushTerminalEntities の前に ProjectOutcomeSystem をもう一度実行する。この週に terminal 化した Project も、効果・残予算の還付・経験付与・enforce 参照の後始末を通常どおり受ける。処理した Project はその場で削除されるため二重には適用されない。v0.72: 消えた Project を対象とする active Task は、`flushTerminalEntities` の末尾で取り消す（`cancelTasksTargetingMissingProjects`）。v0.69 ではこれが漏れており、年末の週に押領が決着すると Task だけが残って整合性検査で止まることがあった。
 
 ### 6.67 天才（v0.45）
 

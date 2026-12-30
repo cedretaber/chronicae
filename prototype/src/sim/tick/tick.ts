@@ -109,9 +109,7 @@ import { runProjectStageSystem } from './projectStageSystem'
 import { runPressureSystem } from './pressureSystem'
 import { runSeizureProcessSystem } from './seizureProcessSystem'
 import { removeProjectFromIndexMut } from '../mutations/projectMutations'
-import { removeTaskFromIndicesMut } from '../mutations/taskMutations'
-import { targetRefKey } from '../types/task'
-import type { TaskId } from '../types/ids'
+import { cancelTasksTargetingMissingProjects } from '../mutations/taskMutations'
 import { createLogger } from '../debug/logger'
 import { WEEKS_PER_YEAR } from '../utils/timeUtils'
 import type { ProjectId } from '../types/ids'
@@ -125,6 +123,13 @@ type ScheduledSystem = {
 }
 
 function flushTerminalEntities(ctx: TickContext): TickContext {
+  const next = flushTerminalProjects(ctx)
+  // この flush と直前の年末の結果処理が消した Project の task を、まとめて取り消す。
+  const state = cancelTasksTargetingMissingProjects(next.state)
+  return state === next.state ? next : { ...next, state }
+}
+
+function flushTerminalProjects(ctx: TickContext): TickContext {
   const terminalProjectIds: ProjectId[] = []
   for (const [id, p] of Object.entries(ctx.state.projects)) {
     if (p && (p.status === 'completed' || p.status === 'failed' || p.status === 'cancelled')) {
@@ -143,23 +148,10 @@ function flushTerminalEntities(ctx: TickContext): TickContext {
       bySupervisorPerson: { ...ctx.state.projectIndex.bySupervisorPerson },
       byRelatedEntity: { ...ctx.state.projectIndex.byRelatedEntity },
     },
-    tasks: { ...ctx.state.tasks },
-    taskIndex: {
-      byAssignee: { ...ctx.state.taskIndex.byAssignee },
-      byOwner: { ...ctx.state.taskIndex.byOwner },
-      byTarget: { ...ctx.state.taskIndex.byTarget },
-    },
   }
   for (const pid of terminalProjectIds) {
     const p = ws.projects[pid]
     if (p) {
-      const tKey = targetRefKey({ kind: 'project', id: pid })
-      const relatedTaskIds = ws.taskIndex.byTarget[tKey]
-      if (relatedTaskIds) {
-        for (const tid of [...relatedTaskIds] as TaskId[]) {
-          removeTaskFromIndicesMut(ws, tid)
-        }
-      }
       removeProjectFromIndexMut(ws, p)
       delete ws.projects[pid]
     }

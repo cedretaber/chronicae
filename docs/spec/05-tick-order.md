@@ -163,7 +163,7 @@ intervalWeeks が config の 4 system は、`tick()` の `intervalOverrides` が
 
 ### 5.5 IntegrityCheck の 2 モード
 
-IntegrityCheck は ScheduledSystem 配列に含めず、tick 末尾で直接制御する。年末 tick（`currentWeekOfYear === 48`）では、まず SuccessionSystem の year-end re-pass を走らせて「active House は leader を持つ」invariant を確実に成立させ（通常 no-op で bit-identical）、ProjectOutcomeSystem をもう一度走らせ（v0.69）、ChronicleProjectionSystem（毎週）の後に、`flushTerminalEntities`（terminal Project の削除）を走らせ、その直後に IntegrityCheck を実行する：
+IntegrityCheck は ScheduledSystem 配列に含めず、tick 末尾で直接制御する。年末 tick（`currentWeekOfYear === 48`）では、まず SuccessionSystem の year-end re-pass を走らせて「active House は leader を持つ」invariant を確実に成立させ（通常 no-op で bit-identical）、ProjectOutcomeSystem をもう一度走らせ（v0.69）、ChronicleProjectionSystem（毎週）の後に、`flushTerminalEntities`（terminal Project の削除と、消えた Project を対象とする Task の取り消し）を走らせ、その直後に IntegrityCheck を実行する：
 
 - **通常モード**: `currentWeekOfYear === 48`（年末）のみ実行。違反は throw して即時停止
 - **debug モード**: 同じく年末のみ実行。違反は try-catch で stderr に出力して継続（観察継続のため非 fatal）

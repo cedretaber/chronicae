@@ -218,6 +218,18 @@ export function cancelTasksTargetingInactiveAims(state: WorldState): WorldState 
   return cancelTasks(state, taskIds)
 }
 
+// v0.72: 既に無い Project を狙い続ける active task を取り消す。
+//   年末の結果処理は終わった Project をその場で消すが、taskSystem の自動取り消しは翌週になる。
+//   年末の整合性検査に掛からないよう、同じ週のうちに揃える。
+export function cancelTasksTargetingMissingProjects(state: WorldState): WorldState {
+  const taskIds: TaskId[] = []
+  for (const task of Object.values(state.tasks)) {
+    if (task?.status !== 'active' || task.targetRef.kind !== 'project') continue
+    if (!state.projects[task.targetRef.id]) taskIds.push(task.id)
+  }
+  return cancelTasks(state, taskIds)
+}
+
 function cancelTasks(state: WorldState, taskIds: TaskId[]): WorldState {
   if (taskIds.length === 0) return state
 
