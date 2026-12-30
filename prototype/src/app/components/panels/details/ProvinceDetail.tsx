@@ -1,3 +1,4 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import type { Province } from '@/sim/types/province'
 import type { SimulationSession, WorldState } from '@/sim/types/world'
 import {
@@ -24,10 +25,10 @@ import {
   getProvinceUnrest,
   getPopNeedSatisfactionByClass,
   getHoldingEmployedPopSize,
+  getHoldingFacilityEmployedPopSize,
   getHoldingUnemployedPopSize,
   getHoldingClassCapacity,
 } from '@sim/selectors/popSelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import {
   getProvinceManpowerBase,
   getProvinceCountryManpowerBase,
@@ -73,6 +74,7 @@ export function ProvinceDetail({
   onPopGroupClick: (id: string) => void
   onHoldingClick: (id: string) => void
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   const currentState = session?.currentState
@@ -86,28 +88,28 @@ export function ProvinceDetail({
 
   const pops = currentState ? getProvincePops(currentState, province.id) : []
   const carryingCapacity = currentState
-    ? getProvinceCarryingCapacity(currentState, defaultConfig, province.id)
+    ? getProvinceCarryingCapacity(currentState, config, province.id)
     : 0
   const totalPopulation = currentState ? getProvincePopulation(currentState, province.id) : 0
   const populationPressure = currentState
-    ? getProvincePopulationPressure(currentState, defaultConfig, province.id)
+    ? getProvincePopulationPressure(currentState, config, province.id)
     : 0
   const avgNeedSatisfaction = currentState
     ? getProvinceAveragePopNeedSatisfaction(currentState, province.id)
     : 0
   const derivedUnrest = currentState ? getProvinceUnrest(currentState, province.id) : 0
   const derivedProduction = currentState
-    ? getProvinceMonthlyResourceRevenue(currentState, defaultConfig, province.id)
+    ? getProvinceMonthlyResourceRevenue(currentState, config, province.id)
     : 0
   const derivedManpower = currentState
-    ? getProvinceManpowerBase(currentState, defaultConfig, province.id)
+    ? getProvinceManpowerBase(currentState, config, province.id)
     : 0
 
   const countryManpower = currentState
-    ? getProvinceCountryManpowerBase(currentState, defaultConfig, province.id)
+    ? getProvinceCountryManpowerBase(currentState, config, province.id)
     : 0
   const houseManpower = currentState
-    ? getProvinceHouseManpowerBase(currentState, defaultConfig, province.id)
+    ? getProvinceHouseManpowerBase(currentState, config, province.id)
     : 0
 
   // Calculate revolt tendency per class
@@ -140,26 +142,25 @@ export function ProvinceDetail({
     // v0.16: houseControl 廃止により、polityControl のみ参照する
     const polityControl = ws ? getProvincePolityControlFromHoldings(ws, province.id) : 0
     let tendency =
-      pop.unrest * defaultConfig.provinceRevoltUnrestFactor +
-      (100 - polityControl) * defaultConfig.provinceRevoltLowCountryControlFactor -
-      getPolityStability(ws, defaultConfig, polityId) *
-        defaultConfig.provinceRevoltStabilitySuppressionFactor
+      pop.unrest * config.provinceRevoltUnrestFactor +
+      (100 - polityControl) * config.provinceRevoltLowCountryControlFactor -
+      getPolityStability(ws, config, polityId) * config.provinceRevoltStabilitySuppressionFactor
 
     if (popClass === 'lower') {
-      if (pop.needSatisfaction < defaultConfig.povertyNeedSatisfactionThreshold) {
+      if (pop.needSatisfaction < config.povertyNeedSatisfactionThreshold) {
         tendency +=
-          (defaultConfig.povertyNeedSatisfactionThreshold - pop.needSatisfaction) *
-          defaultConfig.peasantRevoltPovertyFactor
+          (config.povertyNeedSatisfactionThreshold - pop.needSatisfaction) *
+          config.peasantRevoltPovertyFactor
       }
-      const pressure = getProvincePopulationPressure(ws, defaultConfig, province.id)
-      tendency += pressure * defaultConfig.peasantRevoltPressureFactor
+      const pressure = getProvincePopulationPressure(ws, config, province.id)
+      tendency += pressure * config.peasantRevoltPressureFactor
     } else if (popClass === 'middle') {
       const townsmenSat = getPopNeedSatisfactionByClass(ws, province.id, 'middle')
-      if (townsmenSat < defaultConfig.overExtractionNeedSatisfactionSafeThreshold) {
-        tendency += defaultConfig.townsmenRevoltExtractionFactor
+      if (townsmenSat < config.overExtractionNeedSatisfactionSafeThreshold) {
+        tendency += config.townsmenRevoltExtractionFactor
         tendency +=
-          Math.log1p(getProvinceMonthlyResourceRevenue(ws, defaultConfig, province.id)) *
-          defaultConfig.townsmenRevoltProductionFactor
+          Math.log1p(getProvinceMonthlyResourceRevenue(ws, config, province.id)) *
+          config.townsmenRevoltProductionFactor
       }
     } else if (popClass === 'upper') {
       const noblesPop = (() => {
@@ -189,8 +190,8 @@ export function ProvinceDetail({
           attitudeValueToScore(a_country.affection) * 0.6 +
           attitudeValueToScore(a_country.respect) * 0.4
         const nobleDisloyalty = 100 - (0.5 * houseScore + 0.5 * countryScore)
-        tendency += nobleDisloyalty * defaultConfig.nobleRevoltHouseDisloyaltyFactor
-        tendency += nobleDisloyalty * defaultConfig.nobleRevoltLowLegitimacyFactor * 0.5
+        tendency += nobleDisloyalty * config.nobleRevoltHouseDisloyaltyFactor
+        tendency += nobleDisloyalty * config.nobleRevoltLowLegitimacyFactor * 0.5
       }
     }
 
@@ -315,7 +316,7 @@ export function ProvinceDetail({
                   <span>
                     {t('detail.province.dev')}:{' '}
                     {(currentState
-                      ? getHoldingDevelopment(currentState, defaultConfig, holding.id)
+                      ? getHoldingDevelopment(currentState, config, holding.id)
                       : 0
                     ).toFixed(1)}
                   </span>
@@ -381,12 +382,12 @@ export function ProvinceDetail({
                 <div className="mt-1 border-t border-gray-700 pt-1">
                   {(['lower', 'middle', 'upper'] as const).map((popClass) => {
                     const empSize = getHoldingEmployedPopSize(currentState, holding.id, popClass)
-                    const cap = getHoldingClassCapacity(
+                    const facilityEmp = getHoldingFacilityEmployedPopSize(
                       currentState,
-                      defaultConfig,
                       holding.id,
                       popClass,
                     )
+                    const cap = getHoldingClassCapacity(currentState, config, holding.id, popClass)
                     const unempSize = getHoldingUnemployedPopSize(
                       currentState,
                       holding.id,
@@ -398,9 +399,15 @@ export function ProvinceDetail({
                         <span className="text-gray-300">{t(`detail.province.${popClass}`)}</span>
                         <div className="ml-2">
                           <span>
-                            {t('detail.province.pop_employed')}: {formatPopCount(empSize)} /{' '}
+                            {t('detail.province.pop_employed')}: {formatPopCount(facilityEmp)} /{' '}
                             {formatPopCount(cap)}
                           </span>
+                          {empSize > facilityEmp && (
+                            <span className="ml-2">
+                              {t('detail.holding.pop_employed_other')}:{' '}
+                              {formatPopCount(empSize - facilityEmp)}
+                            </span>
+                          )}
                           {unempSize > 0 && (
                             <span className="ml-2 text-yellow-400">
                               {t('detail.province.pop_unemployed')}: {formatPopCount(unempSize)}
@@ -484,7 +491,7 @@ export function ProvinceDetail({
             <span className="text-gray-400">{label}:</span>
             <span
               className={
-                tendency >= defaultConfig.provinceRevoltThreshold ? 'text-red-400' : 'text-gray-200'
+                tendency >= config.provinceRevoltThreshold ? 'text-red-400' : 'text-gray-200'
               }
             >
               {tendency.toFixed(1)}

@@ -1,3 +1,4 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import type { Faction } from '@/sim/types/faction'
 import type { FactionId } from '@/sim/types/ids'
 import type { SimulationSession, WorldState } from '@/sim/types/world'
@@ -11,7 +12,6 @@ import {
   getFactionViabilityScore,
   getFactionOpportunityScore,
 } from '@sim/selectors/factionSelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import { PanelHeader, CopyJsonButton } from './shared/widgets'
 import { weekToYearMonthWeek } from '@sim/utils/timeUtils'
 import { PersonLink, HouseLink } from './shared/links'
@@ -33,6 +33,7 @@ export function FactionDetail({
   onFactionClick: (id: FactionId) => void
   onOpenFactionTree?: (id: FactionId) => void
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   const currentState = session?.currentState
@@ -43,12 +44,8 @@ export function FactionDetail({
   const houses = worldState.houses
   const leader = persons[faction.leaderPersonId]
   const memberIds = getFactionActiveMemberIds(worldState, faction.id)
-  const viability = getFactionViabilityScore(worldState, defaultConfig, faction.id)
-  const leaderOpportunity = getFactionOpportunityScore(
-    worldState,
-    defaultConfig,
-    faction.leaderPersonId,
-  )
+  const viability = getFactionViabilityScore(worldState, config, faction.id)
+  const leaderOpportunity = getFactionOpportunityScore(worldState, config, faction.leaderPersonId)
   const ageYears = Math.floor((worldState.absoluteWeek - faction.foundingWeek) / 48)
 
   const memberRows = memberIds

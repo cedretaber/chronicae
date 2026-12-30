@@ -3,6 +3,7 @@
 
 person:
   died: '{{person}}が{{age}}歳で死去した。'
+  executed: '{{person}}が処刑された（{{age}}歳）。'
   born: '{{house}}の{{father}}と{{mother}}を両親として{{child}}が誕生した。'
   born_no_mother: '{{house}}の{{father}}の子として{{child}}が誕生した。'
   came_of_age: '{{person}}が{{age}}歳で成人した。'
@@ -258,10 +259,13 @@ project:
     stage_max_attempts: '{{owner}}のプロジェクト{{kind}}が頓挫した——試行回数超過。'
     duplicate_play: '{{owner}}のプロジェクト{{kind}}が頓挫した——類似の外交劇が進行中。'
     opponent_too_strong: '{{owner}}のプロジェクト{{kind}}が頓挫した——相手が強大で圧力をかけられなかった。'
+    target_unavailable: '{{owner}}のプロジェクト{{kind}}が頓挫した——状況が変わり、要求の前提が失われた。'
+    petition_refused: '{{owner}}のプロジェクト{{kind}}が頓挫した——願いが認められなかった。'
   cancelled:
     owner_inactive: '{{owner}}のプロジェクト{{kind}}が中止された——主体の消滅。'
     aim_terminal: '{{owner}}のプロジェクト{{kind}}が中止された——目標の終了。'
     play_terminal: '{{owner}}のプロジェクト{{kind}}が中止された——外交劇の終結。'
+    beneficiary_dead: '{{owner}}のプロジェクト{{kind}}が中止された——推薦した人物の死去。'
 
 task:
   cancelled: '{{person}}の{{task}}が中止された（{{reason}}）。'
@@ -432,6 +436,17 @@ enum:
   # project event の {{kind}} 表示ラベル (ProjectKind enum)。
   #   goal/aim kind と違い owner 種別で語彙が分かれないため flat に持つ。
   projectKind:
+    undermine_influence: '影響力毀損の陰謀'
+    revoke_political_right: '任命権失効の陰謀'
+    replace_house_leader: '分家当主の交代'
+    develop_real_estate: '不動産開発'
+    acquire_real_estate: '不動産取得'
+    upgrade_owned_real_estate: '所有不動産の増築'
+    enforce_land_contract_default: '上納の取り立て'
+    upgrade_company_headquarters: '本店の増築'
+    build_company_branch: '支店の開設'
+    open_trade_route: '交易路の開設'
+    upgrade_trade_route: '交易路の増強'
     develop_holding: '所領開発'
     handle_crisis: '危機対応'
     acquire_political_right: '政治的権利の獲得'

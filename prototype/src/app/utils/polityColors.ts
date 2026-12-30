@@ -54,30 +54,26 @@ const HOUSE_COLORS = [
   '#a05dc4',
 ]
 
-export function buildPolityColorMap(polityIds: string[]): Record<string, string> {
-  const sorted = [...polityIds].sort()
+// v0.69: 色は ID だけから決める。整列順の index で決めると、実体が増えるたびに (dh- は h- より
+//   前、dp-10 は dp-2 より前に並ぶ) 既存の色がずれていた。連番を使い、実行中生成の dh-/dp- は
+//   半周ずらして worldgen 生成分と重なりにくくする。
+function stableColorMap(ids: string[], palette: string[]): Record<string, string> {
   const map: Record<string, string> = {}
-  for (let i = 0; i < sorted.length; i++) {
-    const id = sorted[i]
-    if (id === undefined) continue
-    const color = POLITY_COLORS[i % POLITY_COLORS.length]
-    if (color === undefined) continue
-    map[id] = color
+  for (const id of ids) {
+    const serial = Number(/\d+$/.exec(id)?.[0] ?? 0)
+    const offset = id.startsWith('d') ? Math.floor(palette.length / 2) : 0
+    const color = palette[(serial + offset) % palette.length]
+    if (color !== undefined) map[id] = color
   }
   return map
 }
 
+export function buildPolityColorMap(polityIds: string[]): Record<string, string> {
+  return stableColorMap(polityIds, POLITY_COLORS)
+}
+
 export function buildHouseColorMap(houseIds: string[]): Record<string, string> {
-  const sorted = [...houseIds].sort()
-  const map: Record<string, string> = {}
-  for (let i = 0; i < sorted.length; i++) {
-    const id = sorted[i]
-    if (id === undefined) continue
-    const color = HOUSE_COLORS[i % HOUSE_COLORS.length]
-    if (color === undefined) continue
-    map[id] = color
-  }
-  return map
+  return stableColorMap(houseIds, HOUSE_COLORS)
 }
 
 function clamp01(v: number): number {

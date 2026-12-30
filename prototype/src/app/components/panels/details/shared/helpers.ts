@@ -1,3 +1,4 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import type { TFunction } from 'i18next'
 import { getPolityShortName, getHouseDisplayName } from '@/app/hooks/entityNameHelpers'
 import type { WorldState } from '@/sim/types/world'
@@ -17,7 +18,6 @@ import { getTopInfluenceHoldersInPolity } from '@sim/selectors/influenceSelector
 import { getProvincePolityControlFromHoldings } from '@/sim/selectors/landContractSelectors'
 import { getProvinceMonthlyResourceRevenue } from '@sim/selectors/resourceRevenueSelectors'
 import { getPolityEmitNameKey } from '@sim/selectors/nameRefSelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import { getPolityLeader, getHouseLeader } from '@sim/selectors/officeSelectors'
 import type { House } from '@/sim/types/house'
 import { getHousePrimaryPolityId, getPersonPrimaryPolityId } from '@sim/selectors/polityRelations'
@@ -77,6 +77,7 @@ export function buildEntitySnapshot(
   entity: unknown,
   currentState: WorldState | null,
 ): unknown {
+  const config = useSimulationStore.getState().config
   const meta = currentState
     ? { currentYear: currentState.currentYear, currentWeekOfYear: currentState.currentWeekOfYear }
     : null
@@ -110,7 +111,7 @@ export function buildEntitySnapshot(
       : []
     // v0.42 §16.1: polity snapshot は influence breakdown を使う
     const topShareholders = ws
-      ? getTopInfluenceHoldersInPolity(ws, defaultConfig, p.id, 5).map(
+      ? getTopInfluenceHoldersInPolity(ws, config, p.id, 5).map(
           ({ holder, percent, byDomain }) => ({
             holderKind: holder.kind,
             holderId: holder.id,
@@ -135,8 +136,7 @@ export function buildEntitySnapshot(
             if (province && idx >= 0) {
               const polityControl = ws ? getProvincePolityControlFromHoldings(ws, c.provinceId) : 0
               const grossTax =
-                getProvinceMonthlyResourceRevenue(ws, defaultConfig, c.provinceId) *
-                (polityControl / 100)
+                getProvinceMonthlyResourceRevenue(ws, config, c.provinceId) * (polityControl / 100)
               let remaining = grossTax
               for (let i = chain.length - 1; i >= 0; i--) {
                 const seg = chain[i]

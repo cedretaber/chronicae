@@ -15,3 +15,10 @@ house:
 
 holding:
   bailiff: '代官'
+
+merchant_company:
+  leader: '会頭'
+  administrator: '番頭'
+  treasurer: '会計役'
+  military: '警護長'
+  advisor: '相談役'

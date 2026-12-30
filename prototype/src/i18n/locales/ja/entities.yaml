@@ -1,4 +1,6 @@
 entity:
+  merchant_company: '商会'
+  project: '事業'
   polity: '政治主体'
   house: '家'
   person: '人物'

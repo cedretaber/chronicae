@@ -1,4 +1,6 @@
 entity:
+  merchant_company: 'Merchant Company'
+  project: 'Project'
   polity: 'Polity'
   house: 'House'
   person: 'Person'

@@ -11,6 +11,7 @@ polity:
   seek_rank_promotion: Petition for Rank Promotion
   seize_vulnerable_real_estate_income: Seize Estate Income
   seize_holding: Seize Holding
+  resist_seizure: Resist Seizure
   subjugate_polity: Subjugate Target Polity
 house:
   acquire_political_right: Acquire Political Right

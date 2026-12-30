@@ -1,3 +1,4 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import type { Polity } from '@/sim/types/polity'
 import type { SimulationSession, WorldState } from '@/sim/types/world'
 import { buildEntitySnapshot } from './shared/helpers'
@@ -6,7 +7,6 @@ import { useTranslation } from 'react-i18next'
 import { useEntityName } from '@/app/hooks/useEntityName'
 import { getPolityShortName } from '@/app/hooks/entityNameHelpers'
 import { calcPolityMilitaryPower } from '@/sim/selectors/militarySelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import { getPolityLegitimacy, getPolityStability } from '@sim/selectors/statusSelectors'
 import {
   getPolityHouseIds,
@@ -83,6 +83,7 @@ export function CountryDetail({
   onProvinceClick: (id: string) => void
   onDiplomaticPlayClick?: (id: string) => void
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   const sections = useCollapsedSections()
@@ -94,12 +95,10 @@ export function CountryDetail({
 
   const worldState: WorldState | null = currentState ?? null
 
-  const totalMilitaryPower = worldState
-    ? calcPolityMilitaryPower(worldState, defaultConfig, polity.id)
-    : 0
+  const totalMilitaryPower = worldState ? calcPolityMilitaryPower(worldState, config, polity.id) : 0
 
   const legitimacy = worldState ? getPolityLegitimacy(worldState, polity.id) : 50
-  const stability = worldState ? getPolityStability(worldState, defaultConfig, polity.id) : 50
+  const stability = worldState ? getPolityStability(worldState, config, polity.id) : 50
 
   const roleLabels: Record<string, string> = {
     // v0.47: titular Polity の leader は統治者ではなく称号保持者。
@@ -188,28 +187,28 @@ export function CountryDetail({
         <div className="flex justify-between">
           <span className="text-gray-400">{t('detail.polity.ruler')}:</span>
           {(() => {
-            if (!currentState) return <span className="text-gray-500">\u2014</span>
+            if (!currentState) return <span className="text-gray-500">—</span>
             const rulerId = getPolityLeader(currentState, polity.id)
-            if (!rulerId) return <span className="text-gray-500">\u2014</span>
+            if (!rulerId) return <span className="text-gray-500">—</span>
             return <PersonLink personId={rulerId} persons={persons ?? {}} onClick={onPersonClick} />
           })()}
         </div>
         <div className="flex justify-between">
           <span className="text-gray-400">{t('detail.polity.royal_house')}:</span>
           {(() => {
-            if (!currentState) return <span className="text-gray-500">\u2014</span>
+            if (!currentState) return <span className="text-gray-500">—</span>
             const rulerHouseId = getPolityLeaderHouse(currentState, polity.id)
-            if (!rulerHouseId) return <span className="text-gray-500">\u2014</span>
+            if (!rulerHouseId) return <span className="text-gray-500">—</span>
             return <HouseLink houseId={rulerHouseId} houses={houses ?? {}} onClick={onHouseClick} />
           })()}
         </div>
         <div className="flex justify-between">
           <span className="text-gray-400">{t('detail.polity.dominant_house')}:</span>
           {(() => {
-            if (!currentState) return <span className="text-gray-500">\u2014</span>
-            const dominant = getDominantInfluenceHolder(currentState, defaultConfig, polity.id)
+            if (!currentState) return <span className="text-gray-500">—</span>
+            const dominant = getDominantInfluenceHolder(currentState, config, polity.id)
             if (!dominant || dominant.holder.kind !== 'house')
-              return <span className="text-gray-500">\u2014</span>
+              return <span className="text-gray-500">—</span>
             return (
               <HouseLink
                 houseId={dominant.holder.id}
@@ -251,23 +250,21 @@ export function CountryDetail({
             <span className="text-gray-400">{t('detail.polity.capacity')}:</span>
             <span>
               {worldState
-                ? getAdministrativeCapacity(worldState, defaultConfig, polity.id).toFixed(1)
+                ? getAdministrativeCapacity(worldState, config, polity.id).toFixed(1)
                 : '—'}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-gray-400">{t('detail.polity.load')}:</span>
             <span>
-              {worldState
-                ? getAdministrativeLoad(worldState, defaultConfig, polity.id).toFixed(1)
-                : '—'}
+              {worldState ? getAdministrativeLoad(worldState, config, polity.id).toFixed(1) : '—'}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-gray-400">{t('detail.polity.efficiency')}:</span>
             <span>
               {worldState
-                ? `x${getAdministrativeEfficiency(worldState, defaultConfig, polity.id).toFixed(2)}`
+                ? `x${getAdministrativeEfficiency(worldState, config, polity.id).toFixed(2)}`
                 : '—'}
             </span>
           </div>
@@ -316,7 +313,7 @@ export function CountryDetail({
                   )
                 : []
               const effectiveMax = worldState
-                ? getEffectiveOfficeMaxHolders(worldState, defaultConfig, polityRef, role)
+                ? getEffectiveOfficeMaxHolders(worldState, config, polityRef, role)
                 : 0
               const bySlot = new Map(assignments.map((o) => [o.slotIndex, o]))
               const slotCount = Math.max(
@@ -383,7 +380,7 @@ export function CountryDetail({
           <InfluenceSection
             grouped={getGroupedPolityInfluence(
               worldState,
-              defaultConfig,
+              config,
               polity.id,
               INFLUENCE_LIST_MIN_GROUP_PERCENT,
             )}
@@ -400,8 +397,8 @@ export function CountryDetail({
       {/* v0.46 §8: established commonwealth (共和国) の権力分布 (read-model 表示のみ) */}
       {worldState && isEstablishedCommonwealthRepublic(worldState, polity.id) && (
         <RepublicPowerProfileSection
-          profile={getRepublicPowerProfile(worldState, defaultConfig, polity.id)}
-          dominantThreshold={defaultConfig.republicDominantHolderThreshold}
+          profile={getRepublicPowerProfile(worldState, config, polity.id)}
+          dominantThreshold={config.republicDominantHolderThreshold}
           persons={currentState.persons ?? {}}
           houses={houses ?? {}}
           onPersonClick={onPersonClick}
@@ -415,7 +412,7 @@ export function CountryDetail({
         onToggle={() => sections.toggle('houses_land')}
       >
         <ul className="list-inside list-disc text-sm">
-          {inHouseNames.length > 0 ? inHouseNames : <li className="text-gray-500">\u2014</li>}
+          {inHouseNames.length > 0 ? inHouseNames : <li className="text-gray-500">—</li>}
         </ul>
       </CollapsibleSection>
 
@@ -447,7 +444,7 @@ export function CountryDetail({
             .filter((pid) => pid !== polity.id && worldState.polities[pid]?.active)
             .map((pid) => ({
               pid,
-              label: getPolityRelationLabel(worldState, defaultConfig, polity.id, pid),
+              label: getPolityRelationLabel(worldState, config, polity.id, pid),
             }))
             .filter((e) => e.label !== 'neutral')
           return (

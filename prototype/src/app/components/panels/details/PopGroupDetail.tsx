@@ -310,7 +310,7 @@ function EmployerInfo({
       const imp = state.holdingImprovements[employerId.id]
       kindLabel = t('detail.province.pop_employer_improvement')
       name = imp
-        ? `${t(`detail.holding.improvement_${imp.kind}`, { defaultValue: imp.kind })} Lv.${imp.level}`
+        ? `${t(`detail.province.improvement_${imp.kind}`, { defaultValue: imp.kind })} Lv.${imp.level}`
         : String(employerId.id)
       if (imp && onHoldingClick) {
         clickId = imp.holdingId

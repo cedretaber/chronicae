@@ -31,6 +31,7 @@ export function UnifiedMap() {
   const resolveName = useEntityName()
   const session = useSimulationStore((s) => s.session)
   const mapView = useSimulationStore((s) => s.mapView)
+  const config = useSimulationStore((s) => s.config)
   const openWindows = useSimulationStore((s) => s.openWindows)
   const openDetailWindow = useSimulationStore((s) => s.openDetailWindow)
   const [hoveredProvinceId, setHoveredProvinceId] = useState<ProvinceId | null>(null)
@@ -77,11 +78,18 @@ export function UnifiedMap() {
     for (const cell of voronoi.cells) {
       colors.set(
         cell.provinceId,
-        computeProvinceColor(world, cell.provinceId, mapView, polityColorMap, houseColorMap),
+        computeProvinceColor(
+          world,
+          cell.provinceId,
+          mapView,
+          polityColorMap,
+          houseColorMap,
+          config,
+        ),
       )
     }
     return colors
-  }, [session, voronoi, mapView, polityColorMap, houseColorMap])
+  }, [session, voronoi, mapView, polityColorMap, houseColorMap, config])
 
   // Highlight tiers
   const focused = useMemo(() => {

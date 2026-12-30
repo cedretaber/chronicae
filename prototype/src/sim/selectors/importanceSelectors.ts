@@ -1,8 +1,8 @@
 import type { PersonId } from '../types/ids'
 import type { WorldState } from '../types/world'
 import type { SimEvent } from '../types/event'
-import { hasEntityId } from '../types/event'
 import { getRoleScore } from './abilitySelectors'
+import { WEEKS_PER_YEAR } from '../utils/timeUtils'
 
 const OFFICE_BONUS: Record<string, number> = {
   leader: 40,
@@ -12,10 +12,27 @@ const OFFICE_BONUS: Record<string, number> = {
   advisor: 10,
 }
 
+// v0.69: 直近 1 年 (48 週) の関与件数を entity id ごとに数える。一覧では全生存者を評価するため、
+//   人物ごとに eventHistory を走査せず 1 回の走査でまとめて作る。
+export function buildRecentInvolvementCounts(
+  state: WorldState,
+  eventHistory: readonly SimEvent[],
+): Map<string, number> {
+  const cutoffWeek = state.absoluteWeek - WEEKS_PER_YEAR
+  const counts = new Map<string, number>()
+  for (const e of eventHistory) {
+    if (e.year * WEEKS_PER_YEAR + e.weekOfYear - 1 < cutoffWeek) continue
+    for (const id of new Set(e.entityRefs.map((r) => r.id))) {
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+  }
+  return counts
+}
+
 export function calcPersonImportanceScore(
   state: WorldState,
   personId: PersonId,
-  eventHistory: SimEvent[],
+  recentInvolvementCounts: ReadonlyMap<string, number>,
 ): number {
   const person = state.persons[personId]
   if (!person || !person.alive) return 0
@@ -34,11 +51,7 @@ export function calcPersonImportanceScore(
     if (bonus > roleBonus) roleBonus = bonus
   }
 
-  const cutoffWeek = state.absoluteWeek - 52
-  const recentInvolvement = eventHistory.filter((e) => {
-    const eWeek = e.year * 52 + e.weekOfYear - 1
-    return eWeek >= cutoffWeek && hasEntityId(e, personId)
-  }).length
+  const recentInvolvement = recentInvolvementCounts.get(personId) ?? 0
 
   return (
     roleBonus +

@@ -1,7 +1,10 @@
 import { useMemo } from 'react'
 import { useEntityName } from '@/app/hooks/useEntityName'
 import { useSimulationStore } from '@/app/stores/simulationStore'
-import { calcPersonImportanceScore } from '@sim/selectors/importanceSelectors'
+import {
+  buildRecentInvolvementCounts,
+  calcPersonImportanceScore,
+} from '@sim/selectors/importanceSelectors'
 import { calcPolityMilitaryPower } from '@sim/selectors/militarySelectors'
 import {
   getActiveFactions,
@@ -13,7 +16,8 @@ import {
   getHouseOwnedPolityIds,
 } from '@sim/selectors/landContractSelectors'
 import { buildPolityColorMap } from '@/app/utils/polityColors'
-import { defaultConfig } from '@/sim/config/defaultConfig'
+import type { SimulationConfig } from '@/sim/config/defaultConfig'
+import type { SimulationSession } from '@sim/types/world'
 import type { Polity, PolityRank } from '@/sim/types/polity'
 import type { House } from '@/sim/types/house'
 import type { Person } from '@/sim/types/person'
@@ -67,15 +71,28 @@ export type SidebarData = {
 
 /**
  * Sidebar の各セクション用に派生データ (sort/filter/集計) をまとめて導出する。
- * データ導出と描画を分離するための抽出。recompute 挙動は元の Sidebar と同一
- * (polityColorMap / polityMilitaryPowers のみ useMemo、他は毎レンダー計算)。
+ * データ導出と描画を分離するための抽出。
+ * v0.69: 全体を useMemo し、世界・設定・ウォッチ数が変わらない再描画では再計算しない
+ * (人物の重要度計算はイベント履歴を走査するため重い)。
  */
 export function useSidebarData(): SidebarData {
   const session = useSimulationStore((s) => s.session)
-  const watchlist = useSimulationStore((s) => s.watchlist)
-  const eventHistory = useSimulationStore((s) => s.session?.eventHistory ?? [])
+  const config = useSimulationStore((s) => s.config)
+  const watchCount = useSimulationStore((s) => s.watchlist.length)
   const resolveName = useEntityName()
 
+  return useMemo(
+    () => buildSidebarData(session, config, watchCount, resolveName),
+    [session, config, watchCount, resolveName],
+  )
+}
+
+function buildSidebarData(
+  session: SimulationSession | null,
+  config: SimulationConfig,
+  watchCount: number,
+  resolveName: ReturnType<typeof useEntityName>,
+): SidebarData {
   const polities = session?.currentState.polities
   const houses = session?.currentState.houses
   const persons = session?.currentState.persons
@@ -99,21 +116,16 @@ export function useSidebarData(): SidebarData {
     }
   }
 
-  const polityColorMap = useMemo(
-    () => (polities ? buildPolityColorMap(Object.keys(polities)) : {}),
-    [polities],
-  )
+  const polityColorMap = polities ? buildPolityColorMap(Object.keys(polities)) : {}
 
-  const polityMilitaryPowers = useMemo(() => {
-    if (!session?.currentState) return {}
-    const state = session.currentState
-    return Object.fromEntries(
-      Object.values(state.polities ?? {}).map((p) => [
-        p.id,
-        calcPolityMilitaryPower(state, defaultConfig, p.id),
-      ]),
-    )
-  }, [session])
+  const polityMilitaryPowers: Record<string, number> = session
+    ? Object.fromEntries(
+        Object.values(session.currentState.polities).map((p) => [
+          p.id,
+          calcPolityMilitaryPower(session.currentState, config, p.id),
+        ]),
+      )
+    : {}
 
   const houseEntries: { house: House; provinceCount: number }[] = houses
     ? Object.values(houses)
@@ -141,13 +153,17 @@ export function useSidebarData(): SidebarData {
     (e) => e.provinceCount === 0 && !hasActivePolity(e.house.id),
   )
 
+  const involvementCounts = session
+    ? buildRecentInvolvementCounts(session.currentState, session.eventHistory)
+    : new Map<string, number>()
+
   const sortedPersons: { person: Person; score: number }[] = persons
     ? Object.values(persons)
         .filter((p) => p.alive && p.kind !== 'placeholder')
         .map((p) => ({
           person: p,
           score: session?.currentState
-            ? calcPersonImportanceScore(session.currentState, p.id, eventHistory)
+            ? calcPersonImportanceScore(session.currentState, p.id, involvementCounts)
             : 0,
         }))
         .sort((a, b) => b.score - a.score)
@@ -229,7 +245,7 @@ export function useSidebarData(): SidebarData {
     houses: houseEntries.length,
     persons: sortedPersons.length,
     factions: factionEntries.length,
-    watchlist: watchlist.length,
+    watchlist: watchCount,
     plays: activePlays.length,
     wars: activeWars.length,
     markets: stateRegions.length,

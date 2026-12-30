@@ -15,3 +15,10 @@ house:
 
 holding:
   bailiff: 'Bailiff'
+
+merchant_company:
+  leader: 'Chairman'
+  administrator: 'Chief Clerk'
+  treasurer: 'Company Treasurer'
+  military: 'Guard Captain'
+  advisor: 'Company Advisor'

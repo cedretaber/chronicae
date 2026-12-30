@@ -1,3 +1,4 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import type { RealEstateAsset } from '@/sim/types/realEstateAsset'
 import type { SimulationSession } from '@/sim/types/world'
 import type { ProductionRecipeId } from '@/sim/types/ids'
@@ -8,7 +9,6 @@ import type { ClickHandler } from './shared/helpers'
 import { REAL_ESTATE_DEFINITIONS } from '@sim/config/realEstateDefinitions'
 import { getHoldingShortName } from '@/app/hooks/entityNameHelpers'
 import { useEntityName } from '@/app/hooks/useEntityName'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import {
   getActiveSeizureForAsset,
   getSeizurePrescriptionRemainingYears,
@@ -84,6 +84,7 @@ export function RealEstateDetail({
   onHoldingClick: (id: string) => void
   onPopGroupClick?: (id: string) => void
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   const currentState = session?.currentState ?? null
@@ -108,7 +109,7 @@ export function RealEstateDetail({
     let capacity = slot.capacityPerLevel * asset.level
     let fill: number | null = null
     if (currentState) {
-      capacity = getAssetPopTypeCapacity(currentState, defaultConfig, asset.id, slot.popType)
+      capacity = getAssetPopTypeCapacity(currentState, config, asset.id, slot.popType)
       employed = getWorkplaceEmployedPopSizeByType(
         currentState,
         asset.holdingId,
@@ -137,7 +138,7 @@ export function RealEstateDetail({
         { kind: 'asset', id: asset.id },
         slot.popType,
       )
-      cap += getAssetPopTypeCapacity(currentState, defaultConfig, asset.id, slot.popType)
+      cap += getAssetPopTypeCapacity(currentState, config, asset.id, slot.popType)
     }
     return cap > 0 ? emp / cap : null
   })()
@@ -218,7 +219,7 @@ export function RealEstateDetail({
             {' — '}
             {t('detail.realEstate.prescriptionRemaining', {
               years: Math.floor(
-                getSeizurePrescriptionRemainingYears(currentState, defaultConfig, seizure),
+                getSeizurePrescriptionRemainingYears(currentState, config, seizure),
               ),
             })}
           </div>

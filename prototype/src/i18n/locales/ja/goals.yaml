@@ -4,6 +4,7 @@ polity:
   diplomatic_expansion: 外交的拡張
   internal_development: 国内開発
 house:
+  pursue_covert_agenda: 陰謀の追求
   expand_power_base: 勢力拡大
   preserve_power_base: 勢力維持
   cultivate_prestige: 威信の涵養

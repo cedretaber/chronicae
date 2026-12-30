@@ -1,3 +1,4 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import type { Person } from '@/sim/types/person'
 import type { SimulationSession, WorldState } from '@/sim/types/world'
 import { buildEntitySnapshot } from './shared/helpers'
@@ -11,7 +12,10 @@ import {
   getHouseDisplayName,
   getHoldingQualifiedName,
 } from '@/app/hooks/entityNameHelpers'
-import { calcPersonImportanceScore } from '@/sim/selectors/importanceSelectors'
+import {
+  buildRecentInvolvementCounts,
+  calcPersonImportanceScore,
+} from '@/sim/selectors/importanceSelectors'
 import { getPersonPrimaryPolityId } from '@sim/selectors/polityRelations'
 import {
   PanelHeader,
@@ -31,7 +35,6 @@ import { PersonCard } from './shared/PersonCard'
 import { isLandlessHouseMember, isHouselessPerson } from '@sim/selectors/availabilitySelectors'
 import { getFactionByLeader, getActiveFactionMembership } from '@sim/selectors/factionSelectors'
 import { getBailiffPolicy } from '@sim/selectors/bailiffSelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import { PersonAbilitiesSection } from './PersonAbilitiesSection'
 import { getRoleScore } from '@sim/selectors/abilitySelectors'
 import { formatScore, formatAmount, formatAbsoluteWeek, formatYear } from '@/app/utils/format'
@@ -63,6 +66,7 @@ export function PersonDetail({
   onProvinceClick: (id: string) => void
   eventHistory: SimEvent[]
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   const sections = useCollapsedSections()
@@ -77,7 +81,11 @@ export function PersonDetail({
     const o = worldState.officeAssignments[id]
     return o && o.active ? [o] : []
   })
-  const importanceScore = calcPersonImportanceScore(worldState, person.id, eventHistory)
+  const importanceScore = calcPersonImportanceScore(
+    worldState,
+    person.id,
+    buildRecentInvolvementCounts(worldState, eventHistory),
+  )
 
   const primaryPolityId = getPersonPrimaryPolityId(worldState, person.id)
 
@@ -95,7 +103,7 @@ export function PersonDetail({
     }
     if (org.kind === 'merchant_company') {
       const c = worldState.merchantCompanies[org.id]
-      return c ? resolveName('merchant_company', c.nameKey, c.nameKey) : org.id
+      return c ? resolveName('house', c.nameKey, c.nameKey) : org.id
     }
     const h = worldState.houses[org.id]
     return getHouseDisplayName(resolveName, h, org.id)
@@ -149,8 +157,8 @@ export function PersonDetail({
             {person.alive
               ? t('detail.person.alive_yes')
               : person.deathCircumstance === 'faded_from_history'
-                ? `${t('detail.person.faded')} (${formatYear(worldState.currentYear)})`
-                : t('detail.person.alive_no')}
+                ? `${t('detail.person.death.faded_from_history')} (${formatYear(worldState.currentYear)})`
+                : t(`detail.person.death.${person.deathCircumstance ?? 'natural'}`)}
           </span>
         </div>
         <div className="flex justify-between">
@@ -217,10 +225,10 @@ export function PersonDetail({
         <div className="flex justify-between">
           <span className="text-gray-400">{t('detail.person.primary_polity')}:</span>
           {(() => {
-            if (!primaryPolityId) return <span className="text-gray-500">\u2014</span>
-            if (!currentState) return <span className="text-gray-500">\u2014</span>
+            if (!primaryPolityId) return <span className="text-gray-500">—</span>
+            if (!currentState) return <span className="text-gray-500">—</span>
             const p = currentState.polities?.[primaryPolityId]
-            if (!p) return <span className="text-gray-500">\u2014</span>
+            if (!p) return <span className="text-gray-500">—</span>
             return (
               <button
                 className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
@@ -290,7 +298,7 @@ export function PersonDetail({
                   </span>
                   {bailiffAssignments.map((a) => {
                     const holding = worldState.holdings[a.holdingId]
-                    const policy = getBailiffPolicy(worldState, defaultConfig, a.id)
+                    const policy = getBailiffPolicy(worldState, config, a.id)
                     const policyColor: Record<string, string> = {
                       passive: 'text-gray-400',
                       loyal_remittance: 'text-blue-400',
@@ -517,8 +525,8 @@ export function PersonDetail({
             .filter((t): t is NonNullable<typeof t> => t !== undefined && t.status === 'active')
             .sort(
               (a, b) =>
-                computeEffectivePriority(worldState, defaultConfig, b) -
-                computeEffectivePriority(worldState, defaultConfig, a),
+                computeEffectivePriority(worldState, config, b) -
+                computeEffectivePriority(worldState, config, a),
             )
           const activityLogIds =
             worldState.personActivityLogIndex.byPerson[person.id as string] ?? []
@@ -541,7 +549,7 @@ export function PersonDetail({
                   />
                   <div className="ml-2 text-sm">
                     {activeTasks.map((task) => {
-                      const ep = computeEffectivePriority(worldState, defaultConfig, task)
+                      const ep = computeEffectivePriority(worldState, config, task)
                       return (
                         <div
                           key={task.id}

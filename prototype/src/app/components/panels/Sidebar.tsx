@@ -5,10 +5,10 @@ import { getPolityShortName, getHouseDisplayName } from '@/app/hooks/entityNameH
 import { getPolityLegitimacy, getPolityStability } from '@sim/selectors/statusSelectors'
 import type { SimEvent } from '@sim/types/event'
 import { hasEntityId } from '@sim/types/event'
-import { useSimulationStore } from '@/app/stores/simulationStore'
+import { useSimulationStore, type DetailWindow } from '@/app/stores/simulationStore'
 import { CHROME } from '@/app/theme/chrome'
 import type { Polity } from '@/sim/types/polity'
-import type { PolityId } from '@/sim/types/ids'
+import type { PolityId, HouseId, PersonId, ProjectId } from '@/sim/types/ids'
 import type { House } from '@/sim/types/house'
 import type { Person } from '@/sim/types/person'
 import type { WorldState } from '@/sim/types/world'
@@ -55,7 +55,7 @@ function tierColorClass(tier: number): string {
   if (tier === 2) return 'text-sky-400'
   return 'text-amber-400'
 }
-import { defaultConfig } from '@/sim/config/defaultConfig'
+import { inferWatchlistType, type WatchlistType } from '@/app/utils/watchlist'
 import { weekToYearMonthWeek } from '@sim/utils/timeUtils'
 import { useSidebarData, SECTION_KEYS, type SectionKey } from '@/app/hooks/useSidebarData'
 import type { StateRegion } from '@/sim/types/stateRegion'
@@ -77,13 +77,6 @@ function getRecentEventCount(
   }).length
 }
 
-function inferWatchlistType(id: string): 'polity' | 'house' | 'person' | null {
-  if (id.startsWith('c-')) return 'polity'
-  if (id.startsWith('h-')) return 'house'
-  if (id.startsWith('pe-')) return 'person'
-  return null
-}
-
 function PolityRow({
   polity,
   color,
@@ -101,7 +94,8 @@ function PolityRow({
 }) {
   const resolveName = useEntityName()
   const legitimacy = worldState ? getPolityLegitimacy(worldState, polity.id) : 50
-  const stability = worldState ? getPolityStability(worldState, defaultConfig, polity.id) : 50
+  const config = useSimulationStore((s) => s.config)
+  const stability = worldState ? getPolityStability(worldState, config, polity.id) : 50
   return (
     <div
       className={`cursor-pointer px-3 py-1.5 text-sm hover:bg-gray-700 ${
@@ -375,12 +369,14 @@ function WatchlistRow({
   onClick,
 }: {
   name: string
-  type: 'polity' | 'house' | 'person'
+  // null = ウォッチ対象が世界から消えた (終了した事業の整理など)。外せるように行は残す。
+  type: WatchlistType | null
   eventCount: number
   onRemove: () => void
   onClick: () => void
 }) {
-  const typeLabel = type.charAt(0).toUpperCase() + type.slice(1)
+  const { t } = useTranslation()
+  const typeLabel = type ? t(`entity.${type}`, { ns: 'entities' }) : t('sidebar.watch_gone')
 
   return (
     <div
@@ -518,6 +514,10 @@ function MerchantRow({
   )
 }
 
+function topWindow(windows: DetailWindow[]): DetailWindow | undefined {
+  return windows.length === 0 ? undefined : windows.reduce((a, b) => (a.zIndex >= b.zIndex ? a : b))
+}
+
 export function Sidebar() {
   const [expanded, setExpanded] = useState<Record<SectionKey, boolean>>({
     countries: true,
@@ -535,19 +535,16 @@ export function Sidebar() {
   const toggleSection = (key: SectionKey) => setExpanded((prev) => ({ ...prev, [key]: !prev[key] }))
 
   const session = useSimulationStore((s) => s.session)
-  const openWindows = useSimulationStore((s) => s.openWindows)
   const openDetailWindow = useSimulationStore((s) => s.openDetailWindow)
   const watchlist = useSimulationStore((s) => s.watchlist)
   const toggleWatchlist = useSimulationStore((s) => s.toggleWatchlist)
 
-  const focused =
-    openWindows.length === 0
-      ? undefined
-      : openWindows.reduce((a, b) => (a.zIndex >= b.zIndex ? a : b))
-  const focusedType = focused?.entityType
-  const focusedId = focused?.entityId
+  // v0.69: 最前面の窓の種別と id だけを購読する。openWindows 全体を購読すると
+  //   ウィンドウのドラッグ中 (mousemove ごと) にも一覧が再描画される。
+  const focusedType = useSimulationStore((s) => topWindow(s.openWindows)?.entityType)
+  const focusedId = useSimulationStore((s) => topWindow(s.openWindows)?.entityId)
 
-  const eventHistory = useSimulationStore((s) => s.session?.eventHistory ?? [])
+  const eventHistory = session?.eventHistory ?? []
 
   const polities = session?.currentState.polities
   const houses = session?.currentState.houses
@@ -722,19 +719,21 @@ export function Sidebar() {
       return <div className="px-3 py-2 text-xs text-gray-500">Watchlist is empty</div>
     }
     return watchlist.map((watchId) => {
-      const type = inferWatchlistType(watchId)
-      if (!type) return null
+      const state = session?.currentState
+      const type = state ? inferWatchlistType(state, watchId) : null
 
       let name = watchId
-      if (type === 'polity' && polities) {
-        const found = Object.values(polities).find((p) => p.id === watchId)
-        if (found) name = getPolityShortName(session?.currentState, resolveName, found.id)
-      } else if (type === 'house' && houses) {
-        const found = Object.values(houses).find((h) => h.id === watchId)
+      if (type === 'polity') {
+        name = getPolityShortName(state, resolveName, watchId as PolityId)
+      } else if (type === 'house') {
+        const found = houses?.[watchId as HouseId]
         if (found) name = getHouseDisplayName(resolveName, found, found.nameKey)
-      } else if (type === 'person' && persons) {
-        const found = Object.values(persons).find((p) => p.id === watchId)
+      } else if (type === 'person') {
+        const found = persons?.[watchId as PersonId]
         if (found) name = resolveName('person', found.nameKey, found.nameKey)
+      } else if (type === 'project') {
+        const found = state?.projects[watchId as ProjectId]
+        if (found) name = `${t(`detail.project_kind.${found.kind}`)} (${watchId})`
       }
 
       const currentState = session?.currentState
@@ -754,7 +753,9 @@ export function Sidebar() {
           type={type}
           eventCount={eventCount}
           onRemove={() => toggleWatchlist(watchId)}
-          onClick={() => openDetailWindow(type, watchId)}
+          onClick={() => {
+            if (type) openDetailWindow(type, watchId)
+          }}
         />
       )
     })
