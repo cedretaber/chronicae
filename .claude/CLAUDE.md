@@ -91,11 +91,12 @@ UI 上で「時点 (timestamp)」を表示する場合は、**必ず「N年M月�
 すべての npm コマンドは `prototype/` ディレクトリ内で実行する。
 
 `npx` は使わず、常に `npm run <script>` を使う。
-単一ファイルのみに適用したい場合は `--` でパスを渡す:
+`npm run format` / `npm run lint` は `--` でパスを渡しても**常に全体が対象**になる（script 側で対象が固定されているため）。
+特定のファイルだけに適用したい場合は、ローカルのバイナリを直接使う:
 
 ```bash
-npm run format -- src/sim/tick/someFile.ts
-npm run lint -- src/sim/tick/someFile.ts
+node_modules/.bin/prettier --write src/sim/tick/someFile.ts
+node_modules/.bin/eslint src/sim/tick/someFile.ts
 ```
 
 ## 仕様書のナビゲーション
