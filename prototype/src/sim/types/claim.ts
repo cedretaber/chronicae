@@ -6,6 +6,8 @@ export type ClaimOrigin =
   | { kind: 'seizure_loss'; seizureProcessId: SeizureProcessId }
   | { kind: 'war_loss'; warId: WarId }
   | { kind: 'contract_dissolved'; landContractId: LandContractId }
+  // v0.71: 継承危機で独立された
+  | { kind: 'secession'; secededPolityId: PolityId }
 
 export type ClaimStatus = 'active' | 'exercised' | 'expired' | 'voided'
 

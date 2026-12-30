@@ -9,12 +9,13 @@ import {
   getTopHeirIds,
 } from '../selectors/successionSelectors'
 import { createOfficeAssignment, revokeOfficesByOrganization } from '../mutations/officeMutations'
-import { installHoldingPlaceholderBailiff } from '../mutations/provinceOfficeMutations'
+import { vacatePersonBailiffPositions } from '../mutations/provinceOfficeMutations'
+import { startRealmCrisesAfterSuccession } from './realmCrisisSystem'
 import { getHouseLeader, getPolityLeader } from '../selectors/officeSelectors'
 import { getPolityNameRefForEmitFromPolity, houseNameParam } from '../selectors/nameRefSelectors'
 import { maybeSplitHouseAfterSuccession } from './houseSplitSystem'
 import { extinctHouseAfterFailedSuccession } from './houseExtinctionSystem'
-import type { HouseId, PersonId, PolityId } from '../types/ids'
+import type { HouseId, PolityId } from '../types/ids'
 import type { SuccessionCandidate } from '../selectors/successionSelectors'
 import { createLogger } from '../debug/logger'
 import { adjustHouseMembersAttitude } from '../mutations/attitudeMutations'
@@ -166,8 +167,15 @@ function resolveHouseSuccession(ctx: TickContext, houseId: HouseId): TickContext
         state: newState,
         events: [...eventCtx.events, event],
       }
-      minorCtx = vacatePersonBailiffPositions(minorCtx, oldestMinor.id)
-      return minorCtx
+      minorCtx = {
+        ...minorCtx,
+        state: vacatePersonBailiffPositions(minorCtx.state, oldestMinor.id),
+      }
+      return startRealmCrisesAfterSuccession(minorCtx, {
+        houseId,
+        previousLeaderId: house.lastDeceasedLeaderId,
+        successorId: oldestMinor.id,
+      })
     }
 
     return extinctHouseAfterFailedSuccession(ctx, houseId)
@@ -218,7 +226,21 @@ function resolveHouseSuccession(ctx: TickContext, houseId: HouseId): TickContext
     events: [...eventCtx.events, event],
   }
 
-  resultCtx = vacatePersonBailiffPositions(resultCtx, successor.person.id)
+  resultCtx = {
+    ...resultCtx,
+    state: vacatePersonBailiffPositions(resultCtx.state, successor.person.id),
+  }
+
+  const runnerUp = adultCandidates[1]
+  resultCtx = startRealmCrisesAfterSuccession(resultCtx, {
+    houseId,
+    previousLeaderId: house.lastDeceasedLeaderId,
+    successorId: successor.person.id,
+    ...(runnerUp &&
+      successor.score - runnerUp.score <= ctx.config.realmCrisisContestedScoreGap && {
+        contenderPersonId: runnerUp.person.id,
+      }),
+  })
 
   if (adultCandidates.length >= 2) {
     const secondCandidate = adultCandidates[1]
@@ -319,20 +341,4 @@ export function applyMinorHeadPenalties(ctx: TickContext): TickContext {
   }
 
   return currentCtx
-}
-
-function vacatePersonBailiffPositions(ctx: TickContext, personId: PersonId): TickContext {
-  const ids = ctx.state.holdingOfficeIndex.byHolderPerson[personId] ?? []
-  let state = ctx.state
-  for (const assignmentId of ids) {
-    const assignment = state.holdingOfficeAssignments[assignmentId]
-    if (!assignment || !assignment.active) continue
-    state = installHoldingPlaceholderBailiff(state, {
-      holdingId: assignment.holdingId,
-      appointingPolityId: assignment.appointingPolityId,
-      week: state.absoluteWeek,
-    })
-  }
-  if (state === ctx.state) return ctx
-  return { ...ctx, state }
 }

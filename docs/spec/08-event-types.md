@@ -26,7 +26,7 @@
 | CADET_HOUSE_FOUNDED | major | 分家の創設 |
 | HOUSE_FOUNDED | major | 無家人物による新 House の創設 |
 | CLAN_FOUNDED | major | 氏族の成立。entityRefs: clan, rootHouse, founder（任意） |
-| SUCCESSION_CRISIS | major | 継承危機 |
+| SUCCESSION_CRISIS | major | 家の後継者争いが接戦だった（通知のみ。国の継承危機は REALM_CRISIS_STARTED） |
 | INFLUENCE_UNDERMINED | normal | 影響力毀損陰謀の完遂（InfluenceModifier 生成）。v0.51。旧 PLOT_* を置換 |
 | HOUSE_LEADER_REPLACED | major | 分家当主交代陰謀の完遂（旧 PLOT_SUCCEEDED/replace_house_leader 相当）。v0.51 |
 | POLITY_SPLIT | critical | Polity 分裂（旧 COUNTRY_SPLIT を rename） |
@@ -161,6 +161,10 @@
 | SUPPLY_PLUNDER | major | v0.51 補給不足による略奪（§6.43a。improvement condition 大幅低下・POP wealth/unrest 被害・war_damage Crisis。params: warId/side/holding/damagedKinds/conditionDrop/wealthDelta/unrestDelta/supplyPressureReduction） |
 | SUPPLY_HARSH_REQUISITION | normal | v0.51 補給不足による強制徴発（§6.43a。improvement condition 低下・POP wealth/unrest 被害。params: warId/side/holding/conditionDrop/wealthDelta/unrestDelta/supplyPressureReduction） |
 | SUPPLY_ATTRITION | normal / major | v0.51 補給欠乏による連隊消耗（§6.43a。collapsed>0 で major。params: warId/side/supplyPressure/strengthDamage/organizationDamage/moraleDamage/collapsedRegimentCount） |
+| REALM_CRISIS_STARTED | critical | v0.71 国の継承危機の始まり（§6.76） |
+| REALM_CRISIS_ENDED | major | v0.71 継承危機の収束 |
+| POLITY_RESTORED | critical | v0.71 称号だけになっていた国が旧領を取り戻して復活 |
+| REALM_PARTITIONED | critical | v0.71 後継争いで国が分裂し、新しい国が建つ |
 
 POP_HARDSHIP / POP_PROSPERITY / POP_UNREST_RISING / POP_DECLINED は EventType 宣言のみ。実際の発火ロジックは将来実装する。
 

@@ -170,6 +170,13 @@ export function CountryDetail({
                 {t('detail.polity.titular_badge')}
               </span>
             )}
+            {polity.realmCrisis && (
+              <span className="ml-2 rounded bg-red-900 px-1.5 py-0.5 text-xs text-red-200">
+                {t('detail.polity.realm_crisis_badge', {
+                  until: formatAbsoluteWeek(polity.realmCrisis.endsWeek),
+                })}
+              </span>
+            )}
           </span>
         </div>
         <div className="flex justify-between">

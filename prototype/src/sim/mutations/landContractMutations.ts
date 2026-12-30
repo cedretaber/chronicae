@@ -165,7 +165,8 @@ export function adjustLandContractTaxRate(
   }
 }
 
-function transferLandContractGrantee(
+// 契約の格の順序は検査しない。呼び出し側が確かめること。
+export function transferLandContractGrantee(
   state: WorldState,
   contractId: LandContractId,
   newGranteePolityId: PolityId,

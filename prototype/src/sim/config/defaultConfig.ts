@@ -1633,6 +1633,31 @@ export type SimulationConfig = {
   defaultSubjugationWarScore: number
   /** 期限切れ時に部分割譲が発生する warScore 下限 = 1 holding あたりのスコア単価 */
   subjugationPartialScoreFloor: number
+  // ─── v0.71 継承危機 ───
+  /** 他国由来の土地をこの数以上持つ国だけが継承危機の対象になる */
+  realmCrisisMinForeignHoldings: number
+  /** 危機が始まる深さ (calcRealmCrisisSeverity) の下限 */
+  realmCrisisThreshold: number
+  /** 他国由来の土地の割合 (0..1) に掛ける深さの重み */
+  realmCrisisForeignShareWeight: number
+  /** 新当主の力量がこの値を下回った分だけ深さに加える */
+  realmCrisisWeakRulerCompetence: number
+  /** 新当主がこの年齢未満なら realmCrisisYoungRulerSeverity を加える */
+  realmCrisisYoungRulerAge: number
+  realmCrisisYoungRulerSeverity: number
+  /** 後継者の 1 位と 2 位の点差がこの値以下なら接戦とみなす */
+  realmCrisisContestedScoreGap: number
+  realmCrisisContestedSeverity: number
+  realmCrisisDurationWeeks: number
+  /** 旧国 1 つが 1 回の判定 (12 週ごと) で復活する基本確率 */
+  polityRestorationChance: number
+  /** 後継争いが分裂に至る確率 (危機ごとに 1 回だけ判定) */
+  realmPartitionChance: number
+  /** 後継争いで分かれる土地の割合の上限 */
+  realmPartitionMaxShare: number
+  /** 独立した国を元の国の奪還から守る期間 */
+  independenceProtectionWeeks: number
+  claimSecessionStrength: number
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: number
   claimSeizureLossStrength: number
@@ -3406,6 +3431,7 @@ export const defaultConfig: SimulationConfig = {
     war_repelled: { victimAffection: -10, victimRespect: -15, aggressorRespect: 15 },
     demand_conceded: { victimAffection: -10, victimRespect: 5, aggressorRespect: 0 },
     polity_captured: { victimAffection: -50, victimRespect: 20, aggressorRespect: 0 },
+    secession: { victimAffection: -30, victimRespect: 0, aggressorRespect: 0 },
   },
   seizureTargetGrudgeWeight: 0.5,
   seizureTargetFearWeight: 0.3,
@@ -3419,6 +3445,21 @@ export const defaultConfig: SimulationConfig = {
   subjugationSubmitPowerRatio: 3.0,
   defaultSubjugationWarScore: 30,
   subjugationPartialScoreFloor: 12,
+  // ─── v0.71 継承危機 ───
+  realmCrisisMinForeignHoldings: 5,
+  realmCrisisThreshold: 50,
+  realmCrisisForeignShareWeight: 40,
+  realmCrisisWeakRulerCompetence: 30,
+  realmCrisisYoungRulerAge: 20,
+  realmCrisisYoungRulerSeverity: 15,
+  realmCrisisContestedScoreGap: 5,
+  realmCrisisContestedSeverity: 15,
+  realmCrisisDurationWeeks: 240,
+  polityRestorationChance: 0.08,
+  realmPartitionChance: 0.6,
+  realmPartitionMaxShare: 1 / 3,
+  independenceProtectionWeeks: 480,
+  claimSecessionStrength: 90,
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: 5,
   claimSeizureLossStrength: 90,

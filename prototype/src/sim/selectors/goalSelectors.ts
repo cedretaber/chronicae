@@ -46,7 +46,7 @@ import { REAL_ESTATE_DEFINITIONS } from '../config/realEstateDefinitions'
 import { calcPolityMilitaryPower } from './militarySelectors'
 import { getHouseOwnedPolityIds } from './landContractSelectors'
 import { predictPressureResponseStance } from './pressureStanceSelectors'
-import { politiesShareOwnerHouse } from './polityRelations'
+import { isProtectedFromPolity, politiesShareOwnerHouse } from './polityRelations'
 import { getHouseDomainConsolidationSinkPolityId } from './polityRelations'
 import {
   getHouseAggregateInfluenceInPolity,
@@ -386,6 +386,7 @@ export function findSubjugationTarget(
     const target = state.polities[targetPolityId]
     if (!target || !target.active || target.ownerHouseId === undefined) continue
     if (politiesShareOwnerHouse(state, polityId, targetPolityId)) continue
+    if (isProtectedFromPolity(state, targetPolityId, polityId)) continue
     // 深い恨み: feud は宿怨単独で開戦事由 (Claim 免除)。hostile は config 許可時のみ、
     // かつ法的口実 (Claim) 必須。
     const att = getAttitudeTowardPolity(state, leader, targetPolityId)
@@ -427,7 +428,10 @@ function pickPolityAim(
 
   // v0.65 §2.7: aggressive_expansion は diplomatic_expansion の候補 (consolidate/seize_weak) を
   //   すべて引き継ぎ、さらに seize_holding (武力押領) を追加する。
-  const isExpansionGoal = goalKind === 'diplomatic_expansion' || goalKind === 'aggressive_expansion'
+  // v0.71: 継承危機の間は、新たな拡張に乗り出さない (進行中のものは続ける)。
+  const canExpand = polity.realmCrisis === undefined
+  const isExpansionGoal =
+    canExpand && (goalKind === 'diplomatic_expansion' || goalKind === 'aggressive_expansion')
 
   if (isExpansionGoal) {
     const terminalProvinceIds = getPolityTerminalProvinceIds(state, polityId)
@@ -481,7 +485,7 @@ function pickPolityAim(
   // v0.65 押領 (seize_holding, §2.7): aggressive_expansion 限定で、隣接 Province 内の
   //   他 Polity 保有 Holding を武力・策謀で奪取する候補を立てる。同家 / grace 中 / 既に
   //   active な SeizureProcess を持つ holding は除外する。
-  if (goalKind === 'aggressive_expansion') {
+  if (canExpand && goalKind === 'aggressive_expansion') {
     const terminalProvinceIds = getPolityTerminalProvinceIds(state, polityId)
     const ownPower = calcPolityMilitaryPower(state, config, polityId)
     const seizeLeaderId = getPolityLeaderOrOwnerHouseLeader(state, polityId)
@@ -496,6 +500,7 @@ function pickPolityAim(
           if (!tp || (tp as string) === (polityId as string)) continue
           // 同家戦争防止ゲート (v0.45.2 と同じ方針)
           if (politiesShareOwnerHouse(state, polityId, tp)) continue
+          if (isProtectedFromPolity(state, tp, polityId)) continue
           // land_claim grace 中の holding は奪取対象にしない
           if (h.landClaimProtectedUntilWeek && absoluteWeek < h.landClaimProtectedUntilWeek)
             continue

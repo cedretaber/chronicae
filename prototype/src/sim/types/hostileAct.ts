@@ -13,6 +13,7 @@ export type HostileActKind =
   // v0.67 征服戦争: Polity 丸ごと奪取 (ownerHouse 差し替え)。旧統治家は Polity 内に残留し
   // 新王家への深い恨みを抱く (war_defeated 等と二重計上しない — 奪取決着はこれのみ記録)。
   | 'polity_captured'
+  | 'secession' // v0.71 継承危機での独立 (離れた側が aggressor、土地を失った国が victim)
 
 // 全フィールド必須・0 = 変化なし (exactOptionalPropertyTypes 対策で optional にしない)。
 export type HostileActDelta = {

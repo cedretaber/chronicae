@@ -725,7 +725,7 @@ high 帯（上限ダンパー）は v0.45.1 の死亡率 U 字化（§6.7）で�
 - 血統スコアは死亡した前当主（`House.lastDeceasedLeaderId`）を基準に算出する。`markPersonDead` が当主の死亡時に記録する（v0.69。旧実装は死者が残らない `memberIds` から前当主を探しており、全候補の血統点が一律 50 になっていた）。記録がない家は従来どおり一律 50
 - 候補は常にスコア降順（同点は PersonId 昇順）で返る（v0.69）
 - スコアが最高の候補を後継者に選ぶ
-- スコア 1 位と 2 位の差が `successionCrisisScoreGap` 以下（接戦）の場合、`SUCCESSION_CRISIS` イベントを発火
+- スコア 1 位と 2 位の差が `successionCrisisScoreGap` 以下（接戦）の場合、`SUCCESSION_CRISIS` イベントを発火（家の中の接戦を知らせるだけ。国が揺らぐ「継承危機」は §6.76 で、別の仕組み）
 - 継承後に `maybeSplitHouseAfterSuccession` を呼び出す（§6.12 参照）
 
 **後継者選出（未成年のみ）**:
@@ -2407,7 +2407,7 @@ Goal の生成・レビュー・abandon を管理する。tick 登録は 4w だ�
 
 **v0.47.5: titular（称号化）Polity を生成・レビュー対象から除外**（`getPolityTerritorialStatus(polity) === 'titular'` をスキップ）。titular は landless かつ非 leader office / active right / LandContract を持たないため、Polity Aim 候補（領地開発・領地集約・契約税改定・陞爵＝いずれも territorial 前提。陞爵は `canPromotePolityRank` が territorial を明示要求）が全て空になり、`pickPolityAim` が常に `undefined` を返す。除外しないと Goal を生成しても 0-aim のまま、`goalMinimumDurationWeeks`（144週≈3年）経過ごとに keepScore≈15 < `goalSwitchThreshold`(20) で「abandon → 再生成」を空回りさせる（terminal Goal / orphan DecisionReason は `cleanupTerminalDecisions` が毎 tick GC するため **state 肥大は起きない**が、無駄な CPU と無意味な GOAL_CREATED/ABANDONED を生む）。意味のある目標を持てない owner に Goal を持たせないのが設計上正しい。称号化の瞬間に残っている active Goal は `titularizePolityInline`（§6.69）が Project / Aim と対称に abandoned へ terminal 化する（titular は active のため 4w の inactive-owner abandon に乗らず、除外後は reviewGoal も走らないため、遷移点での明示 abandon が必要）。
 
-> **既知の gap（v0.47.5 時点・本パッチ範囲外）**: 現状 `territorialStatus` を `'territorial'` に戻す writer がコードに存在せず（書き込みは新規 polity 作成と titular 化の2箇所のみ）、**titular は事実上の終端状態**。仮に titular Polity が LandContract grantee を再取得すると、(a) 本除外により Goal 生成が永久にスキップされ非 leader office も 0 のまま凍結し、(b) §19.1 integrity（titular は grantee 0）に抵触して停止する。現状は titular が aim を持てず war/分封の grantee 側になる経路に実質到達しない（150年×4seed で未発生）ため顕在化しないが、将来 titular へ land を渡す経路を追加する場合は **territorial 復帰処理＋本除外の解除をセットで実装**すること。
+> **v0.71**: 継承危機で復活した国（§6.76）は `restorePolity` が `territorial` へ戻し、同じ処理の中で土地を渡す。以後の年次判定から目標を持つ。titular を経ずに土地を渡す経路（`planLandContractTransfer`）は、これまでどおり titular への移転を拒否する。
 
 GoalKind のスコアリングは `goalSelectors.ts` の `scorePolityGoalKind` / `scoreHouseGoalKind` で実装。system House は除外。
 
@@ -3252,6 +3252,7 @@ barracksUnpaidMoralePenalty: 10
 | war_territory_lost | -30 | +15 | 0 |
 | war_defeated | -15 | +10 | 0 |
 | war_repelled | -10 | -15（侮り） | +15 |
+| secession（v0.71） | -30 | 0 | 0 |
 | demand_conceded | -10 | +5 | 0 |
 
 全 kind とも初期値は balance-defer（プロトタイプ方針 §4）。半減期 ≈11.5年（`attitudeMonthlyRetentionRate`=0.995）に対し、`war_territory_lost`（-30）の単発は約3年で hostile 閾値（-25）を下回って風化する。feud（-60）到達には複数回の敵対行為の重なりが要る。
@@ -3264,7 +3265,7 @@ barracksUnpaidMoralePenalty: 10
 - **双方向書き込みは `aggressorRespect` が非 0 の act のみ**（加害側統治家成員 → 被害側への respect のみ加算。恨みは基本一方向）。
 - **RelationTransition（イベント対象）は両側に統治家があるときのみ**成立する。fallback 経路（republic 等）でも attitude の書き込み自体は行うが、「X家とY家」というイベントが成立しないため transition は返さない。transition 判定は被害家当主（house leader）の attitude の before/after 比較（悪化方向のみ、1 act 1 delta）。
 
-**書き込み箇所（8 サイト）**:
+**書き込み箇所（9 サイト）**:
 
 | system | 呼ぶ場所 | kind |
 |---|---|---|
@@ -3272,6 +3273,7 @@ barracksUnpaidMoralePenalty: 10
 | `seizureResolution.ts`（2 箇所、v0.68） | SeizureProcess の成立（権利を失った全領主について）/ 失敗（§6.75） | seizure_succeeded / seizure_repelled |
 | `warCreationSystem.ts` | War 生成直後（`play.kind !== 'revolt_negotiation'`）（§6.44） | war_declared |
 | `peaceSettlementSystem.ts` | War 決着（`recordWarOutcomeHostility`。revolt / resolve_seizure war は除外）（§6.46） | war_territory_lost / war_defeated / war_repelled |
+| `secessionMutations.ts`（v0.71） | 継承危機での独立（離れた国が加害側、土地を失った国が被害側）（§6.76） | secession |
 | `diplomaticPlayLandTax.ts`（2 箇所） | `land_claim` / `contract_tax_revision` の offer 受諾で `settled` になり、かつ `classifySettledOutcome` が `demands_met`（=status_quo 以外）のとき（§6.42） | demand_conceded |
 
 **二重計上防止**: 押領エスカレーション経由の開戦（`resolve_seizure` WarGoal）は `war_declared` を `warCreationSystem` の単一箇所で記録し、押領エスカレーション自体（§6.70 `evaluateDefenderEscalation`）では書き込まない。同様に resolve_seizure war の決着は `resolveSeizureMut`（§6.75）が `seizure_succeeded`/`seizure_repelled` として記録し、War 決着側の `war_territory_lost`/`war_defeated`/`war_repelled` は呼ばれない。`revolt_negotiation`（国内問題）は開戦・決着とも対象外。
@@ -3552,7 +3554,7 @@ DiplomaticPlay kind `seizure_ultimatum`、要求は `yield_seizure` 1 本。緊�
 
 #### 請求権（Claim）
 
-発生源は押領による喪失（`seizure_loss`、強さ `claimSeizureLossStrength`）・敗戦（`war_loss`、`claimWarLossStrength`）・契約の解消（`contract_dissolved`、`claimContractDissolvedStrength`）。`claimDecaySystem`（48週ごと）が毎年 `claimStrengthDecayPerYear` ずつ弱め、0 以下で expired。請求者の Polity が完全に消滅すると voided。領土を失って inactive になっただけなら残る。
+発生源は押領による喪失（`seizure_loss`、強さ `claimSeizureLossStrength`）・敗戦（`war_loss`、`claimWarLossStrength`）・契約の解消（`contract_dissolved`、`claimContractDissolvedStrength`）・継承危機での独立（`secession`、`claimSecessionStrength`、v0.71）。`claimDecaySystem`（48週ごと）が毎年 `claimStrengthDecayPerYear` ずつ弱め、0 以下で expired。請求者の Polity が完全に消滅すると voided。領土を失って inactive になっただけなら残る。
 
 請求権は、保有者の押領の進捗（`seizureClaimBonus`）、押領先の選定、`aggressive_expansion` の選好（`aggressiveExpansionClaimBonus`）を高め、征服戦争の解禁条件（§6.74）にもなる。
 
@@ -3563,3 +3565,49 @@ PolityGoal の旧 `external_expansion` は `aggressive_expansion`（押領・征
 #### 作業の取り消し（v0.68）
 
 `cleanupTerminalDiplomacy` は末尾で、終了した aim を対象とする active Task を同じ週のうちに取り消す（`cancelTasksTargetingInactiveAims`）。押領で土地が実際に動くようになり、年末の週に国が称号化して「終了した aim を狙う作業」が整合性検査に掛かったため追加した。
+
+### 6.76 継承危機（`realmCrisisSystem`、v0.71）
+
+他国の土地を多く抱えた国の代替わりで始まる、約 5 年の不安定な期間。統一された世界が代替わりをきっかけに崩れるようにする。v0.70 では 150年 × 6 seed のすべてで最初の最大国が統一し、代替わりがあっても崩れなかった。
+
+#### 始まり
+
+`successionSystem` が当主の死による継承を決めた直後に、その家が治める国ごとに深さ（`calcRealmCrisisSeverity`）を求め、`realmCrisisThreshold`（50）以上なら `Polity.realmCrisis` を記録する。他国由来の直轄地が `realmCrisisMinForeignHoldings`（5）未満の国は対象外。
+
+```
+深さ = realmCrisisForeignShareWeight(40) × 直轄地のうち本来の領地でないものの割合
+     + max(0, 前当主の力量 − 新当主の力量)
+     + max(0, realmCrisisWeakRulerCompetence(30) − 新当主の力量)
+     + realmCrisisYoungRulerSeverity(15)   … 新当主が realmCrisisYoungRulerAge(20) 歳未満
+     + realmCrisisContestedSeverity(15)    … 後継者の 1 位と 2 位が realmCrisisContestedScoreGap(5) 点差以内
+力量 = (governance + warCommand) / 2（getRoleScore）
+```
+
+本来の領地は `Polity.homelandHoldingIds`。世界生成時、または分封・分裂での創設時の領地を記録し、以後は変えない。請求権は年月で消えるため根拠に使わない。危機の最中に再び代替わりして閾値を超えた場合は、深い方を引き継いで期間を取り直す。
+
+#### 期間中（12 週ごと）
+
+- **拡張の停止**: 拡張方針の新しい Aim（押領・征服・土地の請求）を立てない（`pickPolityAim`）。進行中のものは続く。
+- **後継争いによる分裂**: 接戦の相手（`contenderPersonId`）がいれば、危機ごとに 1 回だけ `realmPartitionChance`（0.6）で判定する。成立すると分家を立て、1 つ下の格の独立国を建てる。首都から最も遠い土地を起点に、近い順で直轄地の `realmPartitionMaxShare`（1/3）までを受け取り、国庫も同じ割合で分ける。判定までに死亡・転籍したか、当主や他国の君主になっていれば起こらない。
+- **旧国の復活**: 称号だけになった国（titular）のうち、成人の当主がいて、支配家が異なり、旧領を危機の国が持つものが候補になる。確率は `polityRestorationChance`（0.08）に、危機の深さ・旧領の首都からの距離・旧国の当主の力量と野心・危機の国の当主の力量による補正を掛ける。成立すると旧領を取り戻し、`territorial` に戻る。旧領が重なる国があるため、取り戻せる土地は 1 国ごとに求め直す。
+
+どちらも、危機の国の首都がある Province の土地と、契約の格の順序が崩れる土地、反乱戦争中の土地は対象にしない（`getSecedableContracts`）。土地は契約の持ち主を差し替えて渡すため、その下に家臣がいれば家臣ごと移る。
+
+#### 独立の後
+
+- 元の国は失った土地の請求権（`secession`）を得て、離れた国の支配家を恨む。
+- 離れた国は `independenceProtection` により `independenceProtectionWeeks`（480 週 = 10 年）の間、元の国からの新たな押領・土地請求・征服の対象にならない（`isProtectedFromPolity`）。第三国からは守られない。
+- 復活した国の当主と分裂した国の君主は、元の国での官職と代官職を離れ、任命権などの政治的権利も失う（復活した国では支配家の権利も）。
+
+#### 終わり
+
+`realmCrisisDurationWeeks`（240 週）が過ぎると取り除き、`REALM_CRISIS_ENDED` を出す。国が廃絶または titular になった場合は通知せずに取り除く。整合性検査は、期限から 12 週を過ぎた危機が残っていないことを確かめる。
+
+#### 観測（v0.71、150年 × 6 seed: 1/42/123/999/7/2024）
+
+| 観察 | v0.70 | v0.71 |
+|---|---|---|
+| 最大シェアが 80% を超えた後、50% 以下へ落ちた seed | 0 / 6 | 6 / 6 |
+| 最初の最大国の家 `h-0` 以外が、最大の家になった時期のある seed | 0 / 6 | 5 / 6 |
+
+危機は計 23 回（1 seed に 3〜5 回）、旧国の復活は 71 件、後継争いによる分裂は 9 件。独立した国が土地を保っていた割合は、10 年後 55/68、15 年後 38/68、30 年後 14/51。保護が切れると再征服が進み、崩れた後に再び 90% 前後まで集中した例は 2 seed。数値の調整は保留。

@@ -113,6 +113,7 @@ const CLAIM_CREATED_MESSAGE_KEY: Record<ClaimOrigin['kind'], string> = {
   seizure_loss: 'claim.created_seizure',
   war_loss: 'claim.created_war',
   contract_dissolved: 'claim.created_contract',
+  secession: 'claim.created_secession',
 }
 
 function claimEventParts(

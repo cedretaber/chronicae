@@ -54,6 +54,13 @@ export type PolityOrigin =
       holdingId: HoldingId
       week: number
     }
+  // v0.71: 継承危機での後継争いから分かれた国
+  | {
+      kind: 'realm_partition'
+      originalPolityId: PolityId
+      founderPersonId: PersonId
+      week: number
+    }
 
 type PopularRevoltState =
   | { kind: 'negotiating'; diplomaticPlayId: DiplomaticPlayId }
@@ -65,6 +72,15 @@ type PopularRevoltState =
 type PolityNameSource =
   | { kind: 'pool'; nameKey: string }
   | { kind: 'holding'; holdingId: HoldingId }
+
+// v0.71 継承危機: 大国の代替わりで始まる不安定な期間。successionCrisisSystem が終了時に取り除く。
+export type RealmCrisis = {
+  startedWeek: number
+  endsWeek: number
+  severity: number
+  // 後継を争う人物。分裂の判定が済むと取り除く。
+  contenderPersonId?: PersonId
+}
 
 export type Polity = {
   id: PolityId
@@ -86,6 +102,12 @@ export type Polity = {
   // が一度だけ完了した絶対週。未設定 = 未初期化。AppointmentSystem との race / 再 seed /
   // REPUBLIC_FOUNDED 多重発火を once-guard する marker。
   republicInitializedWeek?: number
+  // v0.71: 本来の領地 (世界生成時・創設時の持ち分)。以後は変えない。
+  //   請求権は年月で消えるため、旧国の復活はこの記録を根拠にする。
+  homelandHoldingIds?: HoldingId[]
+  realmCrisis?: RealmCrisis
+  // v0.71: 独立した直後の国を、離れた元の国による奪還から守る期間。
+  independenceProtection?: { fromPolityId: PolityId; untilWeek: number }
 }
 
 // v0.47 §2.1: territorialStatus の正規化アクセサ (undefined → 'territorial')。

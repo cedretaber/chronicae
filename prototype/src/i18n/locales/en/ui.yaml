@@ -214,6 +214,10 @@ event_type:
   RELATION_BECAME_HOSTILE: 'Enmity'
   RELATION_BECAME_FEUD: 'Feud'
   POLITY_CAPTURED: 'Realm Captured'
+  REALM_CRISIS_STARTED: 'Succession Crisis Began'
+  REALM_CRISIS_ENDED: 'Succession Crisis Ended'
+  POLITY_RESTORED: 'Polity Restored'
+  REALM_PARTITIONED: 'Realm Partitioned'
   HOUSE_LAND_DEVELOPED: 'House Development'
 
 # v0.38: ChronicleEntry category badge labels (EntityChronicleSection)
@@ -420,6 +424,7 @@ detail:
     royal_house: 'Royal House'
     dominant_house: 'Dominant House'
     titular_badge: 'Titular'
+    realm_crisis_badge: 'Succession crisis (until {{until}})'
     title_holder: 'Title Holder'
     treasury: 'Treasury'
     legitimacy: 'Legitimacy'

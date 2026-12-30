@@ -22,6 +22,7 @@ import { runFacilityMaintenanceSystem } from './facilityMaintenanceSystem'
 import { runMortalitySystem } from './mortalitySystem'
 import { runDeadPersonLogPurgeSystem } from './deadPersonLogPurgeSystem'
 import { runPersonReputationCleanupSystem } from './personReputationCleanupSystem'
+import { REALM_CRISIS_CHECK_INTERVAL_WEEKS, runRealmCrisisSystem } from './realmCrisisSystem'
 import { runSuccessionSystem, applyMinorHeadPenalties } from './successionSystem'
 import { runMarriageSystem } from './marriageSystem'
 import { runBirthSystem } from './birthSystem'
@@ -337,6 +338,14 @@ const scheduledSystems: ScheduledSystem[] = [
     run: runEstateSettlementSystem,
   },
   { name: 'successionSystem', intervalWeeks: 4, phaseOffsetWeeks: 0, run: runSuccessionSystem },
+  {
+    // v0.71: 危機の始まりは successionSystem が代替わりの時点で記録する。ここでは継続中の危機を進める。
+    //   土地の持ち主が変わるため、代官・連隊・首都を整える後続の system より前に置く。
+    name: 'realmCrisisSystem',
+    intervalWeeks: REALM_CRISIS_CHECK_INTERVAL_WEEKS,
+    phaseOffsetWeeks: 0,
+    run: runRealmCrisisSystem,
+  },
   {
     name: 'realEstateOwnerSuccessionSystem',
     intervalWeeks: 4,

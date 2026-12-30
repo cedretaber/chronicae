@@ -169,3 +169,18 @@ export function vacateHoldingBailiff(state: WorldState, holdingId: HoldingId): W
     },
   }
 }
+
+// 当主や君主になる人物が務めていた代官職をすべて空ける (後任は次の任命まで名目上の代官)。
+export function vacatePersonBailiffPositions(state: WorldState, personId: PersonId): WorldState {
+  let next = state
+  for (const assignmentId of state.holdingOfficeIndex.byHolderPerson[personId] ?? []) {
+    const assignment = next.holdingOfficeAssignments[assignmentId]
+    if (!assignment || !assignment.active) continue
+    next = installHoldingPlaceholderBailiff(next, {
+      holdingId: assignment.holdingId,
+      appointingPolityId: assignment.appointingPolityId,
+      week: next.absoluteWeek,
+    })
+  }
+  return next
+}
