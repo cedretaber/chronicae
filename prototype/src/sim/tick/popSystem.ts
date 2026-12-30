@@ -2,12 +2,13 @@ import { clamp } from '../utils/math'
 import type { TickContext } from './context'
 import type { WorldState } from '../types/world'
 import type { PopGroupId, ProvinceId, HoldingId } from '../types/ids'
+import type { PopGroup } from '../types/popGroup'
 import {
   getProvincePopulationPressure,
   getHoldingEmployedPopSizeByType,
   getHoldingTotalPopSize,
 } from '../selectors/popSelectors'
-import { removePopGroupMut } from '../mutations/popMutations'
+import { addToOrCreatePopGroupMut, removePopGroupMut } from '../mutations/popMutations'
 import { createMonthlyPopChangeSnapshot, accrueNaturalPopChangeMut } from './popChangeSnapshot'
 import { isEmployed } from '../types/workplaceRef'
 
@@ -15,7 +16,27 @@ import { isEmployed } from '../types/workplaceRef'
 //   雇用 capacity を持たない class (upper) を per-group に minSize へ底上げすると、その超過分が
 //   employmentRebalanceSystem 経由で未就業へ流れ、未就業が無制限に蓄積する人口生成ポンプになっていた
 //   (旧雇用システムの遺物バグ)。マルサス的モデルでは人口は食料 carrying capacity に縛られるため、
-//   人為的な下限底上げは不要。normalizePopSizes は epsilon 以下の POP を除去するのみとする。
+//   人為的な下限底上げは不要。
+// v0.69: epsilon 以下の POP は捨てずに、同じ holding の同職種 POP へ合流させる。満員の職場の自然増は
+//   毎月ごく小さな失業 POP として切り出されるため、削除していると人口と money が漏れ続けていた。
+//   定員超過分は翌月の employmentRebalanceSystem が再び切り出し、epsilon を超えた時点で失業 POP として残る。
+//   合流先が無いときだけ削除する。
+function findSliverMergeTarget(
+  ws: WorldState,
+  sliver: PopGroup,
+  epsilon: number,
+): PopGroup | undefined {
+  // 最大の POP を選ぶ (welfare/attitude の希釈が最小)。同サイズは id 昇順。
+  let best: PopGroup | undefined
+  for (const id of ws.popIndex.byHolding[sliver.holdingId] ?? []) {
+    const pop = ws.popGroups[id]
+    if (!pop || pop.id === sliver.id || pop.popType !== sliver.popType) continue
+    if (pop.size <= epsilon) continue
+    if (!best || pop.size > best.size || (pop.size === best.size && pop.id < best.id)) best = pop
+  }
+  return best
+}
+
 export function normalizePopSizes(ctx: TickContext): TickContext {
   const epsilon = ctx.config.popSizeEpsilon
   let changed = false
@@ -45,6 +66,19 @@ export function normalizePopSizes(ctx: TickContext): TickContext {
   }
 
   for (const popId of toRemove) {
+    const sliver = ws.popGroups[popId]
+    if (!sliver) continue
+    const target = findSliverMergeTarget(ws, sliver, epsilon)
+    if (target) {
+      addToOrCreatePopGroupMut(ws, {
+        holdingId: target.holdingId,
+        class: target.class,
+        popType: target.popType,
+        employerId: target.employerId,
+        size: sliver.size,
+        inheritFrom: sliver,
+      })
+    }
     removePopGroupMut(ws, popId)
   }
 

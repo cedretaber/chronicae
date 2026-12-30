@@ -169,7 +169,7 @@ function assetCapacityMultiplier(
 }
 
 // v0.54: 単一 asset・単一 stratum の slot 容量項。overuseMod / weight は呼び出し側。
-export function computeAssetSlotCapacityTerm(
+function computeAssetSlotCapacityTerm(
   realEstateKind: RealEstateKind,
   level: number,
   popClass: PopClass,

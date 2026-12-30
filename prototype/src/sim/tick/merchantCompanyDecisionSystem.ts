@@ -290,9 +290,13 @@ function decideBuildAction(
     }
   }
 
+  // v0.69: 上限に達した HQ は増築しない。交易路の処理量表が尽きた先は効果が無く、treasury が余るたびに
+  //   雇用枠だけが増え続けていた。
+  const canUpgradeHq = hqLevel < config.merchantHeadquartersMaxLevel
+
   // (b2) 成長 HQ 増築（§論点F）: 黒字・高 utilization で route.level==hq.level の route があるなら
   //   route level cap を上げるために HQ を先に増築する。build_branch (c) より優先。
-  if (treasury > config.merchantUpgradeHqProjectBudget) {
+  if (canUpgradeHq && treasury > config.merchantUpgradeHqProjectBudget) {
     const needsHqGrowth = activeRoutes.some((r) => {
       if (r.level !== hqLevel) return false
       if (r.smoothedProfit <= 0) return false
@@ -319,7 +323,7 @@ function decideBuildAction(
   }
 
   // (d) treasury 潤沢 → HQ 増築 fallback（route/branch の cap を上げる）
-  if (treasury > config.merchantUpgradeHqProjectBudget * 2) {
+  if (canUpgradeHq && treasury > config.merchantUpgradeHqProjectBudget * 2) {
     return { kind: 'upgrade_company_headquarters' }
   }
   return undefined

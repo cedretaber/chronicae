@@ -66,7 +66,7 @@ export function runRecipeSwitchSystem(ctx: TickContext): TickContext {
           if (asset) assets.push(asset)
         }
         if (assets.length === 0) continue
-        const allocatedByAsset = computeAllocatedLaborByAsset(state, config, holdingId, assets)
+        const allocatedByAsset = computeAllocatedLaborByAsset(state, assets)
 
         for (const asset of assets) {
           const allocatedLabor = allocatedByAsset.get(asset.id) ?? 0

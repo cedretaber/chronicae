@@ -7,6 +7,8 @@ import { createRng } from '../rng/rng'
 import { createTickContext } from './context'
 import type { WorldState } from '../types/world'
 import type { PopGroup, PopClass, PopType } from '../types/popGroup'
+import { getPopStratum } from '../types/popGroup'
+import type { WorkplaceRef } from '../types/workplaceRef'
 
 // stratum→代表 PopType (テスト用。getPopStratum(rep)===stratum を満たす)。
 const REP_POP_TYPE: Record<PopClass, PopType> = {
@@ -27,8 +29,10 @@ import type {
 import type { Crisis } from '../types/crisis'
 import { makeEmptyV016State, withProvince, withHolding, withHouse } from '../testFixtures'
 import { getDefaultRecipeSlotsForRealEstateKind } from '../config/productionRecipeDefinitions'
-import { computeAllocatedLaborByAsset } from '../selectors/resourceProductionSelectors'
-import { getHoldingEmployedPopSize } from '../selectors/popSelectors'
+import {
+  computeAllocatedLaborByAsset,
+  computeAssetPopTypeShares,
+} from '../selectors/resourceProductionSelectors'
 import { computePopNeedDemand } from '../selectors/resourceMarketSelectors'
 import { RESOURCE_PRICE_DEFINITIONS } from '../config/resourceEconomyDefinitions'
 
@@ -471,44 +475,110 @@ describe('runResourceEconomySystem — production & market', () => {
   })
 })
 
-// v0.63 Phase 1-2: 全 POP が employerId: null のため getHoldingEmployedPopSize=0 → allocatedLabor=0。
-// Phase 3-4 で employer 紐付け後に describe を再有効化する。
-describe('computeAllocatedLaborByAsset — labor conservation', () => {
-  it('Σ allocatedLabor == employed POP size for a class with receiving assets', () => {
+// v0.69: 指定した雇用主に直接紐付けた POP を足す (normalizePopEmploymentMut を介さず構成を固定する)。
+function withBoundPop(
+  state: WorldState,
+  holdingId: HoldingId,
+  employerId: WorkplaceRef | null,
+  popType: PopType,
+  size: number,
+): { state: WorldState; popId: PopGroupId } {
+  const popId = ('pg-' + popCounter++) as PopGroupId
+  const pop: PopGroup = {
+    id: popId,
+    holdingId,
+    class: getPopStratum(popType),
+    popType,
+    employerId,
+    size,
+    money: 0,
+    needSatisfaction: 50,
+    unrest: 0,
+    attitudes: {},
+  }
+  const existing = state.popIndex.byHolding[holdingId] ?? []
+  return {
+    state: {
+      ...state,
+      popGroups: { ...state.popGroups, [popId]: pop },
+      popIndex: { byHolding: { ...state.popIndex.byHolding, [holdingId]: [...existing, popId] } },
+    },
+    popId,
+  }
+}
+
+describe('v0.69 生産労働と賃金は雇用主ごとの POP から計算する', () => {
+  function farmAndMine() {
     let state = makeEmptyV016State()
     state = withProvince(state, 'pr-0' as ProvinceId, {})
     const hd = firstHoldingId(state, 'pr-0' as ProvinceId)
-    const a1 = withAsset(state, hd, 'farm', 2)
-    state = a1.state
-    const a2 = withAsset(state, hd, 'mountain', 1)
-    state = a2.state
-    state = withEmployedPop(state, hd, 'lower', 137)
+    const farm = withAsset(state, hd, 'farm', 1)
+    const mine = withAsset(farm.state, hd, 'mountain', 1)
+    state = mine.state
+    return { state, hd, farmId: farm.assetId, mineId: mine.assetId }
+  }
+  const labor = (state: WorldState, ids: RealEstateAssetId[]) =>
+    computeAllocatedLaborByAsset(
+      state,
+      ids.map((id) => state.realEstateAssets[id]!),
+    )
 
-    const assets = [state.realEstateAssets[a1.assetId]!, state.realEstateAssets[a2.assetId]!]
-    const allocated = computeAllocatedLaborByAsset(state, defaultConfig, hd, assets)
-    const total = (allocated.get(a1.assetId) ?? 0) + (allocated.get(a2.assetId) ?? 0)
-    // v0.63: per-employer binding. Only employed pops count; 137 added but farm(level2) cap=91
-    // and mountain employs laborers (not peasants), so only 91 are bound.
-    const employedLower = getHoldingEmployedPopSize(state, hd, 'lower')
-    expect(total).toBeCloseTo(employedLower, 0)
+  it('各 asset の労働 = その asset の労働者だけ (隣の asset・施設・失業者は混ざらない)', () => {
+    const f = farmAndMine()
+    let state = f.state
+    const impId = state.holdingImprovementIndex.byHolding[f.hd as string]![0]!
+    state = withBoundPop(state, f.hd, { kind: 'asset', id: f.farmId }, 'peasants', 20).state
+    state = withBoundPop(state, f.hd, { kind: 'asset', id: f.farmId }, 'freeholders', 5).state
+    state = withBoundPop(state, f.hd, { kind: 'asset', id: f.mineId }, 'laborers', 40).state
+    state = withBoundPop(state, f.hd, { kind: 'improvement', id: impId }, 'soldiers', 10).state
+    state = withBoundPop(state, f.hd, null, 'peasants', 30).state
+
+    const allocated = labor(state, [f.farmId, f.mineId])
+    expect(allocated.get(f.farmId)).toBeCloseTo(25, 9)
+    expect(allocated.get(f.mineId)).toBeCloseTo(40, 9)
+    const shares = computeAssetPopTypeShares(state, state.realEstateAssets[f.farmId]!)
+    expect(shares).toEqual({ peasants: 0.8, freeholders: 0.2 })
   })
 
-  it('class with no receiving asset contributes no labor (idle, not double-counted)', () => {
-    let state = makeEmptyV016State()
-    state = withProvince(state, 'pr-0' as ProvinceId, {})
-    const hd = firstHoldingId(state, 'pr-0' as ProvinceId)
-    const a1 = withAsset(state, hd, 'farm')
-    state = a1.state
-    // upper はどの asset にも雇用されない (§13.4) ので配分されない。
-    state = withEmployedPop(state, hd, 'lower', 80)
-    state = withEmployedPop(state, hd, 'upper', 40)
+  it('労働者 0 の asset には労働が配分されない', () => {
+    const f = farmAndMine()
+    const state = withBoundPop(f.state, f.hd, { kind: 'asset', id: f.mineId }, 'laborers', 40).state
+    expect(labor(state, [f.farmId, f.mineId]).get(f.farmId)).toBe(0)
+    expect(computeAssetPopTypeShares(state, state.realEstateAssets[f.farmId]!)).toEqual({})
+  })
 
-    const assets = [state.realEstateAssets[a1.assetId]!]
-    const allocated = computeAllocatedLaborByAsset(state, defaultConfig, hd, assets)
-    // v0.63: per-employer binding. Only employed lower pops count; farm(level1) cap=45.5,
-    // so only 45.5 of 80 are bound. Upper pops (nobles) go to manor_house (improvement), not farm.
-    const employedLower = getHoldingEmployedPopSize(state, hd, 'lower')
-    expect(allocated.get(a1.assetId)).toBeCloseTo(employedLower, 0)
+  it('農場の産出は隣に鉱山労働者がいても変わらない', () => {
+    const f = farmAndMine()
+    const alone = withBoundPop(f.state, f.hd, { kind: 'asset', id: f.farmId }, 'peasants', 20).state
+    const crowded = withBoundPop(alone, f.hd, { kind: 'asset', id: f.mineId }, 'laborers', 60).state
+    const outputs = (state: WorldState) =>
+      runEcon(state).monthlyHoldingResourceRevenue[f.hd]!.assetResults.find(
+        (r) => r.assetId === f.farmId,
+      )!.outputs
+    expect(outputs(alone).grain).toBeGreaterThan(0)
+    expect(outputs(crowded).grain).toBeCloseTo(outputs(alone).grain!, 9)
+  })
+
+  it('賃金予算は全額がその asset の労働者へ支払われる', () => {
+    const f = farmAndMine()
+    let state = f.state
+    const peasants = withBoundPop(state, f.hd, { kind: 'asset', id: f.farmId }, 'peasants', 20)
+    state = withBoundPop(
+      peasants.state,
+      f.hd,
+      { kind: 'asset', id: f.mineId },
+      'laborers',
+      40,
+    ).state
+    const after = runEcon(state)
+    const results = after.monthlyHoldingResourceRevenue[f.hd]!.assetResults
+    const farmNet = Math.max(0, results.find((r) => r.assetId === f.farmId)!.netRevenue)
+    expect(farmNet).toBeGreaterThan(0)
+    // 農場の労働者は小作だけなので、賃金予算を全額受け取る。
+    expect(after.popGroups[peasants.popId]!.money).toBeCloseTo(
+      farmNet * defaultConfig.wageShareOfNetRevenue,
+      6,
+    )
   })
 })
 

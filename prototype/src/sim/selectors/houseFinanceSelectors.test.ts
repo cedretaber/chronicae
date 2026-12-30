@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { createPolityId, createHouseId, createPersonId, createProvinceId } from '../types/ids'
+import {
+  createPolityId,
+  createHouseId,
+  createPersonId,
+  createProvinceId,
+  createRealEstateAssetId,
+} from '../types/ids'
+import type { HoldingId, RealEstateSeizureId } from '../types/ids'
+import type { RealEstateAsset } from '../types/realEstateAsset'
+import { assetOwnerKey } from '../types/realEstateAsset'
 import {
   makeEmptyV016State,
   withHouse,
@@ -203,5 +212,76 @@ describe('hasGainfulOffice', () => {
     )
     expect(getHouseProjectedAnnualIncome(state, houseId)).toBe(0)
     expect(hasGainfulOffice(state, officerId)).toBe(true)
+  })
+})
+
+describe('v0.69 押領中の不動産は収入投影に入れない', () => {
+  const houseId = createHouseId('h', 0)
+  const leaderId = createPersonId('pe', 1)
+  const assetId = createRealEstateAssetId(0)
+  function fixture(seized: boolean) {
+    let state = makeEmptyV016State()
+    state = withProvince(state, createProvinceId('p', 0))
+    const holdingId = Object.keys(state.holdings)[0] as HoldingId
+    state = withHouse(state, houseId)
+    state = withPerson(state, leaderId, { houseId })
+    state = createOfficeAssignment(state, { kind: 'house', id: houseId }, 'leader', leaderId)
+    const owner = { kind: 'house' as const, id: houseId }
+    const asset: RealEstateAsset = {
+      id: assetId,
+      holdingId,
+      realEstateKind: 'farm',
+      level: 1,
+      createdWeek: 0,
+      recipeSlots: {},
+      owner,
+    }
+    return {
+      ...state,
+      realEstateAssets: { [assetId]: asset },
+      realEstateAssetIndex: {
+        byHolding: { [holdingId]: [assetId] },
+        byOwner: { [assetOwnerKey(owner)]: [assetId] },
+      },
+      realEstateSeizureIndex: {
+        ...state.realEstateSeizureIndex,
+        byAsset: seized ? { [assetId as string]: 'rs-0' as RealEstateSeizureId } : {},
+      },
+      monthlyHoldingResourceRevenue: {
+        [holdingId]: {
+          holdingId,
+          week: 0,
+          totalNetRevenue: 100,
+          byResource: {},
+          assetResults: [
+            {
+              assetId,
+              holdingId,
+              outputs: {},
+              inputs: {},
+              recipeBreakdown: [],
+              grossRevenue: 100,
+              inputCost: 0,
+              netRevenue: 100,
+              wageShare: 0,
+              ownerDividendShare: 0,
+              inputFulfillment: 1,
+            },
+          ],
+        },
+      },
+    }
+  }
+
+  it('押領されていなければ収入に数え、家長は実職扱い', () => {
+    const state = fixture(false)
+    expect(getHouseProjectedAnnualIncome(state, houseId)).toBeGreaterThan(0)
+    expect(hasGainfulOffice(state, leaderId)).toBe(true)
+  })
+
+  it('全収入を押領された家は投影収入 0 で、家長は無役扱い (代官候補に戻る)', () => {
+    const state = fixture(true)
+    expect(getHouseProjectedAnnualIncome(state, houseId)).toBe(0)
+    expect(hasGainfulOffice(state, leaderId)).toBe(false)
   })
 })

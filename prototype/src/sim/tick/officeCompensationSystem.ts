@@ -10,6 +10,7 @@ import type {
 import type { SimEvent } from '@sim/types/event'
 import { entityRef } from '@sim/types/event'
 import { getOfficeDefinition } from '@sim/config/officeDefinitions'
+import { adjustAttitude } from '@sim/helpers/attitudeHelpers'
 import { organizationKey } from '@sim/selectors/organizationSelectors'
 import { getOrganizationOfficeEntityRefs } from '@sim/selectors/officeSelectors'
 import type { WorldState } from '@sim/types/world'
@@ -117,15 +118,13 @@ export function runOfficeCompensationSystem(ctx: TickContext): TickContext {
       const attKey = organizationKey(org)
       const currentPerson = personsMut[office.holderPersonId]
       if (currentPerson) {
-        const currentAtt = currentPerson.attitudes[attKey]
-        const newAff = (currentAtt?.affection ?? 0) + affPenalty
-        const newRes = (currentAtt?.respect ?? 0) + resPenalty
+        // v0.69: 未払いが続いても -100 を下回らないよう、clamp 付きの共通 helper を使う。
         personsMut[office.holderPersonId] = {
           ...currentPerson,
-          attitudes: {
-            ...currentPerson.attitudes,
-            [attKey]: { affection: newAff, respect: newRes },
-          },
+          attitudes: adjustAttitude(currentPerson.attitudes, attKey, {
+            affection: affPenalty,
+            respect: resPenalty,
+          }),
         }
       }
 

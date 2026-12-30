@@ -8,6 +8,8 @@ import {
   getPerCapitaFoodNeed,
   getStateFoodRequirement,
   hasEmploymentSlack,
+  hasCapacityPressure,
+  getHoldingClassCapacity,
   getHoldingPopTypeCapacity,
   getWorkplacePopTypeCapacity,
   getWorkplaceEmployedPopSizeByType,
@@ -16,7 +18,7 @@ import {
 } from './popSelectors'
 import { defaultConfig } from '../config/defaultConfig'
 import { marketResourcePriceKey } from '../types/resourceEconomy'
-import { createRealEstateAssetId } from '../types/ids'
+import { createRealEstateAssetId, createMerchantCompanyEstablishmentId } from '../types/ids'
 import type { MarketResourcePriceState } from '../types/resourceEconomy'
 import type { PopGroup } from '../types/popGroup'
 import type { WorldState } from '../types/world'
@@ -358,5 +360,45 @@ describe('v0.63 per-employer capacity selectors (Task 3)', () => {
     expect(findBoundPop(s, holdingId, impRef, 'laborers')).toBe(popId)
     // 不一致なら undefined
     expect(findBoundPop(s, holdingId, impRef, 'nobles')).toBeUndefined()
+  })
+})
+
+describe('v0.69 hasCapacityPressure は asset/improvement の雇用だけを class 容量と比べる', () => {
+  function cityWithLaborers(bind: 'merchant' | 'improvement'): WorldState {
+    let state = makeEmptyV016State()
+    state = withProvince(state, 'pr-0' as ProvinceId, {})
+    const hd = Object.keys(state.holdings)[0] as HoldingId
+    const impId = state.holdingImprovementIndex.byHolding[hd as string]![0]!
+    const popClass = (['lower', 'middle', 'upper'] as const).find(
+      (c) => getHoldingClassCapacity(state, defaultConfig, hd, c) > 0,
+    )!
+    const cap = getHoldingClassCapacity(state, defaultConfig, hd, popClass)
+    state = withPop(state, hd, popClass, cap)
+    const popId = state.popIndex.byHolding[hd]![0]!
+    const pop = state.popGroups[popId]!
+    return {
+      ...state,
+      popGroups: {
+        ...state.popGroups,
+        [popId]: {
+          ...pop,
+          employerId:
+            bind === 'merchant'
+              ? { kind: 'merchant', id: createMerchantCompanyEstablishmentId(0) }
+              : { kind: 'improvement', id: impId },
+        },
+      },
+    }
+  }
+  const hdOf = (state: WorldState) => Object.keys(state.holdings)[0] as HoldingId
+
+  it('商会の雇用だけで枠ぶん埋まっていても満員とみなさない', () => {
+    const state = cityWithLaborers('merchant')
+    expect(hasCapacityPressure(state, defaultConfig, hdOf(state))).toBe(false)
+  })
+
+  it('施設の雇用で枠が埋まれば満員', () => {
+    const state = cityWithLaborers('improvement')
+    expect(hasCapacityPressure(state, defaultConfig, hdOf(state))).toBe(true)
   })
 })

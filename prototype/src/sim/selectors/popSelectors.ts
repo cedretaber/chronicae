@@ -361,6 +361,21 @@ export function getHoldingEmployedPopSize(
   )
 }
 
+// v0.69: 不動産と improvement に雇われている POP だけの size。getHoldingClassCapacity (asset + improvement
+//   の枠) と比べるときは必ずこちらを使う。商会・兵舎の雇用は class 容量に枠が無いので、混ぜると
+//   施設に空きがあっても「満員」と判定されてしまう。
+export function getHoldingFacilityEmployedPopSize(
+  state: WorldState,
+  holdingId: HoldingId,
+  popClass: PopClass,
+): number {
+  return getHoldingPopsByClassAndEmployment(state, holdingId, popClass, true).reduce(
+    (sum, p) =>
+      p.employerId?.kind === 'asset' || p.employerId?.kind === 'improvement' ? sum + p.size : sum,
+    0,
+  )
+}
+
 export function getHoldingUnemployedPopSize(
   state: WorldState,
   holdingId: HoldingId,
@@ -447,7 +462,7 @@ export function getHoldingClassRemainingCapacity(
   popClass: PopClass,
 ): number {
   const capacity = getHoldingClassCapacity(state, config, holdingId, popClass)
-  const used = getHoldingEmployedPopSize(state, holdingId, popClass)
+  const used = getHoldingFacilityEmployedPopSize(state, holdingId, popClass)
   return Math.max(0, capacity - used)
 }
 
@@ -599,7 +614,7 @@ export function hasCapacityPressure(
   for (const pc of POP_CLASSES) {
     const cap = getHoldingClassCapacity(state, config, holdingId, pc)
     if (cap <= 0) continue
-    const employed = getHoldingEmployedPopSize(state, holdingId, pc)
+    const employed = getHoldingFacilityEmployedPopSize(state, holdingId, pc)
     if (employed / cap >= config.developRealEstateCapacityPressureThreshold) return true
   }
   return false

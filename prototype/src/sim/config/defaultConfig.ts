@@ -239,9 +239,9 @@ export type SimulationConfig = {
   //   残り (1 − wageShareOfNetRevenue) が owner 取り分 (税/国庫含む)。労使ゼロサムの山分け。
   wageShareOfNetRevenue: number
   // v0.58 balance: 上流階層(nobles/patricians)は「給料」ではなく所有者・支配者としての**配当**を
-  //   受ける。holding 純収益の固定割合 = max(0, netRevenue) × upperDividendShareOfNetRevenue を
+  //   受ける。holding の徴収額 (landRevenueSystem の collected、代官手数料の前) × この率を
   //   **雇用枠に就いている upper POP にのみ** size 比例で分配する(失業 upper=没落→配当ゼロ→money 枯渇→
-  //   既存降格で下位転落)。賃金とは別 carve で、owner 取り分はさらにこの分縮む。
+  //   既存降格で下位転落)。v0.63 で原資を asset netRevenue から holding 収入へ移設。
   //   制約: wageShareOfNetRevenue + upperDividendShareOfNetRevenue < 1。
   upperDividendShareOfNetRevenue: number
   // v0.58 balance: POP 資産課税。lower/middle の money 死蔵(mint>goods で消費しきれず貯まる分)を
@@ -1642,6 +1642,8 @@ export type SimulationConfig = {
   merchantSystemEnabled: boolean
   merchantCompanyTradeRouteSlotsPerHeadquartersLevel: number
   tradeRouteThroughputByLevel: Record<number, number>
+  // v0.69: 本店 (headquarters) レベルの上限。交易路 level の上限でもあるため処理量表の最大 level に揃える。
+  merchantHeadquartersMaxLevel: number
   tradeRouteSpreadCaptureRate: number
   tradeRouteServiceMarginRate: number
   tradeRouteTransportCostPerUnit: number
@@ -3419,6 +3421,7 @@ export const defaultConfig: SimulationConfig = {
   merchantSystemEnabled: true,
   merchantCompanyTradeRouteSlotsPerHeadquartersLevel: 4,
   tradeRouteThroughputByLevel: { 1: 5, 2: 10, 3: 18, 4: 30 },
+  merchantHeadquartersMaxLevel: 4,
   tradeRouteSpreadCaptureRate: 0.5,
   tradeRouteServiceMarginRate: 0.05,
   tradeRouteTransportCostPerUnit: 0.1,

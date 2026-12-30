@@ -153,7 +153,7 @@ export function runResourceEconomySystem(ctx: TickContext): TickContext {
           const asset = state.realEstateAssets[aId]
           if (asset) assets.push(asset)
         }
-        const allocatedByAsset = computeAllocatedLaborByAsset(state, config, holdingId, assets)
+        const allocatedByAsset = computeAllocatedLaborByAsset(state, assets)
 
         for (const asset of assets) {
           const allocatedLabor = allocatedByAsset.get(asset.id) ?? 0
@@ -384,7 +384,7 @@ export function runResourceEconomySystem(ctx: TickContext): TickContext {
           inputCost: 0,
           netRevenue: 0,
           wageShare: 0, // v0.58: 最終 pass の賃金 carve で確定
-          ownerDividendShare: 0, // v0.58 balance: 最終 pass の upper 配当 carve で確定
+          ownerDividendShare: 0, // v0.63: 配当は landRevenueSystem へ移設。常に 0 (型の互換のため残置)
           inputFulfillment: 0, // 集計中は Σ(slotCount × value)、後で正規化
         }
         assetResultByAsset.set(assetKey, assetResult)
@@ -552,13 +552,14 @@ export function runResourceEconomySystem(ctx: TickContext): TickContext {
     }
   }
 
-  // ─── v0.58: 賃金 carve ＋ upper 配当 carve (最終 pass) ───
-  //   全 market 清算・snapshot 確定後に、各 asset の netRevenue から (1) 賃金 wageShare を lower/middle
-  //   雇用 POP へ、(2) 配当 ownerDividendShare を雇用 upper POP へ切り出して money を mint する。
-  //   landRevenueSystem は positiveNet = max(0, netRevenue − wageShare − ownerDividendShare) で控除。
+  // ─── v0.58: 賃金 carve (最終 pass) ───
+  //   全 market 清算・snapshot 確定後に、各 asset の netRevenue から賃金 wageShare を lower/middle の
+  //   雇用 POP へ切り出して money を mint する。landRevenueSystem は positiveNet =
+  //   max(0, netRevenue − wageShare) で控除する。upper 配当はここでは扱わない (v0.63 で
+  //   landRevenueSystem の holding 収入からの carve に移設)。
   //   タイミング: 今 tick の所得は newPopGroups に積まれ「次 tick から使える」(§3.3 tick 内循環の解消)。
   //   shares は state (start-of-tick・本 system 中不変) を参照、mint 先は newPopGroups。RNG 非消費。
-  //   carve==mint 不変条件: 分配不能 (賃金=雇用 PopType 不在 / 配当=雇用 upper 不在) のときは carve せず
+  //   carve==mint 不変条件: 分配不能 (その asset に雇われた POP が不在) のときは carve せず
   //   owner からも引かない (advisor: owner から carve したのに mint 先がないと money が消える)。
   const wageRate = config.wageShareOfNetRevenue
   if (wageRate > 0) {
@@ -695,9 +696,6 @@ export function runResourceEconomySystem(ctx: TickContext): TickContext {
           }
         }
       }
-
-      // v0.63: upper 配当は landRevenueSystem へ移設 (holding 収入から支払う)。
-      //   ownerDividendShare は 0 のまま。positiveNet 計算への影響なし。
     }
   }
 
