@@ -165,6 +165,8 @@
 | REALM_CRISIS_ENDED | major | v0.71 継承危機の収束 |
 | POLITY_RESTORED | critical | v0.71 称号だけになっていた国が旧領を取り戻して復活 |
 | REALM_PARTITIONED | critical | v0.71 後継争いで国が分裂し、新しい国が建つ |
+| CONQUEST_ERA_STARTED | critical | v0.72 覇業の時代の始まり（§6.77） |
+| CONQUEST_ERA_ENDED | major | v0.72 覇業の時代の終わり。始まりと終わりの領地の数を添える |
 
 POP_HARDSHIP / POP_PROSPERITY / POP_UNREST_RISING / POP_DECLINED は EventType 宣言のみ。実際の発火ロジックは将来実装する。
 

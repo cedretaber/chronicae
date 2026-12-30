@@ -1,3 +1,4 @@
+import { hasSeizableNeighbor } from '../selectors/conquestEraSelectors'
 import type { TickContext } from './context'
 import { createSimEvent } from './context'
 import type { GoalId, DecisionReasonId } from '../types/ids'
@@ -50,6 +51,21 @@ export function runGoalMaintenanceSystem(ctx: TickContext): TickContext {
 
   for (const owner of owners) {
     const existingGoal = getActiveGoalForOwner(currentCtx.state, owner)
+
+    // v0.72: 覇業の時代は、奪える土地が隣にあるかぎり攻撃的拡張を続ける。無い年は通常の見直しに任せる。
+    if (
+      owner.kind === 'polity' &&
+      currentCtx.state.polities[owner.id]?.conquestEra &&
+      hasSeizableNeighbor(currentCtx.state, currentCtx.config, owner.id)
+    ) {
+      if (existingGoal?.kind === 'aggressive_expansion') continue
+      if (existingGoal) currentCtx = abandonGoal(currentCtx, existingGoal)
+      currentCtx = createGoalForOwner(currentCtx, owner, absoluteWeek, {
+        kind: 'aggressive_expansion',
+        rng: currentCtx.rng,
+      })
+      continue
+    }
 
     if (!existingGoal) {
       currentCtx = createGoalForOwner(currentCtx, owner, absoluteWeek)

@@ -218,6 +218,8 @@ event_type:
   REALM_CRISIS_ENDED: 'Succession Crisis Ended'
   POLITY_RESTORED: 'Polity Restored'
   REALM_PARTITIONED: 'Realm Partitioned'
+  CONQUEST_ERA_STARTED: 'Age of Conquest Began'
+  CONQUEST_ERA_ENDED: 'Age of Conquest Ended'
   HOUSE_LAND_DEVELOPED: 'House Development'
 
 # v0.38: ChronicleEntry category badge labels (EntityChronicleSection)
@@ -425,6 +427,7 @@ detail:
     dominant_house: 'Dominant House'
     titular_badge: 'Titular'
     realm_crisis_badge: 'Succession crisis (until {{until}})'
+    conquest_era_badge: 'Age of conquest'
     title_holder: 'Title Holder'
     treasury: 'Treasury'
     legitimacy: 'Legitimacy'

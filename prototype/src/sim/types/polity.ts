@@ -82,6 +82,13 @@ export type RealmCrisis = {
   contenderPersonId?: PersonId
 }
 
+// v0.72 覇業の時代: 有能で野心のある当主の治世。conquestEraSystem が始まりと終わりを決める。
+export type ConquestEra = {
+  rulerPersonId: PersonId
+  startedWeek: number
+  startHoldingCount: number
+}
+
 export type Polity = {
   id: PolityId
   nameSource: PolityNameSource
@@ -106,6 +113,7 @@ export type Polity = {
   //   請求権は年月で消えるため、旧国の復活はこの記録を根拠にする。
   homelandHoldingIds?: HoldingId[]
   realmCrisis?: RealmCrisis
+  conquestEra?: ConquestEra
   // v0.71: 独立した直後の国を、離れた元の国による奪還から守る期間。
   independenceProtection?: { fromPolityId: PolityId; untilWeek: number }
 }

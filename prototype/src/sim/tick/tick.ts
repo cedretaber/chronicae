@@ -22,6 +22,7 @@ import { runFacilityMaintenanceSystem } from './facilityMaintenanceSystem'
 import { runMortalitySystem } from './mortalitySystem'
 import { runDeadPersonLogPurgeSystem } from './deadPersonLogPurgeSystem'
 import { runPersonReputationCleanupSystem } from './personReputationCleanupSystem'
+import { runConquestEraSystem } from './conquestEraSystem'
 import { REALM_CRISIS_CHECK_INTERVAL_WEEKS, runRealmCrisisSystem } from './realmCrisisSystem'
 import { runSuccessionSystem, applyMinorHeadPenalties } from './successionSystem'
 import { runMarriageSystem } from './marriageSystem'
@@ -345,6 +346,14 @@ const scheduledSystems: ScheduledSystem[] = [
     intervalWeeks: REALM_CRISIS_CHECK_INTERVAL_WEEKS,
     phaseOffsetWeeks: 0,
     run: runRealmCrisisSystem,
+  },
+  {
+    // v0.72: 代替わりと継承危機の後に置き、前当主の覇業の時代をその週のうちに終わらせる。
+    //   始まりは年 1 回だけ判定する (goalMaintenanceSystem の年次判定より前)。
+    name: 'conquestEraSystem',
+    intervalWeeks: 4,
+    phaseOffsetWeeks: 0,
+    run: runConquestEraSystem,
   },
   {
     name: 'realEstateOwnerSuccessionSystem',

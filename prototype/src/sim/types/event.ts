@@ -222,6 +222,9 @@ export type EventType =
   | 'REALM_CRISIS_ENDED'
   | 'POLITY_RESTORED'
   | 'REALM_PARTITIONED'
+  // v0.72 覇業の時代: 有能で野心のある当主の治世の始まりと終わり
+  | 'CONQUEST_ERA_STARTED'
+  | 'CONQUEST_ERA_ENDED'
 
 export type EventReason = {
   label: string

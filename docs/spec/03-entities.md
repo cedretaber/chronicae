@@ -532,6 +532,7 @@ type Polity = {
   capitalProvinceId: ProvinceId
   homelandHoldingIds?: HoldingId[]  // v0.71 §6.76: 本来の領地。世界生成時・創設時に記録し、以後は変えない
   realmCrisis?: RealmCrisis         // v0.71 §6.76: 継承危機 { startedWeek, endsWeek, severity, contenderPersonId? }
+  conquestEra?: ConquestEra         // v0.72 §6.77: 覇業の時代 { rulerPersonId, startedWeek, startHoldingCount }
   independenceProtection?: { fromPolityId: PolityId; untilWeek: number }  // v0.71 §6.76: 独立直後の国を元の国から守る期間
 }
 ```

@@ -62,6 +62,8 @@ polity:
   realm_crisis_ended_no_ruler: 'The succession crisis of {{polity}} subsided.'
   restored: 'Under {{ruler}}, {{polity}} reclaimed its old lands from {{empire}} and rose again as an independent state.'
   partitioned: '{{ruler}} contested the succession of {{empire}} and broke away to found {{polity}}.'
+  conquest_era_started: 'Under {{ruler}}, {{polity}} set out on an age of conquest.'
+  conquest_era_ended: 'The age of conquest of {{polity}} under {{ruler}} came to an end. Its holdings had gone from {{from}} to {{to}}.'
   abolished: 'The title of {{polity}} was abolished.'
   granted: '{{polity}} was newly established and granted to {{person}}.'
   rank_promoted: '{{polity}} was elevated in rank to {{rank}}.'

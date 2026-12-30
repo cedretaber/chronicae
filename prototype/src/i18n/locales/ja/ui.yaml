@@ -220,6 +220,8 @@ event_type:
   REALM_CRISIS_ENDED: '継承危機の収束'
   POLITY_RESTORED: '国の復活'
   REALM_PARTITIONED: '後継争いによる分裂'
+  CONQUEST_ERA_STARTED: '覇業の時代の始まり'
+  CONQUEST_ERA_ENDED: '覇業の時代の終わり'
 
 # v0.38: ChronicleEntry の category バッジ表示名 (EntityChronicleSection)
 chronicle:
@@ -426,6 +428,7 @@ detail:
     dominant_house: '支配家門'
     titular_badge: '称号のみ'
     realm_crisis_badge: '継承危機（{{until}}まで）'
+    conquest_era_badge: '覇業の時代'
     title_holder: '称号保持者'
     treasury: '国庫'
     legitimacy: '正統性'

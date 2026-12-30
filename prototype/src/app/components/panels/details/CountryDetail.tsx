@@ -170,6 +170,11 @@ export function CountryDetail({
                 {t('detail.polity.titular_badge')}
               </span>
             )}
+            {polity.conquestEra && (
+              <span className="ml-2 rounded bg-purple-900 px-1.5 py-0.5 text-xs text-purple-200">
+                {t('detail.polity.conquest_era_badge')}
+              </span>
+            )}
             {polity.realmCrisis && (
               <span className="ml-2 rounded bg-red-900 px-1.5 py-0.5 text-xs text-red-200">
                 {t('detail.polity.realm_crisis_badge', {

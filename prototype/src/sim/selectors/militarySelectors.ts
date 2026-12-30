@@ -79,5 +79,6 @@ export function calcPolityMilitaryPower(
     }
   }
 
-  return total
+  // v0.72: 覇業の時代の国は、当主の下で実力以上の力を出す。
+  return polity.conquestEra ? total * config.conquestEraPowerMultiplier : total
 }

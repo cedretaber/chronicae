@@ -1,3 +1,4 @@
+import { getOfficeAssignments } from '../selectors/officeSelectors'
 import { REALM_CRISIS_CHECK_INTERVAL_WEEKS } from './realmCrisisSystem'
 import type {
   PolityId,
@@ -294,6 +295,22 @@ export function checkLandContractsAndPersons(state: WorldState, errors: SimError
         code: 'INTEGRITY_VIOLATION',
         message: `Polity ${polityId} has an expired realm crisis (endsWeek=${p.realmCrisis.endsWeek})`,
       })
+    }
+    // v0.72: 前年以前から在位している指導者がいるのに、別の人物の覇業の時代が残っていない
+    if (p.active && p.conquestEra) {
+      const leader = getOfficeAssignments(state, { kind: 'polity', id: polityId }).find(
+        (o) => o.active && o.role === 'leader',
+      )
+      if (
+        leader &&
+        leader.holderPersonId !== p.conquestEra.rulerPersonId &&
+        leader.startYear < state.currentYear
+      ) {
+        errors.push({
+          code: 'INTEGRITY_VIOLATION',
+          message: `Polity ${polityId} has a stale conquest era of ${p.conquestEra.rulerPersonId}`,
+        })
+      }
     }
     // v0.47 §19.1: rank 5 Polity は titular にならない (landless rank 5 は abolish される)
     if (isTitular && p.rank === 5) {

@@ -54,13 +54,18 @@ export function calcRealmCrisisSeverity(
     input.previousLeaderId !== undefined && state.persons[input.previousLeaderId]
       ? getRulerCompetence(state, input.previousLeaderId)
       : competence
+  const conqueror = state.polities[input.polityId]?.conquestEra?.rulerPersonId
   const age = state.persons[input.successorId]?.age ?? config.realmCrisisYoungRulerAge
   return (
     config.realmCrisisForeignShareWeight * (foreign / total) +
     Math.max(0, previous - competence) +
     Math.max(0, config.realmCrisisWeakRulerCompetence - competence) +
     (age < config.realmCrisisYoungRulerAge ? config.realmCrisisYoungRulerSeverity : 0) +
-    (input.contested ? config.realmCrisisContestedSeverity : 0)
+    (input.contested ? config.realmCrisisContestedSeverity : 0) +
+    // v0.72: 一代で築いた覇権は、主を失うと揺らぎやすい。
+    (conqueror !== undefined && conqueror === input.previousLeaderId
+      ? config.realmCrisisConquerorSeverity
+      : 0)
   )
 }
 

@@ -36,9 +36,8 @@ import { selectProductivityImprovementForBottleneck } from './productivityBottle
 import { estimateRealEstateSalePrice } from './realEstateSelectors'
 import { selectMostVulnerableHouseOwnedAsset } from './realEstateSeizureSelectors'
 import { getAttitudeOrDefault } from '../helpers/attitudeHelpers'
-import { planSeizureTransfer } from './seizureSelectors'
 import { getClaimableHoldingOwner } from './landClaimSelectors'
-import { canSeizureSucceed, findActiveClaimForHolding } from './seizureProgressSelectors'
+import { findActiveClaimForHolding, getSeizableHoldingOwner } from './seizureProgressSelectors'
 import { getAttitudeTowardPolity, relationLabelForAffection } from './relationSelectors'
 import { getPolityLeader, getPolityLeaderOrOwnerHouseLeader } from './officeSelectors'
 import { assetOwnerKey } from '../types/realEstateAsset'
@@ -120,8 +119,16 @@ export function computeAimCapacityForGoal(
       extra += Math.floor(Math.max(0, house.wealth) / config.aimCapacityWealthPerSlot)
     }
   }
+  // v0.72: 覇業の時代は、小国でも手数を持てる。
+  const inConquestEra = owner.kind === 'polity' && state.polities[owner.id]?.conquestEra
   const capacity = config.aimCapacityBase + extra
-  return Math.max(1, Math.min(config.aimParallelismCeiling, capacity))
+  return Math.max(
+    1,
+    Math.min(
+      config.aimParallelismCeiling,
+      Math.max(inConquestEra ? config.conquestEraMinAims : 1, capacity),
+    ),
+  )
 }
 
 export function getActiveAimsForGoal(state: WorldState, goalId: GoalId): Aim[] {
@@ -496,36 +503,13 @@ function pickPolityAim(
       for (const neighborId of province.neighbors) {
         const holdings = getProvinceHoldings(state, neighborId)
         for (const h of holdings) {
-          const tp = state.holdingTerminalPolityCache[h.id]
-          if (!tp || (tp as string) === (polityId as string)) continue
-          // 同家戦争防止ゲート (v0.45.2 と同じ方針)
-          if (politiesShareOwnerHouse(state, polityId, tp)) continue
-          if (isProtectedFromPolity(state, tp, polityId)) continue
-          // land_claim grace 中の holding は奪取対象にしない
-          if (h.landClaimProtectedUntilWeek && absoluteWeek < h.landClaimProtectedUntilWeek)
-            continue
           // 既に active な SeizureProcess が走っている holding には二重に aim を立てない
           if (state.seizureProcessIndex.byHolding[h.id as string]) continue
-          // v0.68: 奪っても土地を移せない holding は狙わない
-          if (
-            !planSeizureTransfer(state, {
-              holdingId: h.id,
-              aggressorPolityId: polityId,
-              defenderPolityId: tp,
-            })
-          )
-            continue
-          // v0.69: 期限内に奪いきれる見込みがない holding は狙わない
-          if (
-            !canSeizureSucceed(state, config, {
-              holdingId: h.id,
-              aggressorPolityId: polityId,
-              defenderPolityId: tp,
-            })
-          )
-            continue
+          const tp = getSeizableHoldingOwner(state, config, polityId, h)
+          if (!tp) continue
 
           let score = 40
+          if (polity.conquestEra) score += config.conquestEraTargetScoreBonus
           const targetPower = calcPolityMilitaryPower(state, config, tp)
           if (ownPower > targetPower * 1.1) score += 15
           if (findActiveClaimForHolding(state, h.id, polityId)) score += 25
@@ -559,7 +543,7 @@ function pickPolityAim(
       candidates.push({
         kind: 'subjugate_polity',
         target: { kind: 'polity', id: subjugation.targetPolityId },
-        score: subjugation.score,
+        score: subjugation.score + (polity.conquestEra ? config.conquestEraTargetScoreBonus : 0),
       })
     }
   }
