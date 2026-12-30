@@ -65,6 +65,7 @@ function withFoodSupply(
   state: WorldState,
   stateId: string,
   supplies: Partial<Record<ResourceKind, number>>,
+  nonFinal: Partial<Record<ResourceKind, number>> = {},
 ): WorldState {
   const prices = { ...state.marketResourcePrices }
   for (const [resource, sell] of Object.entries(supplies) as [ResourceKind, number][]) {
@@ -79,6 +80,7 @@ function withFoodSupply(
           week: 1,
           price: 1,
           sellOrders: sell,
+          nonFinalUse: nonFinal[resource] ?? 0,
           buyOrders: 0,
           producerRevenue: 0,
           consumerCost: 0,
@@ -99,6 +101,16 @@ describe('food-based carrying capacity', () => {
     // grain(value 1.0) 200 + smoked_fish(value 1.5) 100 + beer(食料でない) 999
     s = withFoodSupply(s, 'sr-0', { grain: 200, smoked_fish: 100, beer: 999 })
     expect(getStateFoodSupply(s, 'sr-0' as StateRegionId)).toBeCloseTo(200 * 1.0 + 100 * 1.5, 3)
+  })
+
+  it('v0.69: 加工原料と輸出に回った分は食料供給に数えない (下限 0)', () => {
+    const s = withFoodSupply(
+      makeEmptyV016State(),
+      'sr-0',
+      { grain: 200, smoked_fish: 100 },
+      { grain: 50, smoked_fish: 120 },
+    )
+    expect(getStateFoodSupply(s, 'sr-0' as StateRegionId)).toBeCloseTo(150, 3)
   })
 
   it('getPerCapitaFoodNeed は food カテゴリの profile×tierScale の和 (stratum 別 tier)', () => {

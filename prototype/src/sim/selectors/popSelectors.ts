@@ -99,7 +99,8 @@ export function getProvinceAveragePopNeedSatisfaction(
 
 const POP_CLASSES: PopClass[] = ['lower', 'middle', 'upper']
 
-// v0.55 POP 再設計: state (= 食料市場) の食料供給。直近 clearing の food 資源 sellOrders × food value 合計。
+// v0.55 POP 再設計: state (= 食料市場) の食料供給。直近 clearing の food 資源の供給 × food value 合計。
+// v0.69: 加工原料と輸出に回った分 (nonFinalUse) を除く。含めると燻製や輸入品として二重に数えてしまう。
 export function getStateFoodSupply(state: WorldState, stateId: StateRegionId): number {
   let total = 0
   for (const [resource, value] of Object.entries(FOOD_RESOURCE_VALUE) as [ResourceKind, number][]) {
@@ -107,7 +108,7 @@ export function getStateFoodSupply(state: WorldState, stateId: StateRegionId): n
     if (!ps) continue
     const last = ps.history[ps.history.length - 1]
     if (!last) continue
-    total += last.sellOrders * value
+    total += Math.max(0, last.sellOrders - last.nonFinalUse) * value
   }
   return total
 }

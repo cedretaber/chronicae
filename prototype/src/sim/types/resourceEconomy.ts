@@ -11,6 +11,8 @@ export type MarketResourcePricePoint = {
   price: number
   sellOrders: number
   buyOrders: number
+  // v0.69: sellOrders のうち、この市場の住民の口に入らない量 (加工原料としての消費 + 他市場への輸出)。
+  nonFinalUse: number
   producerRevenue: number
   consumerCost: number
   fulfillmentRatio: number

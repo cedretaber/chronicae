@@ -343,6 +343,9 @@ export function runResourceEconomySystem(ctx: TickContext): TickContext {
     // 観察用 inputFulfillment の slotCount 加重集約: 集計中は Σ(slotCount × value) を貯め、
     //   snapshot 組み立て時に ΣslotCount で正規化する。
     const fulfillmentWeightByAsset = new Map<string, number>()
+    // v0.69: 住民が消費しない量 (加工原料 + 輸出)。食料扶養力の計算で sellOrders から差し引く。
+    const nonFinalUse: Record<ResourceKind, number> = emptyResourceRecord()
+    for (const r of RESOURCE_KINDS) nonFinalUse[r] = ext?.exportDemand[r] ?? 0
     for (const rec of market.recipes) {
       const outputScale = inputShortageModifier(rec)
       const recipeInputFulfillment = recipeInputScale(rec) // raw Liebig 最小律 (0..1, input 無し=1)
@@ -367,6 +370,7 @@ export function runResourceEconomySystem(ctx: TickContext): TickContext {
           const consumed = res.buyOrders * outputScale
           recipeInputs[res.resource] = (recipeInputs[res.resource] ?? 0) + consumed
           recipeInputCost += consumed * price[res.resource]
+          nonFinalUse[res.resource] += consumed
         }
       }
       const recipeNet = recipeGross - recipeInputCost
@@ -463,6 +467,7 @@ export function runResourceEconomySystem(ctx: TickContext): TickContext {
         price: currentPrice,
         sellOrders: sell,
         buyOrders: buy,
+        nonFinalUse: nonFinalUse[resource],
         producerRevenue: sell * currentPrice,
         consumerCost: buy * currentPrice,
         fulfillmentRatio: f.fulfillmentRatio,

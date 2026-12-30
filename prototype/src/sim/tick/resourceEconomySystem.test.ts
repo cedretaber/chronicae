@@ -35,6 +35,7 @@ import {
 } from '../selectors/resourceProductionSelectors'
 import { computePopNeedDemand } from '../selectors/resourceMarketSelectors'
 import { RESOURCE_PRICE_DEFINITIONS } from '../config/resourceEconomyDefinitions'
+import { marketResourcePriceKey } from '../types/resourceEconomy'
 
 // grain 専業の recipeSlots 上書き (供給/需要を単一 resource に絞るテスト用)。
 const GRAIN_ONLY: Partial<Record<ProductionRecipeId, number>> = {
@@ -276,6 +277,16 @@ describe('runResourceEconomySystem — production & market', () => {
     // 供給ゼロでも floor 倍は生産する (>0)。ただし grain がある方より少ない。
     expect(beerNo).toBeGreaterThan(0)
     expect(beerNo).toBeLessThan(beerWith)
+
+    // v0.69: 醸造に使った穀物は nonFinalUse に入り、食料供給から除かれる
+    const grainUsed = Object.values(withRaw.monthlyHoldingResourceRevenue)
+      .flatMap((snap) => snap?.assetResults ?? [])
+      .reduce((sum, r) => sum + (r.inputs.grain ?? 0), 0)
+    const last = (r: 'grain' | 'beer') =>
+      withRaw.marketResourcePrices[marketResourcePriceKey('sr-0', r)]!.history.at(-1)!
+    expect(grainUsed).toBeGreaterThan(0)
+    expect(last('grain').nonFinalUse).toBeCloseTo(grainUsed, 6)
+    expect(last('beer').nonFinalUse).toBe(0)
   })
 
   it('food price rises with demand: more POP (demand) lifts price above a low-demand market (Phase 3-4 再有効化)', () => {
@@ -294,6 +305,26 @@ describe('runResourceEconomySystem — production & market', () => {
       return result.marketResourcePrices['sr-0:grain']!.lastPrice
     }
     expect(priceFor(500)).toBeGreaterThan(priceFor(10))
+  })
+
+  it('v0.69: 輸出に回った量は輸出元の nonFinalUse に入り、輸入先には入らない', () => {
+    const base = withProvince(makeEmptyV016State(), 'pr-0' as ProvinceId, {})
+    const state = {
+      ...base,
+      tradeRoutes: {
+        'tr-0': {
+          status: 'active',
+          resource: 'grain',
+          plannedQuantity: 7,
+          sourceStateId: 'sr-0',
+          targetStateId: 'sr-1',
+        },
+      },
+    } as unknown as WorldState
+    const point = (stateId: string) =>
+      runEcon(state).marketResourcePrices[marketResourcePriceKey(stateId, 'grain')]?.history.at(-1)
+    expect(point('sr-0')?.nonFinalUse).toBe(7)
+    expect(point('sr-1')?.nonFinalUse ?? 0).toBe(0)
   })
 
   it('price history is capped at marketResourcePriceHistoryLimit', () => {
