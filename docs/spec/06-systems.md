@@ -1342,13 +1342,15 @@ drive を 0 にして抑止する。primary polity / house leader 不在は driv
 
 ### 6.28 TaxRevisionSystem（48週ごと）
 
-土地保有者 Polity が LandContract の税率を引き上げる。provinceRevoltSystem より前に実行し、税率↑ → unrest↑ → 叛乱の循環を形成する。
+上位の Polity（grantor）が、自国の国庫不足などを理由に、直属の下位契約の `taxRateToGrantor`（受け手が上位へ納める率）を引き上げる。provinceRevoltSystem より前に実行し、税率↑ → 反乱傾向↑ → 叛乱の循環を形成する。
+
+v0.70 で向きを直した。以前は受け手の国庫不足を理由に受け手自身の上納率を上げており、困窮した国ほど手取りが減っていた。
 
 v0.69: `termsProtectedUntilWeek` による保護期間中の契約は増税の対象にしない。
 
-対象: active Polity の terminal holding（commonwealth・nominal occupation 契約〔v0.53 で revolt_seizure 契約から置換。active revolt_independence default 紐付け〕・cooldown 中・active revolt_negotiation 対象を除外）。
+対象: active Polity が grantee である契約の子契約（`landContractIndex.byParent`）。末端の契約に限らず、中間領主との契約も含む。grantor を持たない root 契約は対象外（grantor か grantee が commonwealth の契約・nominal occupation 契約〔v0.53 で revolt_seizure 契約から置換。active revolt_independence default 紐付け〕・cooldown 中・active revolt_negotiation 対象を除外）。
 
-判断: increaseScore（treasury 不足・低 unrest・leader ambition・戦争中）vs avoidScore（高 unrest・recent revolt・高税率・leader caution/insight）で判定。上昇幅 +0.02〜0.05、`taxRevisionSystemMaxRate` でキャップ。`taxIncreaseCooldownUntilWeek` で連続増税を防止。
+判断: increaseScore（grantor の treasury 不足・低 unrest・grantor の leader ambition・戦争中）vs avoidScore（高 unrest・recent revolt・高税率・grantor の leader caution/insight）で判定。unrest と recent revolt は契約の holding のもの。上昇幅 +0.02〜0.05、`taxRevisionSystemMaxRate` でキャップ。`taxIncreaseCooldownUntilWeek` で連続増税を防止。
 
 ### 6.29 ProvinceRevoltSystem（12週ごと）
 

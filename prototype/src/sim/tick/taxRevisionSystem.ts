@@ -2,9 +2,10 @@ import type { TickContext } from './context'
 import type { PolityId, HoldingId, DiplomaticPlayId } from '../types/ids'
 import { randomFloat } from '../rng/rng'
 import { adjustLandContractTaxRate } from '../mutations/landContractMutations'
-import { getHoldingTerminalPolityId } from '../selectors/landContractSelectors'
 import { getPolityLeader } from '../selectors/officeSelectors'
 
+// 上位の国 (grantor) が、自国の国庫不足などを理由に、直属の下位契約の上納率を引き上げる。
+// v0.70: 以前は受け手の国庫不足で受け手自身の上納率を上げており、困窮した国ほど手取りが減っていた。
 export function runTaxRevisionSystem(ctx: TickContext): TickContext {
   const config = ctx.config
   if (!config.taxRevisionSystemEnabled) return ctx
@@ -36,18 +37,20 @@ export function runTaxRevisionSystem(ctx: TickContext): TickContext {
 
     const granteeContracts = nextState.landContractIndex.byGranteePolity[polityId] ?? []
 
-    for (const contractId of granteeContracts) {
+    for (const ownContractId of granteeContracts) {
+      // この国が土地を授けた相手との契約 (1 契約につき子は最大 1 つ)。上げるのはこの契約の上納率。
+      const contractId = nextState.landContractIndex.byParent[ownContractId]
+      if (!contractId) continue
       const contract = nextState.landContracts[contractId]
       if (!contract) continue
+      const grantee = nextState.polities[contract.granteePolityId]
+      if (!grantee || !grantee.active || grantee.kind === 'commonwealth') continue
       // v0.53: active LandContractDefault (revolt_independence 含む) がある契約は税改定対象外
       if (nextState.landContractDefaultIndex.byContract[contractId as string]) continue
 
       const holdingId = contract.holdingId
       if (!holdingId) continue
       if (activeRevoltHoldings.has(holdingId)) continue
-
-      const terminalPolityId = getHoldingTerminalPolityId(nextState, holdingId)
-      if (terminalPolityId !== polityId) continue
 
       if (
         contract.taxIncreaseCooldownUntilWeek !== undefined &&
