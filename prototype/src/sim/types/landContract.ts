@@ -29,6 +29,8 @@ export type LandContract = {
   lastTaxChangedWeek?: number
   previousTaxRate?: number
   taxIncreaseCooldownUntilWeek?: number
+  // v0.69: 上納拒否 (withhold) Project の終了後、次に起案できるようになる週
+  taxDefaultCooldownUntilWeek?: number
 }
 
 export type LandContractGrantor =
@@ -61,6 +63,8 @@ export type Holding = {
   //   除外する grace period の失効週。税制改定の termsProtectedUntilWeek (契約単位) と対称な
   //   holding 単位の保護。失敗した請求を毎年再生成する churn を抑える。
   landClaimProtectedUntilWeek?: number
+  // v0.69: 不動産収益の押領 Project の終了後、この holding で次に起案できるようになる週
+  realEstateSeizureCooldownUntilWeek?: number
 }
 
 export type HoldingTerminalPolityCache = Record<HoldingId, PolityId>

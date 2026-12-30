@@ -62,6 +62,14 @@ export function runProjectPreparationSystem(ctx: TickContext): TickContext {
     }
     if (hasActiveProject) continue
 
+    // v0.69: 押領の作業が先に終わっても、決着するまでは次の押領を準備しない
+    if (
+      aim.kind === 'seize_holding' &&
+      aim.target?.kind === 'holding' &&
+      ws.seizureProcessIndex.byHolding[aim.target.id as string]
+    )
+      continue
+
     // v0.27 §15: concurrent limit — same holdingId can have only 1 active develop_holding
     if (projectKind === 'develop_holding') {
       const holdingId = aim.target?.kind === 'holding' ? aim.target.id : undefined

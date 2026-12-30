@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { createRng } from '../rng/rng'
 import { defaultConfig } from '../config/defaultConfig'
 import { runFactionRecruitmentSystem } from './factionRecruitmentSystem'
+import { createFaction } from '../mutations/factionMutations'
+import { appointHoldingBailiff, vacateHoldingBailiff } from '../mutations/provinceOfficeMutations'
 import {
   createHouseId,
   createPersonId,
@@ -329,5 +331,59 @@ describe('runFactionRecruitmentSystem', () => {
     // Candidate should NOT be recruited (has active office)
     const membership = result.state.factionIndex.byMember[candidateId]
     expect(membership).toBeUndefined()
+  })
+})
+
+describe('勧誘の支払いと在職判定 (v0.69)', () => {
+  function addHouselessCandidate(state: WorldState, id: PersonId): WorldState {
+    const s = withPerson(state, id, {
+      nameKey: 'Candidate',
+      houseId: createHouseId('h', 99),
+      wealth: 50,
+      age: 25,
+      legacyPrestige: 10,
+    })
+    return makeHouseless(s, id)
+  }
+
+  it('先の派閥に加入した候補へ、後の派閥は支払わない', () => {
+    const { state, leaderId, polityId, houseId } = buildBaseState()
+    const leader2Id = createPersonId('pe', 1)
+    const candidateId = createPersonId('pe', 2)
+    let s = withPerson(state, leader2Id, { nameKey: 'Leader2', houseId, wealth: 1000 })
+    s = addHouselessCandidate(s, candidateId)
+    let ctx = makeCtx(s)
+    for (const id of [leaderId, leader2Id]) {
+      const made = createFaction(ctx, { leaderPersonId: id, polityId, week: s.absoluteWeek })
+      if (!made.ok) throw new Error('unexpected')
+      ctx = made.value.ctx
+    }
+
+    const result = runFactionRecruitmentSystem(ctx)
+
+    const recruited = result.events.filter((e) => e.type === 'PERSON_RECRUITED_TO_FACTION')
+    expect(recruited).toHaveLength(1)
+    const paid = [leaderId, leader2Id].filter((id) => result.state.persons[id]!.wealth < 1000)
+    expect(paid).toHaveLength(1)
+  })
+
+  it('在任中の代官は勧誘プールに入らない', () => {
+    const { state, leaderId, provinceId, polityId } = buildBaseState()
+    const bailiffId = createPersonId('pe', 1)
+    let s = addHouselessCandidate(state, bailiffId)
+    s = addFaction(s, createFactionId(0), leaderId).state
+    const holdingId = s.provinces[provinceId]!.holdingIds[0]!
+    s = vacateHoldingBailiff(s, holdingId)
+    s = appointHoldingBailiff(s, {
+      holdingId,
+      holderPersonId: bailiffId,
+      appointingPolityId: polityId,
+      week: s.absoluteWeek,
+    }).state
+
+    const result = runFactionRecruitmentSystem(makeCtx(s))
+
+    expect(result.state.factionIndex.byMember[bailiffId] ?? []).toEqual([])
+    expect(result.state.persons[bailiffId]?.idleSinceWeek).toBeUndefined()
   })
 })

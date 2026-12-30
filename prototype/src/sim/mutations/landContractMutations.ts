@@ -2,6 +2,7 @@ import type { WorldState } from '../types/world'
 import type { ProvinceId, PolityId, LandContractId, HoldingId } from '../types/ids'
 import type { LandContract, LandContractIndex, RootAuthorityId } from '../types/landContract'
 import { ROOT_WORLD } from '../types/landContract'
+import { getPolityTerritorialStatus } from '../types/polity'
 import { createLandContractId } from '../types/ids'
 import { clampTaxRate } from '../helpers/landContractHelpers'
 import type { TickContext } from '../tick/context'
@@ -355,6 +356,14 @@ export function planLandContractTransfer(
     return err({
       code: 'POLITY_NOT_FOUND',
       message: `planLandContractTransfer: target polity ${input.toPolityId} is missing or inactive`,
+    })
+  }
+  // v0.69: 称号だけの国は土地契約を持てない。渡しても直後に取り除かれ、土地が無主になる。
+  //   戦争・購入・割譲・押領のすべてがこの判定を通る。
+  if (getPolityTerritorialStatus(toPolity) === 'titular') {
+    return err({
+      code: 'INTEGRITY_VIOLATION',
+      message: `planLandContractTransfer: target polity ${input.toPolityId} is titular`,
     })
   }
   const chain = getHoldingLandContractChain(state, input.holdingId)

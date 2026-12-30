@@ -1,82 +1,15 @@
 import { Fragment, type ReactNode } from 'react'
 import type { EventEntityRef, EventMessageParams } from '@sim/types/event'
-import type { ClanId } from '@sim/types/ids'
-import type { WorldState } from '@sim/types/world'
 import { useRenderEventSegments } from '@/app/hooks/useRenderEvent'
 import { useEntityName } from '@/app/hooks/useEntityName'
-import {
-  getPolityShortName,
-  getHouseDisplayName,
-  getHoldingShortName,
-} from '@/app/hooks/entityNameHelpers'
-import { useSimulationStore, type EntityType } from '@/app/stores/simulationStore'
+import { useSimulationStore } from '@/app/stores/simulationStore'
+import { resolveEntityLink, type EntityLink } from '@/app/utils/entityLink'
 import { CHRONICLE_PALETTES, type ChronicleTone } from '@/app/theme/chronicle'
 
 // イベント本文を「素のテキスト + クリック可能なエンティティ参照」として描く共有コンポーネント。
 //   本文中の国名・家名・人名・地名等は、対応する entityRef があれば枠付きチップ (リンク) になる。
 //   本文に現れない参照 (会戦 ⚔・総大将など) は従来どおり末尾チップとして補う (重複は出さない)。
 //   EventLog (メイン日録) と ChronicleAnnal (国/家/個人の年代記) が共有する。
-
-type EntityLink = { id: string; type: EntityType; name: string }
-
-// entityRef を「detail window を開ける表示名つきリンク」に解決する (存在しない/window 無し → null)。
-//   インライン本文・末尾チップ双方がこの 1 箇所を使う (リンク可能種別の列挙を 1 本に集約)。
-//   war/faction/goal/aim/project 等は終結で消える・window が無い等の理由で null を返しリンク化しない。
-function resolveEntityLink(
-  state: WorldState,
-  resolveName: ReturnType<typeof useEntityName>,
-  ref: Pick<EventEntityRef, 'kind' | 'id'>,
-): EntityLink | null {
-  switch (ref.kind) {
-    case 'person': {
-      const p = state.persons[ref.id as keyof typeof state.persons]
-      return p
-        ? { id: ref.id, type: 'person', name: resolveName('person', p.nameKey, p.nameKey) }
-        : null
-    }
-    case 'house': {
-      const h = state.houses[ref.id as keyof typeof state.houses]
-      return h
-        ? { id: ref.id, type: 'house', name: getHouseDisplayName(resolveName, h, h.nameKey) }
-        : null
-    }
-    case 'polity': {
-      const pl = state.polities[ref.id as keyof typeof state.polities]
-      return pl
-        ? { id: ref.id, type: 'polity', name: getPolityShortName(state, resolveName, pl.id) }
-        : null
-    }
-    case 'province': {
-      const pr = state.provinces[ref.id as keyof typeof state.provinces]
-      return pr
-        ? { id: ref.id, type: 'province', name: resolveName('province', pr.nameKey, ref.id) }
-        : null
-    }
-    case 'holding': {
-      const ho = state.holdings[ref.id as keyof typeof state.holdings]
-      return ho
-        ? { id: ref.id, type: 'holding', name: getHoldingShortName(state, resolveName, ho.id) }
-        : null
-    }
-    case 'clan': {
-      const c = state.clans[ref.id as ClanId]
-      if (!c) return null
-      const nh = state.houses[c.nameSourceHouseId]
-      return { id: ref.id, type: 'clan', name: getHouseDisplayName(resolveName, nh, ref.id) }
-    }
-    case 'battleLog': {
-      const b = state.battleLogs[ref.id as keyof typeof state.battleLogs]
-      if (!b) return null
-      const prov = state.provinces[b.provinceId]
-      const place = prov
-        ? resolveName('province', prov.nameKey, b.provinceId)
-        : (b.provinceId as string)
-      return { id: ref.id, type: 'battleLog', name: `⚔ ${place}` }
-    }
-    default:
-      return null
-  }
-}
 
 // hover で鉄丹 (年見出しの朱) に変化させ「リンクである」ことを明示する (tone 別の rubric 色)。
 const HOVER_CLASS: Record<ChronicleTone, string> = {

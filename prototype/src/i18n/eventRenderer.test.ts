@@ -242,3 +242,48 @@ describe('v0.38 chronicle i18n keys resolve (battle narrative + category badge)'
     }
   })
 })
+
+// v0.69: goal/aim の kind ラベルは owner の「種別」で名前空間が決まる。家名・政体名の nameKey が
+//   領国名や人名に由来すると名前カテゴリからは種別が分からず、生の enum が出ていた。
+describe('eventRenderer goal/aim kind の owner 種別解決 (v0.69)', () => {
+  let ja: EventRenderer
+  beforeAll(async () => {
+    ja = await buildRenderer('ja')
+  })
+  const cases = [
+    { category: 'province', ownerKind: 'house', kind: 'expand_power_base', label: '勢力拡大' },
+    { category: 'city', ownerKind: 'house', kind: 'cultivate_prestige', label: '威信の涵養' },
+    { category: 'polity', ownerKind: 'house', kind: 'preserve_power_base', label: '勢力維持' },
+    { category: 'person', ownerKind: 'house', kind: 'consolidate_domain', label: '一円支配の確立' },
+  ] as const
+
+  it.each(cases)('$category 由来の家名でも $kind を翻訳する', (c) => {
+    const params: EventMessageParams = {
+      owner: { kind: 'name', category: c.category, key: 'x' },
+      kind: c.kind,
+    }
+    const refs = [{ kind: c.ownerKind, id: 'h-1', role: 'owner', nameKey: 'x' }]
+    const text = ja
+      .renderSegments('goal.created', params, refs)
+      .map((s) => s.text)
+      .join('')
+    expect(text).toContain(c.label)
+    expect(text).not.toContain(c.kind)
+    // refs を持たない経路 (CLI の render) でも生の enum を出さない
+    expect(ja.render('goal.created', params)).toContain(c.label)
+    expect(ja.render('goal.created', params, refs)).toContain(c.label)
+  })
+})
+
+describe('略奪イベントの損壊設備 (v0.69)', () => {
+  const params: EventMessageParams = {
+    damagedKinds: 'storage_infrastructure, irrigation_infrastructure',
+  }
+
+  it('損壊した設備の種別を翻訳して列挙する', async () => {
+    const ja = (await buildRenderer('ja')).render('supply.plunder', params)
+    expect(ja).toContain('貯蔵基盤、灌漑施設を損壊')
+    const en = (await buildRenderer('en')).render('supply.plunder', params)
+    expect(en).not.toContain('_infrastructure')
+  })
+})

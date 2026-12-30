@@ -15,6 +15,7 @@ import {
   getHoldingShortName,
 } from '@/app/hooks/entityNameHelpers'
 import { formatPolityRank } from '@/app/utils/format'
+import { resolveEnumLabel } from '@/app/utils/enumLabel'
 
 // 詳細パネル間の汎用ナビゲーション (openDetailWindow と同形)。ClickHandler (person/house/polity
 // のみ) では holding/province を扱えないため、Project 系では entityType を直接渡す。
@@ -127,25 +128,6 @@ function ProjectFieldValue({
 
   // number
   return <span className="text-gray-300">{formatNumberField(field.role, field.value, t)}</span>
-}
-
-function resolveEnumLabel(
-  enumNs: string,
-  value: string,
-  t: ReturnType<typeof useTranslation>['t'],
-): string {
-  switch (enumNs) {
-    case 'holdingImprovement':
-      return t(`detail.province.improvement_${value}`, { defaultValue: value })
-    case 'ability':
-      return t(`enum.ability.${value}`, { ns: 'events', defaultValue: value })
-    case 'pressureStance':
-      return t(`detail.play.stance_${value}`)
-    case 'politicalRightTarget':
-      return t(`detail.project.right_target.${value}`)
-    default:
-      return value
-  }
 }
 
 function formatNumberField(

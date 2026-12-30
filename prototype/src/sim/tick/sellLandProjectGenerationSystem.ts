@@ -5,7 +5,7 @@ import { nameParam, entityRef } from '../types/event'
 import { decisionSubjectKey } from '../types/goal'
 import type { WorldState } from '../types/world'
 import type { Project } from '../types/project'
-import type { EventId, ProjectId } from '../types/ids'
+import type { EventId, HoldingId, PolityId, ProjectId, ProvinceId } from '../types/ids'
 import { createProjectId } from '../types/ids'
 import { getPolityLeader } from '../selectors/officeSelectors'
 import { getPolityNameRefForEmit } from '../selectors/nameRefSelectors'
@@ -13,7 +13,22 @@ import { selectProjectSupervisor } from '../selectors/projectSelectors'
 import { findSellLandCandidates } from '../selectors/landPurchaseCandidates'
 import { addProjectToIndexMut, getProjectDeadlineWeeks } from '../mutations/projectMutations'
 import { getInitialProjectStageKey } from '../config/projectStageSequences'
-import { selectTargetHoldingInProvince } from '../selectors/landContractSelectors'
+import { getProvinceHoldings } from '../selectors/landContractSelectors'
+import { getClaimableHoldingOwner } from '../selectors/landClaimSelectors'
+
+function selectSellableHolding(
+  ws: WorldState,
+  provinceId: ProvinceId,
+  sellerPolityId: PolityId,
+  buyerPolityId: PolityId,
+): HoldingId | undefined {
+  let best: { id: HoldingId; weight: number } | undefined
+  for (const h of getProvinceHoldings(ws, provinceId)) {
+    if (getClaimableHoldingOwner(ws, buyerPolityId, h) !== sellerPolityId) continue
+    if (!best || h.weight > best.weight) best = h
+  }
+  return best?.id
+}
 
 export function runSellLandProjectGenerationSystem(ctx: TickContext): TickContext {
   const absoluteWeek = ctx.state.absoluteWeek
@@ -71,7 +86,9 @@ export function runSellLandProjectGenerationSystem(ctx: TickContext): TickContex
     const buyerPolityId = candidate.buyerPolityId
     const provinceId = candidate.provinceId
 
-    const holdingId = selectTargetHoldingInProvince(ws, provinceId)
+    // v0.69: 売り手が持ち、買い手へ移せる holding だけを売りに出す
+    //   (province 最大の holding は他国のものかもしれない)。
+    const holdingId = selectSellableHolding(ws, provinceId, sellerPolityId, buyerPolityId)
     if (!holdingId) continue
 
     const dedupeKey = `polity:${sellerPolityId}|${buyerPolityId}|${holdingId}`

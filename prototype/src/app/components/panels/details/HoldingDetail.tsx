@@ -1,3 +1,4 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import type { Holding } from '@/sim/types/landContract'
 import type { HoldingId } from '@/sim/types/ids'
 import type { PopType } from '@/sim/types/popGroup'
@@ -27,7 +28,6 @@ import {
   getHoldingDevelopment,
   conditionEffectiveness,
 } from '@sim/selectors/holdingImprovementSelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import { clamp100 } from '@sim/utils/math'
 import { PersonLink, HouseLink, PolityLink } from './shared/links'
 import { getHoldingBailiffPerson } from '@sim/selectors/provinceOfficeSelectors'
@@ -52,6 +52,7 @@ import { formatAmount, formatPopCount, formatPopFlow, formatPopDelta } from '@/a
 import { WEEKS_PER_YEAR } from '@sim/utils/timeUtils'
 import {
   getHoldingEmployedPopSize,
+  getHoldingFacilityEmployedPopSize,
   getHoldingUnemployedPopSize,
   getHoldingClassCapacity,
   getAssetPopTypeCapacity,
@@ -87,6 +88,7 @@ export function HoldingDetail({
   onRealEstateClick: (id: string) => void
   onMerchantCompanyClick: (id: string) => void
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   const currentState = session?.currentState
@@ -142,10 +144,9 @@ export function HoldingDetail({
         <div className="flex justify-between">
           <span className="text-gray-400">{t('detail.province.dev')}:</span>
           <span>
-            {(currentState
-              ? getHoldingDevelopment(currentState, defaultConfig, holding.id)
-              : 0
-            ).toFixed(1)}
+            {(currentState ? getHoldingDevelopment(currentState, config, holding.id) : 0).toFixed(
+              1,
+            )}
           </span>
         </div>
         <div className="flex justify-between">
@@ -165,7 +166,7 @@ export function HoldingDetail({
           const assets = assetIds
             .map((id) => currentState.realEstateAssets[id])
             .filter((a): a is NonNullable<typeof a> => a !== undefined)
-          const slotCap = defaultConfig.realEstateSlotCapacityBase[holding.kind] ?? 3
+          const slotCap = config.realEstateSlotCapacityBase[holding.kind] ?? 3
           const emptySlots = Math.max(0, slotCap - assets.length)
           if (assets.length === 0 && emptySlots === 0) return null
 
@@ -255,11 +256,7 @@ export function HoldingDetail({
                           {' — '}
                           {t('detail.realEstate.prescriptionRemaining', {
                             years: Math.floor(
-                              getSeizurePrescriptionRemainingYears(
-                                currentState,
-                                defaultConfig,
-                                seizure,
-                              ),
+                              getSeizurePrescriptionRemainingYears(currentState, config, seizure),
                             ),
                           })}
                         </div>
@@ -269,7 +266,7 @@ export function HoldingDetail({
                           (slot) => {
                             const assetCap = getAssetPopTypeCapacity(
                               currentState,
-                              defaultConfig,
+                              config,
                               asset.id,
                               slot.popType,
                             )
@@ -644,17 +641,17 @@ export function HoldingDetail({
                     defaultValue: imp.kind,
                   })
                   const flavorName = t(nameKey, { defaultValue: categoryName })
-                  const threshold = defaultConfig.facilityDisrepairThreshold
+                  const threshold = config.facilityDisrepairThreshold
                   const condition = clamp100(imp.condition)
                   const disrepaired = condition < threshold
                   const impDef = IMPROVEMENT_DEFINITIONS[imp.kind]
                   let effInfra = conditionEffectiveness(
                     imp.condition,
-                    defaultConfig.facilityDisrepairThreshold,
-                    defaultConfig.facilityDisrepairMinEffectiveness,
+                    config.facilityDisrepairThreshold,
+                    config.facilityDisrepairMinEffectiveness,
                   )
                   if (impDef.critical)
-                    effInfra = Math.max(effInfra, defaultConfig.criticalInfraMinEffectiveness)
+                    effInfra = Math.max(effInfra, config.criticalInfraMinEffectiveness)
                   return (
                     <div key={imp.id} className="rounded bg-gray-700 p-1.5 text-xs">
                       <div className="flex items-baseline justify-between">
@@ -1004,25 +1001,21 @@ export function HoldingDetail({
                 assignmentId &&
                 (() => {
                   const isPlaceholder = bailiff.kind === 'placeholder'
-                  const policy = getBailiffPolicy(currentState, defaultConfig, assignmentId)
+                  const policy = getBailiffPolicy(currentState, config, assignmentId)
                   const recentTaskStatus = getRecentBailiffRevenueTaskStatus(
                     currentState,
                     assignmentId,
                   )
                   const collectionEfficiency = getBailiffCollectionEfficiency(
                     currentState,
-                    defaultConfig,
+                    config,
                     assignmentId,
                     recentTaskStatus,
                   )
-                  const bailiffFeeRate = getBailiffFeeRate(
-                    currentState,
-                    defaultConfig,
-                    assignmentId,
-                  )
+                  const bailiffFeeRate = getBailiffFeeRate(currentState, config, assignmentId)
                   const burdenRate = computeBailiffBurdenRate(
                     collectionEfficiency,
-                    defaultConfig.collectionFrictionFactor,
+                    config.collectionFrictionFactor,
                   )
 
                   return (
@@ -1182,7 +1175,7 @@ export function HoldingDetail({
                               years: Math.floor(
                                 getDefaultPrescriptionRemainingYears(
                                   currentState,
-                                  defaultConfig,
+                                  config,
                                   linkDefault,
                                 ),
                               ),
@@ -1206,7 +1199,13 @@ export function HoldingDetail({
           />
           {(['lower', 'middle', 'upper'] as const).map((popClass) => {
             const empSize = getHoldingEmployedPopSize(currentState, holding.id, popClass)
-            const cap = getHoldingClassCapacity(currentState, defaultConfig, holding.id, popClass)
+            // v0.69: 職業枠は asset / improvement のみ。枠と並べる就業数も揃え、商会・兵舎は別掲する
+            const facilityEmp = getHoldingFacilityEmployedPopSize(
+              currentState,
+              holding.id,
+              popClass,
+            )
+            const cap = getHoldingClassCapacity(currentState, config, holding.id, popClass)
             const unempSize = getHoldingUnemployedPopSize(currentState, holding.id, popClass)
             if (empSize === 0 && unempSize === 0) return null
             return (
@@ -1225,8 +1224,14 @@ export function HoldingDetail({
                   </div>
                   <div className="flex justify-between">
                     <span>{t('detail.province.pop_employed')}:</span>
-                    <span>{formatPopCount(empSize)}</span>
+                    <span>{formatPopCount(facilityEmp)}</span>
                   </div>
+                  {empSize > facilityEmp && (
+                    <div className="flex justify-between">
+                      <span>{t('detail.holding.pop_employed_other')}:</span>
+                      <span>{formatPopCount(empSize - facilityEmp)}</span>
+                    </div>
+                  )}
                   {unempSize > 0 && (
                     <div className="flex justify-between">
                       <span className="text-yellow-400">

@@ -83,7 +83,7 @@ export function findSellLandCandidates(
         const price = Math.max(
           config.purchasePriceBase,
           config.purchasePriceBase +
-            getProvinceDevelopmentFromHoldings(state, sellerProvinceId) *
+            getProvinceDevelopmentFromHoldings(state, sellerProvinceId, config) *
               config.purchasePriceDevelopmentFactor,
         )
         if (buyer.treasury < price) continue

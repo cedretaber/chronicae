@@ -26,10 +26,11 @@ function useEventRenderer(): EventRenderer {
 export function useRenderEvent(): (event: {
   messageKey: string
   messageParams: EventMessageParams
+  entityRefs: readonly EventEntityRef[]
 }) => string {
   const renderer = useEventRenderer()
   return useMemo(
-    () => (event) => renderer.render(event.messageKey, event.messageParams),
+    () => (event) => renderer.render(event.messageKey, event.messageParams, event.entityRefs),
     [renderer],
   )
 }

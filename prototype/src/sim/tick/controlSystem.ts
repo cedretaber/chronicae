@@ -6,7 +6,7 @@ import {
   calcChancellorControlGrowthModifier,
   calcChancellorControlMaxBonus,
 } from '../selectors/personAbilityEffects'
-import { getProvinceTerminalPolityId } from '../selectors/landContractSelectors'
+import { getHoldingTerminalPolityId } from '../selectors/landContractSelectors'
 
 function bfs(
   startId: ProvinceId,
@@ -79,13 +79,15 @@ export function runControlSystem(ctx: TickContext): TickContext {
     for (const provinceId of Object.keys(provinces) as ProvinceId[]) {
       const province = provinces[provinceId]
       if (!province) continue
-      if (getProvinceTerminalPolityId(ctx.state, provinceId) !== polity.id) continue
 
       const dist = distMap.get(provinceId)
 
       for (const holdingId of province.holdingIds) {
         const holding = newHoldings[holdingId]
         if (!holding) continue
+        // v0.69: 1 つの province を複数の国が分け持つことがある。多数派の国の首都からの距離と能力を
+        //   他国の holding に当てないよう、holding ごとに持ち主を見る。
+        if (getHoldingTerminalPolityId(ctx.state, holdingId) !== polity.id) continue
         const current = holding.polityControl
 
         let newControl: number

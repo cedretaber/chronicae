@@ -112,7 +112,7 @@ export function runLandRevenueSystem(ctx: TickContext): TickContext {
       let holdingTaxable = 0
       if (snapshot) {
         for (const ar of snapshot.assetResults) {
-          // v0.58: 賃金 carve ＋ upper 配当 carve 後が owner/税/国庫の原資 (positiveNet を 1 箇所変える
+          // v0.58: 賃金 carve 後が owner/税/国庫の原資 (positiveNet を 1 箇所変える
           //   だけで owner income / holdingDue / taxable / 代官 / treasury すべてが carve 分縮む)。
           const positiveNet = Math.max(0, ar.netRevenue - ar.wageShare)
           if (positiveNet <= 0) continue
@@ -135,8 +135,8 @@ export function runLandRevenueSystem(ctx: TickContext): TickContext {
         }
       }
       // v0.58: POP 資産課税 — lower/middle の money(per-capita floor 超過分)に月次課税し、land 税と同じ
-      //   holding 収入(holdingTaxable)へ合流させる。実徴収は下の代官 collectionFraction(能力反映)で割引き、
-      //   POP からの burn は「実際に徴収された分」だけにする(uncollected は POP 手元に残し money を消さない)。
+      //   holding 収入(holdingTaxable)へ合流させる。POP からは名目額を全額 burn する。代官の
+      //   collectionEfficiency で目減りした分は国庫にも届かず消える(徴税の損耗。死蔵 money の sink を兼ねる)。
       //   upper は除外(死蔵は将来 Project 出資)・floor 以下の貧困層は非課税(累進)。
       const popTaxRate = ctx.config.popWealthTaxRate
       const popTaxByPop = new Map<PopGroupId, number>()

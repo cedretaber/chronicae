@@ -223,7 +223,11 @@ export function movePopEmploymentMut(
     throw new Error(`movePopEmploymentMut: invalid input`)
   }
 
-  const moveSize = Math.min(input.size, source.size)
+  // v0.69: 残りが sliver (epsilon 以下) になるなら丸ごと移す (movePopSizeToKeyMut と同じ規約)。
+  //   以前は残量ごと source を削除しており、雇用の付け替えのたびに端数の人口が失われていた。
+  const requested = Math.min(input.size, source.size)
+  const moveSize =
+    source.size - requested <= POP_MOBILITY_SOURCE_FLOOR_DEFAULT ? source.size : requested
 
   // v0.58: money は extensive。移送 size 比で按分 (per-capita 保存)。inheritFrom の { ...source } は
   //   source.money を全額コピーするため、必ず比例分で上書きしないと merge で money が複製される。
@@ -243,8 +247,8 @@ export function movePopEmploymentMut(
   if (!updatedSource) return targetPopId
 
   const remainingSize = updatedSource.size - moveSize
-  if (remainingSize <= 0.01) {
-    // 残量が sliver。moveSize≈source.size なので movedMoney≈全額。微小残 money は許容 burn。
+  if (remainingSize <= POP_MOBILITY_SOURCE_FLOOR_DEFAULT) {
+    // sliver bump で moveSize=source.size となり、人口も money も全量移送済み。
     removePopGroupMut(ws, input.sourcePopId)
   } else {
     // v0.58: 残量から移送分 money を減算 (per-capita 保存)。

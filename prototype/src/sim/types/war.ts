@@ -7,6 +7,7 @@ import type {
   LandContractDefaultId,
   PersonId,
   SeizureProcessId,
+  AimId,
 } from './ids'
 import type { OrganizationRef } from './office'
 
@@ -169,6 +170,12 @@ export type War = {
    * この ID が state.diplomaticPlays に存在しないことを許容する (§5.1 / §14.6)。
    */
   originDiplomaticPlayId?: DiplomaticPlayId
+
+  /**
+   * v0.69: この戦争の元になった aim (weak reference)。
+   * 元 play は開戦と同時に消えるため、終戦時に勝敗を aim へ反映できるよう写しておく。
+   */
+  aimId?: AimId
 
   status: WarStatus
 

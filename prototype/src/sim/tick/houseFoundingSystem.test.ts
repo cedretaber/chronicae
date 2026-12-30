@@ -347,3 +347,29 @@ describe('runHouseFoundingSystem', () => {
     }
   })
 })
+
+describe('創設者家族の年齢 (v0.69)', () => {
+  it('子は両親どちらから見ても 16 歳以上年下になる', () => {
+    let childCount = 0
+    for (let seed = 0; seed < 40; seed++) {
+      const pid = createPersonId('pe', 10)
+      let s = addHouselessPerson(makeBaseState(), pid, { wealth: 200 })
+      s = { ...s, persons: { ...s.persons, [pid]: { ...s.persons[pid]!, age: 40 } } }
+      const ctx = makeCtx(s, {
+        founderFamilyGenerationEnabled: true,
+        founderSpouseChanceMid: 1.0,
+        founderChildBaseChance: 1.0,
+      })
+      const result = runHouseFoundingSystem({ ...ctx, rng: createRng(`family-${seed}`) })
+      const persons = result.state.persons
+      const founder = persons[pid]!
+      const spouse = persons[founder.spouseId!]!
+      for (const childId of founder.childIds) {
+        childCount++
+        const child = persons[childId]!
+        expect(child.age).toBeLessThanOrEqual(Math.min(founder.age, spouse.age) - 16)
+      }
+    }
+    expect(childCount).toBeGreaterThan(0)
+  })
+})

@@ -505,7 +505,7 @@
 | unemployedGrowthModifierByClass | {peasants:0.6,townsmen:0.5,nobles:0.7} | 未就業（employed=false）POP の成長率倍率 |
 | initialPopFillRatioMin | 70 | 初期 POP 充填率の下限（%） |
 | initialPopFillRatioMax | 95 | 初期 POP 充填率の上限（%） |
-| popSizeEpsilon | 0.01 | 未就業（employed=false）POP がこのサイズ以下で削除 |
+| popSizeEpsilon | 0.01 | このサイズ以下の POP を同 holding・同職種の POP へ合流させる（v0.69。合流先が無ければ削除） |
 | **POP 転職・移住（v0.56、§6.3b）** | | |
 | popMobilityMinMoveAmount | 0.01 | これ未満の移動は行わない（snapshot を微小移動で汚さない） |
 | popMobilityTopMovementLimit | 4000 | snapshot topMovements の上限件数。**store-all 相当の高い safety cap**（draft 初期値 20 から引き上げ — per-Holding/per-POP の drill-down 再構成のため。毎月上書きで累積しない） |
@@ -989,6 +989,7 @@
 | personAimDeadlineObtainOffice | 96 | obtain_office Aim の期限（週） |
 | personAimDeadlineRetainOffice | 48 | retain_office Aim の期限（週） |
 | personAimDeadlineDefault | 96 | Aim のデフォルト期限（週） |
+| personAimTaskRetryCooldownWeeks | 4 | v0.69: 失敗した人物 Task を同じ種類でやり直すまでの待機週数 |
 | wealthAccumulationThreshold | 50 | wealth 蓄積 Aim の判定閾値 |
 | goalProgressOnPersonAimSucceeded | 15 | Person Aim 成功時の Goal progress 増分 |
 | goalProgressOnPersonAimFailed | -5 | Person Aim 失敗時の Goal progress 変化 |
@@ -1099,8 +1100,8 @@
 | landContractDefaultPrescriptionYears | 20 | LandContractDefault の時効年数（経過で legalized → chain 正規化） |
 | realEstateSeizureOpportunityThreshold | 40 | seize_real_estate_income Aim 候補化の opportunity score 閾値 |
 | landContractDefaultOpportunityThreshold | 40 | withhold_land_contract_tax Aim 候補化の opportunity score 閾値 |
-| seizureProjectCooldownWeeks | 96 | seize Project terminal 後の同 holding 再起案待機週数（2 年） |
-| landContractDefaultProjectCooldownWeeks | 96 | withhold Project terminal 後の再起案待機週数（2 年） |
+| seizureProjectCooldownWeeks | 96 | seize_real_estate_income Project が completed / failed になった後、同じ holding で再起案できるまでの週数（2 年。v0.69 で実装）|
+| landContractDefaultProjectCooldownWeeks | 96 | withhold_land_contract_tax Project が completed / failed になった後、同じ契約で再起案できるまでの週数（2 年。v0.69 で実装）|
 | enforceObligationProjectCooldownWeeks | 96 | enforce_obligation 再起案 cooldown（entity.nextEnforceAllowedWeek 起点。2 年） |
 | revoltOccupationNominalTaxRate | 0.5 | 反乱占拠の nominal occupation contract の名目税率。active default 中は LandRevenue 上 実効 0 に上書き（実徴収はゼロ）。terminal-holder 意味論維持・非 root tax-0 invariant 回避のための構造値 |
 | violenceOpportunityMilitaryAdvantageWeight | 0.1 | opportunity score: 軍事優勢項の重み（withhold は ownPower − grantorPower×factor） |
@@ -1145,7 +1146,7 @@
 |------|---|---|------|
 | `wageRoleWeightByRole` | `{primary:1.0, skilled:1.4, throughput:0.6}` | **削除** | 職能別賃金重みを廃止 |
 | `wageStratumMultiplier` | — | `{lower:1.0, middle:1.5}` | 階層別賃金勾配。同一 employer 内で lower:middle = 1:1.5 の per-capita 賃金比 |
-| `upperDividendShareOfNetRevenue` | 0.03 (asset netRevenue から carve) | 0.03 (**holding 収入から carve に移設**) | upper 配当の原資を asset 収益から landRevenueSystem の collected に変更。代官手数料の前に取る |
+| `upperDividendShareOfNetRevenue` | 0.03 (asset netRevenue から carve) | **0.20** (**holding 収入から carve に移設**。v0.65 で 0.03 → 0.20) | upper 配当の原資を asset 収益から landRevenueSystem の collected に変更。代官手数料の前に取る |
 
 ### v0.64 連隊・兵舎・POP 接続 — config 追加
 
@@ -1181,3 +1182,9 @@
 | `aggressiveExpansionAmbitionWeight` | 20 | 攻撃的拡張: 指導者の野心の重み |
 | `aggressiveExpansionClaimBonus` | 15 | 攻撃的拡張: 請求権 1 件あたりの加点 |
 | `aggressiveExpansionMilitaryThreshold` | 1.5 | 攻撃的拡張: 強い軍事優位とみなす軍事力比 |
+
+### v0.69 商会本店のレベル上限 — config 追加
+
+| 項目 | 値 | 説明 |
+|------|---|------|
+| `merchantHeadquartersMaxLevel` | 4 | 商会本店レベルの上限。交易路レベルの上限も兼ねるため `tradeRouteThroughputByLevel` の最大レベルに揃える |

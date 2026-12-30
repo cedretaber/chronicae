@@ -65,11 +65,12 @@ export function checkResourceEconomy(
       }
     }
     for (const point of record.history) {
-      // 非負検査 (sellOrders/buyOrders/producerRevenue/consumerCost/price)。
+      // 非負検査 (sellOrders/buyOrders/nonFinalUse/producerRevenue/consumerCost/price)。
       const vals: [string, number][] = [
         ['price', point.price],
         ['sellOrders', point.sellOrders],
         ['buyOrders', point.buyOrders],
+        ['nonFinalUse', point.nonFinalUse],
         ['producerRevenue', point.producerRevenue],
         ['consumerCost', point.consumerCost],
       ]

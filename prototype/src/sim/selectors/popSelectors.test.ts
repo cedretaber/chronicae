@@ -8,6 +8,8 @@ import {
   getPerCapitaFoodNeed,
   getStateFoodRequirement,
   hasEmploymentSlack,
+  hasCapacityPressure,
+  getHoldingClassCapacity,
   getHoldingPopTypeCapacity,
   getWorkplacePopTypeCapacity,
   getWorkplaceEmployedPopSizeByType,
@@ -16,7 +18,7 @@ import {
 } from './popSelectors'
 import { defaultConfig } from '../config/defaultConfig'
 import { marketResourcePriceKey } from '../types/resourceEconomy'
-import { createRealEstateAssetId } from '../types/ids'
+import { createRealEstateAssetId, createMerchantCompanyEstablishmentId } from '../types/ids'
 import type { MarketResourcePriceState } from '../types/resourceEconomy'
 import type { PopGroup } from '../types/popGroup'
 import type { WorldState } from '../types/world'
@@ -63,6 +65,7 @@ function withFoodSupply(
   state: WorldState,
   stateId: string,
   supplies: Partial<Record<ResourceKind, number>>,
+  nonFinal: Partial<Record<ResourceKind, number>> = {},
 ): WorldState {
   const prices = { ...state.marketResourcePrices }
   for (const [resource, sell] of Object.entries(supplies) as [ResourceKind, number][]) {
@@ -77,6 +80,7 @@ function withFoodSupply(
           week: 1,
           price: 1,
           sellOrders: sell,
+          nonFinalUse: nonFinal[resource] ?? 0,
           buyOrders: 0,
           producerRevenue: 0,
           consumerCost: 0,
@@ -97,6 +101,16 @@ describe('food-based carrying capacity', () => {
     // grain(value 1.0) 200 + smoked_fish(value 1.5) 100 + beer(食料でない) 999
     s = withFoodSupply(s, 'sr-0', { grain: 200, smoked_fish: 100, beer: 999 })
     expect(getStateFoodSupply(s, 'sr-0' as StateRegionId)).toBeCloseTo(200 * 1.0 + 100 * 1.5, 3)
+  })
+
+  it('v0.69: 加工原料と輸出に回った分は食料供給に数えない (下限 0)', () => {
+    const s = withFoodSupply(
+      makeEmptyV016State(),
+      'sr-0',
+      { grain: 200, smoked_fish: 100 },
+      { grain: 50, smoked_fish: 120 },
+    )
+    expect(getStateFoodSupply(s, 'sr-0' as StateRegionId)).toBeCloseTo(150, 3)
   })
 
   it('getPerCapitaFoodNeed は food カテゴリの profile×tierScale の和 (stratum 別 tier)', () => {
@@ -358,5 +372,45 @@ describe('v0.63 per-employer capacity selectors (Task 3)', () => {
     expect(findBoundPop(s, holdingId, impRef, 'laborers')).toBe(popId)
     // 不一致なら undefined
     expect(findBoundPop(s, holdingId, impRef, 'nobles')).toBeUndefined()
+  })
+})
+
+describe('v0.69 hasCapacityPressure は asset/improvement の雇用だけを class 容量と比べる', () => {
+  function cityWithLaborers(bind: 'merchant' | 'improvement'): WorldState {
+    let state = makeEmptyV016State()
+    state = withProvince(state, 'pr-0' as ProvinceId, {})
+    const hd = Object.keys(state.holdings)[0] as HoldingId
+    const impId = state.holdingImprovementIndex.byHolding[hd as string]![0]!
+    const popClass = (['lower', 'middle', 'upper'] as const).find(
+      (c) => getHoldingClassCapacity(state, defaultConfig, hd, c) > 0,
+    )!
+    const cap = getHoldingClassCapacity(state, defaultConfig, hd, popClass)
+    state = withPop(state, hd, popClass, cap)
+    const popId = state.popIndex.byHolding[hd]![0]!
+    const pop = state.popGroups[popId]!
+    return {
+      ...state,
+      popGroups: {
+        ...state.popGroups,
+        [popId]: {
+          ...pop,
+          employerId:
+            bind === 'merchant'
+              ? { kind: 'merchant', id: createMerchantCompanyEstablishmentId(0) }
+              : { kind: 'improvement', id: impId },
+        },
+      },
+    }
+  }
+  const hdOf = (state: WorldState) => Object.keys(state.holdings)[0] as HoldingId
+
+  it('商会の雇用だけで枠ぶん埋まっていても満員とみなさない', () => {
+    const state = cityWithLaborers('merchant')
+    expect(hasCapacityPressure(state, defaultConfig, hdOf(state))).toBe(false)
+  })
+
+  it('施設の雇用で枠が埋まれば満員', () => {
+    const state = cityWithLaborers('improvement')
+    expect(hasCapacityPressure(state, defaultConfig, hdOf(state))).toBe(true)
   })
 })

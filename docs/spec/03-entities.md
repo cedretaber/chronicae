@@ -89,6 +89,7 @@ type Holding = {
   weight: number          // > 0  (v0.59: landQuality 廃止)
   lastRevoltSuppressedWeek?: number  // この Holding の叛乱を最後に鎮圧した absoluteWeek（cooldown 入力）
   lastRevoltSettledWeek?: number     // この Holding の叛乱を最後に和解・決着させた absoluteWeek（cooldown 入力）
+  realEstateSeizureCooldownUntilWeek?: number  // v0.69: この週まで不動産収益の押領を起案しない
 }
 ```
 
@@ -221,7 +222,7 @@ type PopGroup = {
 PopGroup の構造:
 - PopGroup は Province ではなく **Holding** に所属する
 - **v0.63**: `employerId` により勤務先を表現する。`employerId === null` は失業 POP（雇用枠からあぶれた POP）。`employerId !== null` は特定の雇用主 (不動産/施設/商会店舗) に紐付いた POP
-- 失業 POP (`employerId === null`) は size が `popSizeEpsilon` 以下で削除される
+- 失業 POP (`employerId === null`) は size が `popSizeEpsilon` 以下になると同 holding・同職種の POP へ合流する（v0.69。合流先が無ければ削除）
 - 同一 merge key (`holdingId + popType + employerId`) の POP は原則 1 つに統合される（v0.63: merge key の `employed:boolean` を `employerId: WorkplaceRef|null` に置換。`class` は `popType` から導出されるため merge key から除外）
 - 自然増は勤務先の POP にそのまま加算され、雇用枠を超えた分は `employmentRebalanceSystem` が失業化する
 - 転職・移住は失業着地 (`employerId: null`) し、`employmentRebalanceSystem` が雇用先を確定する
@@ -537,7 +538,7 @@ type Polity = {
 - `ownerHouseId`: その Polity を家産的に保有する House の id。Rebel Polity / commonwealth では `undefined`
 - `kind`: 'commonwealth' は `ownerHouseId === undefined` を恒常状態として維持する Polity の標識。`createNegotiatingCommonwealth` で 'commonwealth' を set し、`polityOwnerConsistencySystem` / `successionSystem` / `organizationConsistencySystem` 等は commonwealth を skip / 特別扱いする
 - `origin`: Polity の成立由来。`worldgen`（初期生成）/ `popular_revolt`（民衆叛乱で新設）/ `regime_changed_by_popular_revolt`（民衆叛乱で既存政体が交代）の 3 variant
-- `revoltState`: 民衆叛乱政体のみが持つ進行段階。`negotiating`（外交劇で交渉中）/ `revolting`（蜂起中。War と seize 契約を保持）/ `established`（確立済み）
+- `revoltState`: 民衆叛乱政体のみが持つ進行段階。`negotiating`（外交劇で交渉中）/ `revolting`（蜂起中。War と seize 契約を保持）/ `established`（確立済み）。土地 0 で存続できるのは `negotiating` / `revolting` のみ（v0.69）
 - `rank`: 1 (帝国) / 2 (王国) / 3 (公爵領) / 4 (伯爵領) / 5 (反乱領)。LandContract chain の rank 不変条件と戦争 case 分岐で機能する
 - `legitimacy`・`stability` フィールドは持たず、セレクターで動的計算（§4.5 参照）
 - `adminPower` はキャッシュ値として維持。毎年 GovernanceSystem が `getPolityAdminPower` で再計算（§4.5 / §6.34 参照）
@@ -576,6 +577,7 @@ type House = {
   kind?: HouseKind           // AnonymousHouse 廃止後は実質未使用
   memberIds: PersonId[]      // 生存中のメンバー
   deceasedMemberIds: PersonId[]  // 死亡したメンバー（家系の歴史記録）
+  lastDeceasedLeaderId?: PersonId // 直近に在任のまま死亡した当主。継承の血統スコアの基準（v0.69、§6.11）
   founderId?: PersonId       // 家の創設者
   parentHouseId?: HouseId    // 分裂元の家
   cadetHouseIds: HouseId[]   // 分裂で生まれた傍系家のリスト
@@ -642,7 +644,7 @@ type PersonBackgroundOccupation =
   | 'adventurer' | 'merchant' | 'scholar' | 'mercenary' | 'scribe'
   | 'priest' | 'physician' | 'jurist' | 'wanderer'
 
-type DeathCircumstance = 'natural' | 'faded_from_history'
+type DeathCircumstance = 'natural' | 'faded_from_history' | 'executed'  // executed: v0.69
 
 type Person = {
   id: PersonId
@@ -669,7 +671,7 @@ type Person = {
   wealth: number            // >= 0（個人資産。死亡時に EstateSettlementSystem が分配）
   attitudes: AttitudeMap    // 対 Polity / House / Person への態度
   occupation?: PersonBackgroundOccupation  // 無家人物の背景職業（9 種）
-  deathCircumstance?: DeathCircumstance     // 死因種別（natural / faded_from_history）
+  deathCircumstance?: DeathCircumstance     // 死因種別（natural / faded_from_history / executed）
   lastHouseTransferYear?: number            // 最後に家を移籍した年
   idleSinceWeek?: number                     // 派閥拡大 WI-2: 無役待機開始週（着任で undefined）
   geniusType?: GeniusType                   // v0.45 天才の型（undefined = 通常人物）
@@ -678,7 +680,7 @@ type Person = {
 
 - `lifeStage`（required）: `'childhood' | 'adolescence' | 'young_adulthood' | 'mature_adulthood' | 'old_age'` の union。生成時は `deriveLifeStageFromAge(age, config)` で `config.lifeStageTransitionAges[*].standardAge` から初期値を導出（純関数）。出生児は `'childhood'`、placeholder は `'mature_adulthood'` 固定。ゲーム中の遷移は LifeStageProgressionSystem が年次・一方向で行う（逆行しない）。`LIFE_STAGE_ORDER` と `isLifeStageAtLeast(stage, threshold)` で順序比較する（成人相当判定 = `young_adulthood` 以降）。詳細は §6 / §10 参照
 - `occupation`: 無家人物の背景職業。`PersonBackgroundOccupation`（adventurer / merchant / scholar / mercenary / scribe / priest / physician / jurist / wanderer の 9 種）
-- `deathCircumstance`: 死亡種別。`'natural'`（通常死）/ `'faded_from_history'`（歴史から消える形での退場）
+- `deathCircumstance`: 死亡種別。`'natural'`（通常死）/ `'faded_from_history'`（歴史から消える形での退場）/ `'executed'`（反乱の首謀者の処刑・v0.69）
 - `geniusType`（v0.45）: `'commander'`（名将）/ `'chancellor'`（名宰相）/ `'universal'`（万能）。人物生成時の低確率ロールで決まり、対応能力の天賦と初期値が引き上がる（§6.67 参照）。原則不変
 - `spouseId`: 生存中の配偶者のみを指す。配偶者が死亡した場合は `undefined` に戻る（`markPersonDead`→`clearSpouse`）。これにより残された側は再婚できる
 - `formerSpouseIds`: 死別した過去の配偶者を双方向に記録する（`markPersonDead` が `clearSpouse` 後に `recordFormerSpouse` で双方へ追加）。`spouseId` が消えても「元配偶者だった」関係を保持し、家系図（§11）で子のいない夫婦も再構成・隣接表示できる。再婚で複数記録されうる。婚姻の成立/解消そのものは `spouseId` が担い、これは履歴フィールド
@@ -898,6 +900,7 @@ type LandContract = {
   lastTaxChangedWeek?: number        // 最後に税率を変更した absoluteWeek
   previousTaxRate?: number           // 直前の税率（変更前の値）
   taxIncreaseCooldownUntilWeek?: number  // この週まで税率引き上げを禁止
+  taxDefaultCooldownUntilWeek?: number  // v0.69: この週まで上納拒否を起案しない
 }
 ```
 
@@ -1205,6 +1208,7 @@ type WarSideSupplyState = {
 type War = {
   id: WarId
   originDiplomaticPlayId?: DiplomaticPlayId  // weak ref（元 play は cleanup 済みでも可。§14 / IntegrityCheck）
+  aimId?: AimId  // v0.69: 元 play の aim（weak ref）。終戦時に勝敗を Aim へ反映する（§6.59）
   status: WarStatus
   attacker: WarSide
   defender: WarSide
@@ -1644,6 +1648,7 @@ type Aim = {
   activeDiplomaticPlayId?: DiplomaticPlayId
   activeTaskId?: TaskId
   waitingFor?: TaskTargetRef
+  taskRetry?: { taskKind: TaskKind; notBeforeWeek: number }  // v0.69: 失敗した人物 Task のやり直し予定
   waitingReasonKey?: string
   blockedReasonKey?: string
   nextReviewWeek?: number
@@ -1892,6 +1897,7 @@ type ProjectKind =
 type ProjectTerminalReason =
   | 'completed' | 'deadline_expired' | 'stage_attempts_exceeded' | 'budget_exhausted'
   | 'duplicate_play' | 'opponent_too_strong' | 'no_supervisor'
+  | 'target_unavailable' | 'beneficiary_dead'  // v0.69: 前提の恒久的な喪失 / 運動の推薦対象の死亡
   | 'owner_inactive' | 'aim_terminal' | 'play_terminal'
   | 'funding_failed'   // v0.60: 資金集めラウンドが最小回収を満たせず頓挫 (§6.38)
   // （他に obligation_terminal / owner_titularized / target_destroyed / target_repaired 等が実装に存在）
@@ -2170,7 +2176,7 @@ type WorldState = {
 
 **v0.62 外部化**: Chronicle は `WorldState` から完全に分離され、外部ストレージに書き出される（fire-and-forget）。sim は `ChronicleWriter` interface を通じて append するのみで、読み返さない。RNG 非消費の純粋 projection。
 
-- **CLI**: JSONL ファイル (`chronicle-{timestamp}-seed{N}.jsonl`) に同期書き出し。`--no-chronicle` で抑止、`--chronicle-dir`/`--chronicle-tag` で出力先・接尾辞を指定可。
+- **CLI**: JSONL ファイル (`chronicle-{timestamp}-seed{N}.jsonl`) に同期書き出し。timestamp は秒単位で、同名のファイルがあれば連番を付け、上書きしない（v0.69）。`--no-chronicle` で抑止、`--chronicle-dir`/`--chronicle-tag` で出力先・接尾辞を指定可。
 - **Browser**: IndexedDB (`chronicae-chronicle` DB) にバッチ書き出し（300ms タイマー flush）。worldgen 時に `clear()` で前回データを破棄。entity 別クエリは `entityRefs` の kind 別 multiEntry index 経由。
 - **旧 `chronicleEntries` / `chronicleIndex` / `nextChronicleEntryId`** は `WorldState` から削除。`maxChronicleEvents` config も削除。integrity check の chronicle 双方向検査も削除。
 

@@ -26,6 +26,24 @@ const PERSON_AIM_KINDS: readonly PersonAimKind[] = [
   'support_organization_aim',
 ]
 
+// v0.69: obtain_office の達成条件。目標の役職に実際に就いているか。
+export function isTargetOfficeHeld(
+  state: WorldState,
+  personId: PersonId,
+  target: EntityRef | undefined,
+): boolean {
+  if (target?.kind !== 'office') return false
+  return (state.officeIndex.byHolderPerson[personId as string] ?? []).some((assignmentId) => {
+    const office = state.officeAssignments[assignmentId]
+    return (
+      office?.active === true &&
+      office.organization.kind === target.organization.kind &&
+      (office.organization.id as string) === (target.organization.id as string) &&
+      office.role === target.role
+    )
+  })
+}
+
 export function scorePersonAimKind(
   state: WorldState,
   config: SimulationConfig,
@@ -122,7 +140,8 @@ export function scorePersonAimKind(
         } else {
           score += person.traits.ambition * 10
         }
-        if (!person.houseId) break
+        // v0.69: 就任を達成条件にしたため、目指す役職を決められない無家人物は候補にしない
+        if (!person.houseId) continue
         // Find a target office - pick a random available role from house or polity
         // Simple: target the person's house, pick the first non-leader role not held
         {

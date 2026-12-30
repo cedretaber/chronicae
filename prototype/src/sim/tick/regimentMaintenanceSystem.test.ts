@@ -4,11 +4,16 @@ import { createTickContext } from './context'
 import { createRng } from '../rng/rng'
 import { defaultConfig } from '../config/defaultConfig'
 import { runRegimentMaintenanceSystem } from './regimentMaintenanceSystem'
-import { createRegimentWithBarracksMut, mobilizeRegimentMut } from '../mutations/regimentMutations'
+import {
+  createRegimentWithBarracksMut,
+  destroyRegimentMut,
+  mobilizeRegimentMut,
+} from '../mutations/regimentMutations'
+import type { PopGroup } from '../types/popGroup'
 import { organizationKey } from '../selectors/organizationSelectors'
 import type { WorldState } from '../types/world'
 import type { War } from '../types/war'
-import type { PolityId, HoldingId, WarId, ProvinceId } from '../types/ids'
+import type { PolityId, HoldingId, WarId, ProvinceId, PopGroupId } from '../types/ids'
 
 // v0.36 §14 RegimentMaintenanceSystem の単体テスト。
 //   demobilize / owner inactive disband / homeHolding missing disband / §14.6 owner 付け替え。
@@ -159,6 +164,48 @@ describe('RegimentMaintenanceSystem §14.6 owner 付け替え (advisor 強制ケ
     const rr = next.regiments[r.id]!
     expect(rr.owner).toEqual({ kind: 'polity', id: PO2 }) // 先に付け替え
     expect(rr.status).toBe('disbanded') // 直後に inactive 判定で disband
+  })
+})
+
+describe('RegimentMaintenanceSystem v0.69', () => {
+  it('壊滅した連隊の owner も付け替える', () => {
+    let state = makeEmptyV016State()
+    state = withPolity(state, PO1)
+    state = withPolity(state, PO2)
+    state = withHolding(state, HL1, PR1)
+    state.holdingTerminalPolityCache[HL1] = PO2
+    const r = addRegiment(state, { owner: PO1, holdingId: HL1 })
+    destroyRegimentMut(state, r.id, 0)
+    const next = runRegimentMaintenanceSystem(ctx(state)).state
+    expect(next.regiments[r.id]).toMatchObject({
+      status: 'destroyed',
+      owner: { kind: 'polity', id: PO2 },
+    })
+  })
+
+  it('解散で兵舎の POP を解雇しても、入力 state の POP は変わらない', () => {
+    let state = makeEmptyV016State()
+    state = withPolity(state, PO1, { active: false })
+    state = withHolding(state, HL1, PR1)
+    state.holdingTerminalPolityCache[HL1] = PO1
+    const r = addRegiment(state, { owner: PO1, holdingId: HL1 })
+    const pop: PopGroup = {
+      id: 'pg-1' as PopGroupId,
+      holdingId: HL1,
+      class: 'lower',
+      popType: 'peasants',
+      employerId: { kind: 'barracks', id: r.barracksId },
+      size: 100,
+      unrest: 0,
+      attitudes: {},
+      money: 0,
+      needSatisfaction: 50,
+    }
+    state.popGroups[pop.id] = pop
+    state.popIndex.byHolding[HL1] = [pop.id]
+    const next = runRegimentMaintenanceSystem(ctx(state)).state
+    expect(Object.values(next.popGroups).map((p) => p.employerId)).toEqual([null])
+    expect(state.popGroups).toEqual({ [pop.id]: pop })
   })
 })
 

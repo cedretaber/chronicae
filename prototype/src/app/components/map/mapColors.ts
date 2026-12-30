@@ -15,7 +15,7 @@ import {
 } from '@sim/selectors/landContractSelectors'
 import { getProvinceUnrest } from '@sim/selectors/popSelectors'
 import { getActorInfluenceInPolity } from '@sim/selectors/influenceSelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
+import type { SimulationConfig } from '@sim/config/defaultConfig'
 
 /** color map に該当 id が無い / id 自体が無い場合のフォールバック色。 */
 export const FALLBACK_COLOR = '#888'
@@ -66,6 +66,7 @@ export function computeProvinceColor(
   mapView: MapView,
   polityColorMap: Record<string, string>,
   houseColorMap: Record<string, string>,
+  config: SimulationConfig,
 ): { fill: string; opacity: number } {
   const terminalPolityId = getProvinceTerminalPolityId(world, provinceId)
   if (mapView === 'terminal') {
@@ -87,10 +88,10 @@ export function computeProvinceColor(
     const fill = resolveColor(polityColorMap, terminalPolityId)
     const ownerHouseId = getProvinceEffectiveOwnerHouseId(world, provinceId)
     if (terminalPolityId && ownerHouseId) {
-      // v0.42 §16.4: share% → influence% (UI 表示は defaultConfig 係数で十分)
+      // v0.42 §16.4: share% → influence% (UI 表示は config 係数で十分)
       const pct = getActorInfluenceInPolity(
         world,
-        defaultConfig,
+        config,
         { kind: 'house', id: ownerHouseId },
         terminalPolityId,
       ).percent

@@ -50,7 +50,7 @@ function estimateHoldingFallbackRevenue(
     if (asset) assets.push(asset)
   }
   if (assets.length === 0) return 0
-  const allocated = computeAllocatedLaborByAsset(state, config, holdingId, assets)
+  const allocated = computeAllocatedLaborByAsset(state, assets)
   // snapshot.totalNetRevenue = Σ max(0, asset netRevenue) と整合させ、per-asset で床留めする。
   let total = 0
   for (const asset of assets) {
@@ -116,7 +116,7 @@ export function estimateMonthlyOwnerIncome(
     const a = state.realEstateAssets[aId]
     if (a) assets.push(a)
   }
-  const allocated = computeAllocatedLaborByAsset(state, config, asset.holdingId, assets)
+  const allocated = computeAllocatedLaborByAsset(state, assets)
   const net = Math.max(
     0,
     estimateAssetPotentialNetRevenue(state, config, asset, allocated.get(asset.id) ?? 0),

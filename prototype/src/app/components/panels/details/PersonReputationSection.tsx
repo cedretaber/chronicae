@@ -1,9 +1,9 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorldState } from '@/sim/types/world'
 import type { PersonId } from '@/sim/types/ids'
 import type { PersonReputation, ReputationCategory } from '@sim/types/personReputation'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import {
   getPersonReputationSummary,
   getCurrentPersonReputationScore,
@@ -26,10 +26,11 @@ export function PersonReputationSection({
   worldState: WorldState
   personId: PersonId
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState<Set<ReputationCategory>>(new Set())
 
-  const summary = getPersonReputationSummary(worldState, defaultConfig, personId)
+  const summary = getPersonReputationSummary(worldState, config, personId)
   if (summary.length === 0) return null
 
   const reputationIds = worldState.personReputationIndex.byPerson[personId] ?? []
@@ -80,7 +81,7 @@ export function PersonReputationSection({
             .filter((r) => r.category === entry.category)
             .map((r) => ({
               reputation: r,
-              current: getCurrentPersonReputationScore(r, worldState.absoluteWeek, defaultConfig),
+              current: getCurrentPersonReputationScore(r, worldState.absoluteWeek, config),
             }))
             .sort((a, b) => Math.abs(b.current) - Math.abs(a.current))
           return (

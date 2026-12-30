@@ -8,6 +8,7 @@ import {
   withHouseLeader,
   bindProvinceToHouseViaPolity,
 } from '../testFixtures'
+import { createChildLandContract } from '../mutations/landContractMutations'
 import { createRng } from '../rng/rng'
 import { defaultConfig } from '../config/defaultConfig'
 import { createTickContext, type TickContext } from './context'
@@ -40,8 +41,7 @@ function makeCtx(world: WorldState, seed = 'diplomatic-play-land-tax'): TickCont
 }
 
 // initiator/defender 双方に統治家+当主を持つ contract_tax_revision fixture。
-// defender の holding には bindProvinceToHouseViaPolity が taxRateToGrantor=0 の
-// rootAuthorityId=ROOT_WORLD な LandContract を自動生成する。
+// defender の holding には initiator から taxRateToGrantor=0 で授けられている。
 function setupTaxRevisionFixture(): {
   world: WorldState
   initiator: PolityId
@@ -67,11 +67,29 @@ function setupTaxRevisionFixture(): {
   s = withPolity(s, initiator, { rank: 2, treasury: 2000, capitalProvinceId: pInit })
   s = withPolity(s, defender, { rank: 3, treasury: 500, capitalProvinceId: pDef })
   s = bindProvinceToHouseViaPolity(s, pInit, initiator, initiatorHouseId)
-  s = bindProvinceToHouseViaPolity(s, pDef, defender, defenderHouseId)
+  // 税率改定は契約の当事者どうしでしか成り立たないので、initiator から defender へ授けた土地にする。
+  s = bindProvinceToHouseViaPolity(s, pDef, initiator, initiatorHouseId)
+  s = {
+    ...s,
+    polities: {
+      ...s.polities,
+      [defender]: { ...s.polities[defender]!, ownerHouseId: defenderHouseId },
+    },
+    polityIndex: { byOwnerHouse: { ...s.polityIndex.byOwnerHouse, [defenderHouseId]: [defender] } },
+  }
   const holdingId = s.provinces[pDef]?.holdingIds[0]
   if (!holdingId) throw new Error('no holding in defender province')
-  const landContractId = s.landContractIndex.byHolding[holdingId]?.[0]
-  if (!landContractId) throw new Error('no land contract for defender holding')
+  const parentContractId = s.landContractIndex.byHolding[holdingId]?.[0]
+  if (!parentContractId) throw new Error('no root contract for the holding')
+  const child = createChildLandContract(s, {
+    provinceId: pDef,
+    parentContractId,
+    granteePolityId: defender,
+    taxRateToGrantor: 0,
+    holdingId,
+  })
+  s = child.state
+  const landContractId = child.contractId
 
   const initiatorLeader = 'pe-tax-init-leader' as PersonId
   const defenderLeader = 'pe-tax-def-leader' as PersonId

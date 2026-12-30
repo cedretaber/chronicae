@@ -53,8 +53,9 @@ const WEEKS_PER_SEASON = 12
 | 4b2 | PopJobChangeSystem | 4 | v0.56: 同一 holding 内で recipe 労働需要に追随する転職（lateral/promotion/demotion）。候補優先度ループ・人口比 cap・相対 wealth gate・RNG 不使用。EmploymentRebalance の後・ResourceEconomy の前（§6.3b） |
 | 4b3 | PopMigrationSystem | 4 | v0.56: 同一 StateRegion 内で opportunity score の高い holding へ移住。pressure 閾値・人口比 outflow/inflow cap・cross-polity penalty。PopJobChange の直後（§6.3b） |
 | 4b4 | PopEmploymentNormalizeSystem | 4 | v0.56: mobility 後の capacity 整合（保険）。全 holding に `normalizePopEmploymentMut` を再適用。PopMigration の後・ResourceEconomy の前（§6.3b / §9） |
+| 4b5 | TradePlanningSystem | 4 | v0.61: 前月の資源 snapshot から active な交易路の plannedQuantity を算出する。ResourceEconomySystem の直前 |
 | 4c | ResourceEconomySystem | 4 | 資源生産→StateRegion 市場（Victoria 3 型清算: sell/buy orders・imbalance 価格・shortage、§6.3c.1）→売却益 snapshot（§6.3c）。v0.55: 21 ResourceKind・NeedCategory 需要・InputCategory 投入・DAG 1-pass 清算・laborTypeFulfillmentModifier・建設 Project 資材需要注入。NeedCategory 別 shortage を NeedTier 係数で POP wealth/unrest に反映。LandRevenueSystem 直前 |
-| 4d | RecipeSwitchSystem | 12 | v0.55: recipeSlots の自動入れ替え（四半期・best-improvement・smoothedPrice・1 slot/期・deterministic、§6.3d / §17）。ResourceEconomySystem 直後 |
+| 4d | RecipeSwitchSystem | config | config `recipeSwitchIntervalWeeks` (default 12)。v0.55: recipeSlots の自動入れ替え（四半期・best-improvement・smoothedPrice・1 slot/期・deterministic、§6.3d / §17）。ResourceEconomySystem 直後 |
 | 5 | LandRevenueSystem | 4 | 資源 snapshot を source に owner income/holding due/bailiff/chain 分配（v0.54） |
 | 5a | ObligationConsistencySystem | 4 | v0.53: active な押領 (RealEstateSeizure) / 上納不履行 (LandContractDefault) の dangling 参照・前提崩壊を検査し cancelled 化（+ `*_CANCELLED` emit + 関連 enforce Project を terminal 化）。accrual/prescription より**前**に置き、dangling entity を accrue / legalize する前に解消する（§6 ObligationDefault・spec v0.53 §13.5） |
 | 5b | ObligationAccrualSystem | 4 | v0.53: active な RealEstateSeizure / LandContractDefault の `accumulatedUnpaidAmount`（係争規模指標）を概算加算。厳密会計値ではない（spec v0.53 §12） |
@@ -64,6 +65,10 @@ const WEEKS_PER_SEASON = 12
 | 5f | RegimentBarracksWageSystem | 4 | v0.64: 兵舎給与。POP 維持コストを Regiment owner の treasury から支払い、POP.money に移転 |
 | 6 | PolitySurplusDistributionSystem | 4 | |
 | 6b | HouseSurplusDistributionSystem | 4 | |
+| 6c | MerchantCompanyAccountingSystem | 4 | v0.61: 交易路の利益と商業収入を商会の treasury に入れ、owner に配当する。HouseSurplusDistribution の後 |
+| 6d | MerchantCompanyDecisionSystem | 48 | v0.61: 商会の年次判断（交易路の廃止・差し替えは即時、建設は Project 生成） |
+| 6e | CleanupMerchantSystem | 1 | v0.61: 経営難の商会の休眠化と、保持期間を過ぎた terminal entity の削除 |
+| 6f | MerchantCompanyFoundingSystem | 48 | v0.61: active な商会が無い State に商会を再興する |
 | 7 | HarvestSystem | 48 | v0.48: 旧 DisasterSystem の正イベント（BountifulHarvest）のみ。負イベント（災害）は CrisisSystem へ移設（§6.6a） |
 | 7b | LifeStageInfluenceSystem | 48 | 幼年期/思春期が親・家・親 faction の Attitude を年次継承（§6）。RNG 不使用 |
 | 7c | LifeStageProgressionSystem | 48 | LifeStage を年次で一方向に進める（§6）。Influence の直後（influence→progression）。lifeStage を参照する appointment/faction/plot/project/personGoal より前 |
@@ -82,6 +87,7 @@ const WEEKS_PER_SEASON = 12
 | 11b | HouselessPersonGenerationSystem | 4 | |
 | 11c | OfficeTermSystem | 48 | |
 | 12 | HouseShareUpdateSystem | 48 | v0.42c: 旧 ShareUpdateSystem。polity 枝は削除され house 専用 |
+| 12a0 | MerchantCompanyShareUpdateSystem | 48 | v0.61: 商会 share の年次更新（死亡した保有者の整理）。HouseShareUpdateSystem と同型 |
 | 12a | RepublicLeadershipSystem | 48 | v0.46: 共和国（established commonwealth）の任期 leader 交代（§6.68）。AppointmentSystem の前 — 交代後、同年の appointment が新 leader を踏まえて動く |
 | 12b | RepublicPoliticalInitializationSystem | 4 | v0.46: 共和国建国式（§6.68）。AppointmentSystem **直前** — 12週発火週は必ず 4週発火週でもあるため、housed 候補で non-leader slot が埋まる前に功臣 seed を成立させる（race 排除） |
 | 13 | AppointmentSystem | 12 | 3ヶ月ごと |
@@ -112,6 +118,7 @@ const WEEKS_PER_SEASON = 12
 | 20h4 | FacilityMaintenanceSystem | 4 | v0.48.1: 施設の condition 減衰 → 機能不全 (disrepair Crisis) → 破壊。projectOutcome の後・crisisSystem の後（修理完了が先に condition 回復）。v0.63: 施設破壊時に bound POP を失業化 (`unbindPopsFromEmployerMut`) |
 | 20h5 | PopEmployerReconciliationSystem | 1 | v0.63: dangling `employerId` の safety net。entity が削除された employer への参照を持つ POP を失業化。facilityMaintenanceSystem の直後 |
 | 20i | PressureSystem | 1 | active Pressure → respond_to_pressure Project 生成 |
+| 20i2 | SeizureProcessSystem | 1 | v0.65: 押領の進行と最後通牒への発展（§6.75）。生成した最後通牒を同じ tick の DiplomaticPlaySystem が進められるよう、その前に置く |
 | 20j | TaxRevisionSystem | 48 | 税率引上 → unrest↑ → 叛乱の上流要因。provinceRevoltSystem より前 |
 | 21 | ProvinceRevoltSystem | 12 | Holding 単位判定 |
 | 21a | cancelOrphanedPlays | 1 | orphaned DiplomaticPlay のキャンセル |
@@ -124,10 +131,14 @@ const WEEKS_PER_SEASON = 12
 | 21c3 | PeaceSettlementSystem | 4 | warScore 閾値到達で終結・WarGoal 実行（冒頭 dead-participant guard） |
 | 21d | AimOutcomeSystem | 4 | DiplomaticPlay 結果 → Aim progress |
 | 21e | GoalOutcomeSystem | 4 | Aim 結果 → Goal progress |
-| 22b | PolityOwnerConsistencySystem | 4 | |
+| 22b | PolityOwnerConsistencySystem | 1 | v0.47.3 で 4 → 1。interval 4 の system は年末 tick に走らないため、年末 IntegrityCheck の前に landless 化を処理できるよう毎週実行する |
 | 22c | OrganizationConsistencySystem | 4 | |
+| 22c2 | MerchantCompanyOfficeSyncSystem | 1 | v0.61: share から決まる会長を merchant_company の leader office に同期する。死亡を生む system の後 |
 | 22d | cancelOrphanedWarsSystem | 1 | **consistency 系の後ろ**。participant 消滅 active War を cancelled 化（理由は下記） |
+| 22d0 | StaleWarGoalSweepSystem | 1 | WarGoal の参照先（契約・holding・Polity）が同 tick に消えた active War を白紙和平で終わらせる |
+| 22d1 | cancelOrphanedLandContractDefaults | 1 | 対象の契約が消えた、または当事者が替わった active な LandContractDefault を cancelled にし、取り立ての Project も取り消す（v0.69） |
 | 22d2 | RegimentMaintenanceSystem | 1 | orphan 回収の後。Regiment の home 消失→disband / terminal 変化→owner 付け替え / owner 消滅→disband / stale war→demobilize（順序厳守。§6.49） |
+| 22d2a | CavalryEntitlementSystem | 1 | v0.50: 騎兵枠の管理（titular 化した国の騎兵解散・壊滅後の待機・枠数の調整） |
 | 22d2b | RightConsistencySystem | 1 | v0.42。regimentMaintenance の owner 同期の**直後**。PoliticalRight の drift（owner 付替 / terminal 変化）を回収し POLITICAL_RIGHT_REVOKED を発行。年末 invariant のため weekly 必須（§6.65） |
 | 22d2c | InfluenceModifierConsistencySystem | 1 | v0.51。InfluenceModifier の期限切れ・target 消滅・polity inactive を回収。年末 integrity が liveness を検査するため weekly 必須（rightConsistency と同型・§6.26）|
 | 22d3 | RegimentReinforcementSystem | 4 | 補充・再編成。maintenance 直後。active strength の silent 月次補充（平時/戦時/動員中係数・POP 充足率・給与支払い状況。v0.64: treasury cap 撤廃——補充コストは兵舎給与に一本化）+ destroyed reform（§6.50） |
@@ -141,15 +152,16 @@ const WEEKS_PER_SEASON = 12
 | 25b2b | seizureContestReconcileSystem | 1 | v0.68。進行中の外交劇も戦争も残っていない係争中の押領を失敗として決着させる（§6.75） |
 | 25b3 | cleanupBattleLogSystem | 1 | v0.49。期限切れ `normal` BattleLog を `battleLogNormalRetentionWeeks` 経過後に削除（byWar index も purge。`major` は恒久・`minor` は非生成。§6.51b） |
 | 25c | CleanupTerminalDecisions | 4 | terminal Goal/Aim/orphan DecisionReason 削除 |
-| 25e | ChronicleProjectionSystem | 1 | **scheduledSystems 末尾**（全 cleanup の後・flush/IntegrityCheck の前）。この tick の event を curated allowlist で `ChronicleEntry` に projection（§6.62）。生成分も同 tick の年末 IntegrityCheck で index↔entry 検査される |
-| 25f | SuccessionSystem (year-end re-pass) | week48 | scheduledSystems 後・flush/IntegrityCheck 前。leaderless House を年末 invariant 成立のため再修復。通常 no-op で bit-identical |
+| 25e | SuccessionSystem (year-end re-pass) | week48 | scheduledSystems 後・flush/IntegrityCheck 前。leaderless House を年末 invariant 成立のため再修復。通常 no-op で bit-identical |
+| 25f | ProjectOutcomeSystem (year-end re-pass) | week48 | v0.69。直後の flush で消える terminal Project の効果・残予算・参照の後始末を済ませる（処理した Project は削除されるので二重適用なし）|
+| 25g | ChronicleProjectionSystem | 1 | v0.69 で scheduledSystems の末尾から `tick()` 本体へ移動。年末の再処理の後・flush/IntegrityCheck の前。この tick の event を curated allowlist で `ChronicleEntry` に projection（§6.62）。生成分も同 tick の年末 IntegrityCheck で index↔entry 検査される |
 | 26 | IntegrityCheck | ※2モード | debug=week48(try-catch), 通常=week48(throw)。flush も同タイミング |
 
-全 system の `phaseOffsetWeeks = 0`。
+intervalWeeks が config の 4 system は、`tick()` の `intervalOverrides` が config の値で周期を上書きする。全 system の `phaseOffsetWeeks = 0`。年末 tick（`absoluteWeek % 48 === 47`）に走るのは interval 1 の system だけなので、年末 IntegrityCheck が前提とする後始末は毎週実行にする。
 
 ### 5.5 IntegrityCheck の 2 モード
 
-IntegrityCheck は ScheduledSystem 配列に含めず、tick 末尾で直接制御する。年末 tick（`currentWeekOfYear === 48`）では、まず SuccessionSystem の year-end re-pass を走らせて「active House は leader を持つ」invariant を確実に成立させ（通常 no-op で bit-identical）、続いて `flushTerminalEntities`（terminal Project の削除）を走らせ、その直後に IntegrityCheck を実行する：
+IntegrityCheck は ScheduledSystem 配列に含めず、tick 末尾で直接制御する。年末 tick（`currentWeekOfYear === 48`）では、まず SuccessionSystem の year-end re-pass を走らせて「active House は leader を持つ」invariant を確実に成立させ（通常 no-op で bit-identical）、ProjectOutcomeSystem をもう一度走らせ（v0.69）、ChronicleProjectionSystem（毎週）の後に、`flushTerminalEntities`（terminal Project の削除）を走らせ、その直後に IntegrityCheck を実行する：
 
 - **通常モード**: `currentWeekOfYear === 48`（年末）のみ実行。違反は throw して即時停止
 - **debug モード**: 同じく年末のみ実行。違反は try-catch で stderr に出力して継続（観察継続のため非 fatal）

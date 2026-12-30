@@ -1,3 +1,4 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import type { House } from '@/sim/types/house'
 import type { SimulationSession, WorldState } from '@/sim/types/world'
 import { buildEntitySnapshot, getImportanceColor } from './shared/helpers'
@@ -15,7 +16,6 @@ import {
   getHouseOwnedPolityIds,
 } from '@sim/selectors/landContractSelectors'
 import { getProvinceHouseManpowerBase } from '@sim/selectors/popEconomySelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import { getRoleScore } from '@sim/selectors/abilitySelectors'
 import { clamp } from '@/sim/utils/math'
 import { normalizedStat } from '@/sim/selectors/personAbilityEffects'
@@ -100,6 +100,7 @@ export function HouseDetail({
   onMerchantCompanyClick?: (id: string) => void
   eventHistory: SimEvent[]
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   const sections = useCollapsedSections()
@@ -122,26 +123,23 @@ export function HouseDetail({
 
   const levyPower = worldState
     ? getHouseControlledProvinceIds(worldState, house.id).reduce(
-        (sum: number, pid) => sum + getProvinceHouseManpowerBase(worldState, defaultConfig, pid),
+        (sum: number, pid) => sum + getProvinceHouseManpowerBase(worldState, config, pid),
         0,
-      ) * defaultConfig.houseManpowerPowerFactor
+      ) * config.houseManpowerPowerFactor
     : 0
 
-  const availableWarWealth = Math.max(0, house.wealth - defaultConfig.houseMilitaryWealthReserve)
-  const rawMercenaryPower = Math.log1p(availableWarWealth) * defaultConfig.houseWealthMilitaryFactor
-  const mercenaryPower = Math.min(
-    rawMercenaryPower,
-    levyPower * defaultConfig.maxMercenaryPowerRatio,
-  )
+  const availableWarWealth = Math.max(0, house.wealth - config.houseMilitaryWealthReserve)
+  const rawMercenaryPower = Math.log1p(availableWarWealth) * config.houseWealthMilitaryFactor
+  const mercenaryPower = Math.min(rawMercenaryPower, levyPower * config.maxMercenaryPowerRatio)
 
   const bestWarCommand = worldState
     ? Math.max(0, ...house.memberIds.map((pid) => getRoleScore(worldState, pid, 'warCommand') / 10))
     : 0
 
   const commanderModifier = clamp(
-    1 + normalizedStat(bestWarCommand) * defaultConfig.houseCommanderMartialEffect,
-    defaultConfig.minCommanderModifier,
-    defaultConfig.maxCommanderModifier,
+    1 + normalizedStat(bestWarCommand) * config.houseCommanderMartialEffect,
+    config.minCommanderModifier,
+    config.maxCommanderModifier,
   )
 
   const totalMilitaryPower = (levyPower + mercenaryPower) * commanderModifier
@@ -188,9 +186,9 @@ export function HouseDetail({
           <span className="text-gray-400">{t('detail.house.primary_polity')}:</span>
           {(() => {
             const primaryPolityId = getHousePrimaryPolityId(currentState, house.id)
-            if (!primaryPolityId) return <span className="text-gray-500">\u2014</span>
+            if (!primaryPolityId) return <span className="text-gray-500">—</span>
             const p = currentState.polities[primaryPolityId]
-            if (!p) return <span className="text-gray-500">\u2014</span>
+            if (!p) return <span className="text-gray-500">—</span>
             return (
               <button
                 className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
@@ -210,12 +208,12 @@ export function HouseDetail({
               <div className="flex justify-between">
                 <span className="text-gray-400">{t('detail.house.owned_polity')}:</span>
                 {ownedIds.length === 0 ? (
-                  <span className="text-gray-500">\u2014</span>
+                  <span className="text-gray-500">—</span>
                 ) : (
                   (() => {
                     const pid = ownedIds[0]!
                     const p = currentState.polities[pid]
-                    if (!p) return <span className="text-gray-500">\u2014</span>
+                    if (!p) return <span className="text-gray-500">—</span>
                     return (
                       <button
                         className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
@@ -356,7 +354,7 @@ export function HouseDetail({
               onClick={onPersonClick}
             />
           ) : (
-            <span className="text-gray-500">\u2014</span>
+            <span className="text-gray-500">—</span>
           )}
         </div>
         <DetailSubSection title={t('detail.house.offices')} />
@@ -429,11 +427,7 @@ export function HouseDetail({
                       resolveName,
                       asset.holdingId,
                     )
-                    const monthlyIncome = estimateMonthlyOwnerIncome(
-                      worldState,
-                      defaultConfig,
-                      asset,
-                    )
+                    const monthlyIncome = estimateMonthlyOwnerIncome(worldState, config, asset)
                     const annualIncome = monthlyIncome * MONTHS_PER_YEAR
                     const def = REAL_ESTATE_DEFINITIONS[asset.realEstateKind]
                     const maxLevel =
@@ -481,11 +475,7 @@ export function HouseDetail({
                           const seizure = getActiveSeizureForAsset(worldState, asset.id)
                           if (!seizure) return null
                           const years = Math.floor(
-                            getSeizurePrescriptionRemainingYears(
-                              worldState,
-                              defaultConfig,
-                              seizure,
-                            ),
+                            getSeizurePrescriptionRemainingYears(worldState, config, seizure),
                           )
                           return (
                             <div className="mt-0.5 rounded border border-amber-700/50 bg-amber-950/30 px-1 py-0.5 text-[11px] text-amber-300">
@@ -519,9 +509,7 @@ export function HouseDetail({
             )
             if (asClaimant.length === 0 && asOccupier.length === 0) return null
             const renderRow = (d: (typeof asClaimant)[number], counterpartyId: PolityId) => {
-              const years = Math.floor(
-                getDefaultPrescriptionRemainingYears(worldState, defaultConfig, d),
-              )
+              const years = Math.floor(getDefaultPrescriptionRemainingYears(worldState, config, d))
               const holdingName = getHoldingQualifiedName(worldState, resolveName, d.holdingId)
               return (
                 <div key={d.id} className="flex justify-between text-[11px] text-gray-300">
@@ -682,7 +670,7 @@ export function HouseDetail({
             .filter((hid) => hid !== house.id && currentState.houses[hid]?.active)
             .map((hid) => ({
               hid,
-              label: getHouseRelationLabel(currentState, defaultConfig, house.id, hid),
+              label: getHouseRelationLabel(currentState, config, house.id, hid),
             }))
             .filter((e) => e.label !== 'neutral')
           if (relationEntries.length === 0) return null

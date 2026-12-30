@@ -11,6 +11,8 @@ export type MarketResourcePricePoint = {
   price: number
   sellOrders: number
   buyOrders: number
+  // v0.69: sellOrders のうち、この市場の住民の口に入らない量 (加工原料としての消費 + 他市場への輸出)。
+  nonFinalUse: number
   producerRevenue: number
   consumerCost: number
   fulfillmentRatio: number
@@ -63,11 +65,10 @@ export type RealEstateProductionResult = {
   inputCost: number
   netRevenue: number
   // v0.58: netRevenue から労働者(lower/middle)へ carve した賃金額 (= 実際に mint された money の合計)。
-  //   landRevenueSystem は positiveNet = max(0, netRevenue − wageShare − ownerDividendShare) で控除する。
+  //   landRevenueSystem は positiveNet = max(0, netRevenue − wageShare) で控除する。
   //   carve==mint 不変条件: 分配不能 (雇用 PopType 不在) のときは 0 (owner から引かない)。
   wageShare: number
-  // v0.58 balance: netRevenue から雇用 upper(nobles/patricians)へ carve した**配当**額 (= mint された合計)。
-  //   賃金とは別 carve (所有者・支配者の取り分)。雇用 upper 不在なら 0 (owner から引かない＝carve==mint)。
+  // 常に 0 の残置フィールド。v0.63 で upper 配当は landRevenueSystem の holding 収入からの carve に移設した。
   ownerDividendShare: number
   // v0.55 観察用充足率 (asset の recipe を slotCount 加重平均)。分配・生産計算には使わず UI/digest 専用。
   //   inputFulfillment: raw Liebig 最小律 (recipeInputScale, 0..1)。入力がどれだけ市場供給で満たされたか。

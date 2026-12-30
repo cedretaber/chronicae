@@ -15,6 +15,7 @@ import {
   getFactionLeaderPatronPower,
 } from '../selectors/factionSelectors'
 import { isHouselessPerson, isLandlessHouseMember } from '../selectors/availabilitySelectors'
+import { hasActiveHoldingOffice } from '../selectors/officeSelectors'
 import { isRoleEligibleBySex } from '../selectors/roleEligibilitySelectors'
 import { addFactionMembership } from '../mutations/factionMutations'
 import { addPersonWealth } from '../mutations/personMutations'
@@ -51,7 +52,8 @@ function maintainIdleAndBuildPool(ctx: TickContext): { ctx: TickContext; basePoo
     if (p.kind === 'placeholder') continue
     if (!isLifeStageAtLeast(p.lifeStage, 'young_adulthood')) continue
 
-    const employed = personHasActiveOffice(ctx, pid)
+    // v0.69: 代官職も在職とみなす (離反・後援の system と判定を揃える)。
+    const employed = personHasActiveOffice(ctx, pid) || hasActiveHoldingOffice(state, pid)
 
     // idle 追跡: 無役で clock 未設定なら開始、有役で clock 残存なら解除。
     if (employed) {
@@ -184,6 +186,9 @@ function recruitForFaction(
 
     const candidate = currentCtx.state.persons[candidateId]
     if (!candidate || !candidate.alive) continue
+    // v0.69: basePool は全派閥で共有され、先の派閥に加入済みの人物も残る。費用判定より前に除く
+    //   (加入できない高額な候補で資金不足とみなし、募集を打ち切らないため)。
+    if (getActiveFactionMembership(currentCtx.state, candidateId)) continue
 
     // cost / signing bonus
     const cost =
@@ -195,15 +200,8 @@ function recruitForFaction(
     const currentLeader = currentCtx.state.persons[faction.leaderPersonId]
     if (!currentLeader || currentLeader.wealth < cost) break
 
-    // wealth transfers
-    const lResult = addPersonWealth(currentCtx.state, faction.leaderPersonId, -Math.floor(cost))
-    if (!lResult.ok) continue
-    currentCtx = { ...currentCtx, state: lResult.value }
-
-    const cResult = addPersonWealth(currentCtx.state, candidateId, signingBonus)
-    if (cResult.ok) currentCtx = { ...currentCtx, state: cResult.value }
-
     // add membership
+    // v0.69: 加入が成立してから支払う (先払いだと加入しない人物に契約金が渡る)。
     const addResult = addFactionMembership(currentCtx.state, {
       factionId,
       personId: candidateId,
@@ -211,6 +209,13 @@ function recruitForFaction(
     })
     if (!addResult.ok) continue
     currentCtx = { ...currentCtx, state: addResult.value.state }
+
+    // wealth transfers
+    const lResult = addPersonWealth(currentCtx.state, faction.leaderPersonId, -Math.floor(cost))
+    if (lResult.ok) currentCtx = { ...currentCtx, state: lResult.value }
+
+    const cResult = addPersonWealth(currentCtx.state, candidateId, signingBonus)
+    if (cResult.ok) currentCtx = { ...currentCtx, state: cResult.value }
 
     // initial attitude
     const lToC = setPersonAttitude(

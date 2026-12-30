@@ -59,6 +59,8 @@ type SimState = {
   factionTreeFactionId: FactionId | null
   watchlist: string[]
   config: SimulationConfig
+  // v0.69: 現在の世界を生成した preset。resetWorld で同じ規模の世界を作り直すために保持する。
+  worldPreset: WorldPresetName | undefined
 }
 
 type SimActions = {
@@ -174,6 +176,29 @@ function getNamePoolService(): NamePoolService {
   return _namePoolService
 }
 
+// v0.69: 世界を作り直したら UI 側の参照も捨てる。ID は連番で再利用されるため、残すと
+//   開いたままの窓やウォッチが新世界の別人・別国を指す。
+function freshUiState() {
+  return {
+    openWindows: [],
+    nextZIndex: 1,
+    familyTreeHouseId: null,
+    factionTreeFactionId: null,
+    watchlist: [],
+  } satisfies Partial<SimState>
+}
+
+function createSession(
+  seed: string,
+  preset: WorldPresetName | undefined,
+  config: SimulationConfig,
+): SimulationSession {
+  void _chronicleStore.clear()
+  resetChronicleEntryIndex()
+  const { world, rng } = generateWorld(seed, preset, getNamePoolService(), config)
+  return { initialSeed: seed, currentState: world, rng, eventHistory: [] }
+}
+
 export const useSimulationStore = create<SimStore>((set, get) => ({
   session: null,
   isRunning: false,
@@ -185,35 +210,17 @@ export const useSimulationStore = create<SimStore>((set, get) => ({
   factionTreeFactionId: null,
   watchlist: [],
   config: { ...defaultConfig },
+  worldPreset: undefined,
 
   generateNewWorld: (seed: string, preset?: WorldPresetName) => {
-    void _chronicleStore.clear()
-    resetChronicleEntryIndex()
-    const nps = getNamePoolService()
-    const { world, rng } = generateWorld(seed, preset, nps)
-    const session: SimulationSession = {
-      initialSeed: seed,
-      currentState: world,
-      rng,
-      eventHistory: [],
-    }
-    set({ session })
+    const session = createSession(seed, preset, get().config)
+    set({ session, worldPreset: preset, ...freshUiState() })
   },
 
   resetWorld: () => {
-    const { session: currentSession } = get()
-    if (!currentSession) return
-    void _chronicleStore.clear()
-    resetChronicleEntryIndex()
-    const nps = getNamePoolService()
-    const { world, rng } = generateWorld(currentSession.initialSeed, undefined, nps)
-    const session: SimulationSession = {
-      initialSeed: currentSession.initialSeed,
-      currentState: world,
-      rng,
-      eventHistory: [],
-    }
-    set({ session })
+    const { session, worldPreset, config } = get()
+    if (!session) return
+    set({ session: createSession(session.initialSeed, worldPreset, config), ...freshUiState() })
   },
 
   tickOnce: () => {

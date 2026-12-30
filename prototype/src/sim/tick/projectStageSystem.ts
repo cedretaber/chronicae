@@ -117,6 +117,8 @@ export function runProjectStageSystem(ctx: TickContext): TickContext {
     popGroups: { ...ctx.state.popGroups },
     officeAssignments: { ...ctx.state.officeAssignments },
     diplomaticPlays: { ...ctx.state.diplomaticPlays },
+    // v0.69: 外交劇の開始と対案の提示が offer を書き込む (漏れると前 tick の state を書き換える)。
+    diplomaticOffers: { ...ctx.state.diplomaticOffers },
     aims: { ...ctx.state.aims },
     holdingOfficeAssignments: { ...ctx.state.holdingOfficeAssignments },
     holdingOfficeIndex: {
@@ -383,7 +385,7 @@ function resolveFinalizePromotion(
     emitEvent({
       type: 'PROJECT_FAILED',
       importance: 'minor',
-      messageKey: 'project.failed.no_supervisor',
+      messageKey: 'project.failed.petition_refused',
       messageParams: {
         owner: nameParam(getOwnerNameRefForEmit(ws, project.owner).category, ownerNameKey),
         kind: project.kind,
@@ -460,7 +462,7 @@ function resolveRegisterHouse(
     emitEvent({
       type: 'PROJECT_FAILED',
       importance: 'minor',
-      messageKey: 'project.failed.no_supervisor',
+      messageKey: 'project.failed.petition_refused',
       messageParams: {
         owner: nameParam(getOwnerNameRefForEmit(ws, project.owner).category, ownerNameKey),
         kind: project.kind,
@@ -527,7 +529,7 @@ function resolveFinalizeCadetBranch(
     emitEvent({
       type: 'PROJECT_FAILED',
       importance: 'minor',
-      messageKey: 'project.failed.no_supervisor',
+      messageKey: 'project.failed.petition_refused',
       messageParams: {
         owner: nameParam(getOwnerNameRefForEmit(ws, project.owner).category, ownerNameKey),
         kind: project.kind,
@@ -618,7 +620,7 @@ function resolveFinalizeLandGrant(
     emitEvent({
       type: 'PROJECT_FAILED',
       importance: 'minor',
-      messageKey: 'project.failed.no_supervisor',
+      messageKey: 'project.failed.petition_refused',
       messageParams: {
         owner: nameParam(getOwnerNameRefForEmit(ws, project.owner).category, ownerNameKey),
         kind: project.kind,
@@ -1346,18 +1348,20 @@ function resolveOpenDiplomaticPlay(
   }
 
   if (result.kind === 'infeasible') {
-    // 相手が応じる見込みがない外交劇。プロジェクトを失敗させ、actor を別の行動へ解放する
-    // (invalid_inputs と違い毎 tick retry しない)。
+    // 成立しない外交劇。プロジェクトを失敗させ、actor を別の行動へ解放する。
     ws.projects[projectId] = {
       ...project,
       status: 'failed' as const,
-      terminalReason: 'opponent_too_strong' as const,
+      terminalReason: result.reason,
     }
     const ownerNameKey = getOwnerNameKey(ws, project.owner)
     emitEvent({
       type: 'PROJECT_FAILED',
       importance: 'minor',
-      messageKey: 'project.failed.opponent_too_strong',
+      messageKey:
+        result.reason === 'target_unavailable'
+          ? 'project.failed.target_unavailable'
+          : 'project.failed.opponent_too_strong',
       messageParams: {
         owner: nameParam(getOwnerNameRefForEmit(ws, project.owner).category, ownerNameKey),
         kind: project.kind,
@@ -1367,7 +1371,6 @@ function resolveOpenDiplomaticPlay(
     return true
   }
 
-  // invalid_inputs: retry next tick
   return false
 }
 

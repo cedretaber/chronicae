@@ -756,13 +756,20 @@ function runWeeklyProcessing(
     //   行政官配置後に回復できるようにする。
     if (!effectiveProject) {
       const fresh = ws.crises[crisis.id]
-      if (fresh && !fresh.responseProjectId) {
+      // v0.69: 対処 Project が失敗・中止・消滅していたら参照を外し、改めて起案する
+      //   (参照が残っている限り再起案されず、危機が放置されていた)。
+      //   完了済みは ProjectOutcomeSystem が解消するので触らない。
+      const staleResponse = fresh?.responseProjectId
+        ? ws.projects[fresh.responseProjectId]?.status !== 'completed'
+        : false
+      if (fresh && (!fresh.responseProjectId || staleResponse)) {
+        if (staleResponse) setCrisisResponseProjectMut(ws, fresh.id, undefined)
         const retryHandlers = resolveCrisisHandlers(ws, config, holdingId, ownerPolityId)
         if (retryHandlers) {
           createHandleCrisisProjectMut(
             ws,
             config,
-            fresh,
+            ws.crises[crisis.id] ?? fresh,
             ownerPolityId,
             retryHandlers.creatorId,
             retryHandlers.supervisorId,

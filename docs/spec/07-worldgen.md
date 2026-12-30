@@ -93,6 +93,10 @@ upper.unrest   = randomInt(5, 25)
 | standard | 16 | 14-18 | 224-288 | 4/10/30 | 4 |
 | perfLarge | 25 | 14-18 | 350-450 | 6/16/50 | 3-5 |
 
+v0.69: 階層（Polity の採番）を先に確定し、Province と House を王国ごとに分ける処理には王国の実際の PolityId を渡す。Polity ID は全 rank の通し番号なので、王国の番号から ID を作ると 2 番目以降の王国が別の Polity を指す。
+
+v0.69: 1 王国の House 数は、その王国に割り当てた Province 数を上限とする。足りないときは伯から順に作らないので、Polity 数が上表の K/D/C を下回る世界がまれにある（small / standard。tiny は Province 数が常に足りる）。
+
 各 Polity に 1 つの ownerHouse を割り当てる。placeholder Person は `houseId === undefined` として生成される。
 
 **StateRegion の生成**: Poisson disk sampling で State center を配置。各 State に Province を楕円クラスタで配置。Province 間の neighbors は Delaunay 三角形分割 → MST + 確率的 edge 選別で生成。
@@ -118,7 +122,7 @@ upper.unrest   = randomInt(5, 25)
 1. State center を Poisson disk sampling で配置
 2. State ごとの Province 数を割り当て
 3. State ごとの楕円パラメータ（radiusX, radiusY, rotation）を生成
-4. Province point を State center 周辺に楕円分布で配置（空間ハッシュグリッドで最小距離チェック）
+4. Province point を State center 周辺に楕円分布で配置（空間ハッシュグリッドで最小距離チェック）。v0.69: 最小距離を満たせず State center 付近に置いた点が既存の点と同じ座標になったら、地図の内側へ 1 ずつずらす（重複点は三角形分割の辺に現れず、孤立した Province になるため）
 5. 幾何的 State 割り当て検証（最寄り State center に再割り当て）
 6. 全 Province で Delaunay 三角形分割
 7. Edge を intra_state / inter_state に分類

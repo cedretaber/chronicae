@@ -1,10 +1,14 @@
 import type { TickContext, CreateSimEventInput } from './context'
 import type { SimEvent } from '../types/event'
 import { nameParam, entityRef } from '../types/event'
-import type { EventId } from '../types/ids'
+import type { EventId, PolityId } from '../types/ids'
 import type { WorldState } from '../types/world'
 import { changeRealEstateSeizureStatusMut } from '../mutations/realEstateSeizureMutations'
-import { changeLandContractDefaultStatusMut } from '../mutations/landContractDefaultMutations'
+import {
+  changeLandContractDefaultStatusMut,
+  isLandContractDefaultStale,
+} from '../mutations/landContractDefaultMutations'
+import { resolveRevoltWithoutVictory } from '../mutations/worldStructureMutations'
 import { changeRealEstateAssetOwnerMut } from '../mutations/realEstateAssetMutations'
 import { spliceOutClaimantContract } from '../mutations/landContractMutations'
 import { removeObligationPressuresMut } from '../mutations/pressureMutations'
@@ -129,15 +133,20 @@ export function runPrescriptionSystem(ctx: TickContext): TickContext {
     })
   }
 
+  const legalizedOccupierIds = new Set<PolityId>()
   for (const [, d] of Object.entries(ws.landContractDefaults)) {
     if (!d || d.status !== 'active') continue
     const baseWeek = d.lastContestedWeek ?? d.startedWeek
     const elapsed = ws.absoluteWeek - baseWeek
     if (elapsed < ctx.config.landContractDefaultPrescriptionYears * WEEKS_PER_YEAR) continue
+    // v0.69: 同じ走査で先に成立した時効が契約の親子を変えることがあるので、直前に当事者を確かめる。
+    //   崩れていれば何もせず、同じ週の後段の cancelOrphanedLandContractDefaults に取り消させる。
+    if (isLandContractDefaultStale(ws, d)) continue
 
     // 時効到達: legalize → 直近 grantor (claimant) 契約 1 段を splice out し、占拠者契約を
     //   その祖父へ claimant の旧条件で昇格 (§13.4/§14)。claimant が root なら占拠者を root 化。
     changeLandContractDefaultStatusMut(ws, d.id, 'legalized')
+    legalizedOccupierIds.add(d.occupiedByPolityId)
     removeObligationPressuresMut(ws, { kind: 'land_contract_default', id: d.id })
     // §13.4: 関連 enforce Project を terminal 化 (対象が legalized で無意味化)
     if (d.activeEnforceProjectId) {
@@ -189,5 +198,15 @@ export function runPrescriptionSystem(ctx: TickContext): TickContext {
     })
   }
 
-  return { ...ctx, state: ws, events: [...ctx.events, ...newEvents], nextEventIndex }
+  let next: TickContext = {
+    ...ctx,
+    state: ws,
+    events: [...ctx.events, ...newEvents],
+    nextEventIndex,
+  }
+  // v0.69: 占拠が既成事実になった反乱中の共和国は、そのまま独立国として確立する。
+  for (const polityId of [...legalizedOccupierIds].sort()) {
+    next = resolveRevoltWithoutVictory(next, polityId)
+  }
+  return next
 }

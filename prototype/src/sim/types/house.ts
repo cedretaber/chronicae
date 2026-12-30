@@ -43,6 +43,9 @@ export type House = {
   memberIds: PersonId[]
   deceasedMemberIds: PersonId[]
   founderId?: PersonId
+  // v0.69: 直近に在任のまま死亡した当主。継承の血統スコアの基準に使う。deceasedMemberIds の末尾は
+  //   当主とは限らず、死亡時に house:leader office も消えるため、markPersonDead がここへ控える。
+  lastDeceasedLeaderId?: PersonId
   parentHouseId?: HouseId
   cadetHouseIds: HouseId[]
   legacyPrestige: number // 0..100

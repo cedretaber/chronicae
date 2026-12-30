@@ -1,3 +1,4 @@
+import { useSimulationStore } from '@/app/stores/simulationStore'
 import type { SimulationSession } from '@/sim/types/world'
 import type { ClickHandler } from './shared/helpers'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +9,6 @@ import {
   getRegimentsForWarSide,
   getRegimentPowerForWarSide,
 } from '@sim/selectors/regimentSelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import { isContractEliminationRate } from '@sim/selectors/landContractSelectors'
 import {
   getWarPrimaryAttacker,
@@ -40,6 +40,7 @@ export function WarDetail({
   onHoldingClick: (id: string) => void
   onBattleLogClick: (id: string) => void
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   const { isOpen, toggle } = useCollapsedSections()
@@ -134,7 +135,7 @@ export function WarDetail({
     const mobilizedCount = getRegimentsForWarSide(worldState, war.id, sideKey).filter(
       (r) => r.status === 'active',
     ).length
-    const power = Math.round(getRegimentPowerForWarSide(worldState, defaultConfig, war, sideKey))
+    const power = Math.round(getRegimentPowerForWarSide(worldState, config, war, sideKey))
     return (
       <div className="rounded bg-gray-800 px-2 py-1 text-xs">
         <div className="font-semibold text-gray-300">{label}</div>
@@ -425,10 +426,7 @@ export function WarDetail({
               //   これにより終戦後 (税適用済み) も「元→新」が正しく残り、X%→X% の混乱を防ぐ。
               const baseRate = goal.baseTaxRateToGrantor
               // §6.69: 目標税率が境界クランプ = 契約取消し意図。税率改定 (X%→Y%) でなく「解除」を表示する。
-              const isElimination = isContractEliminationRate(
-                goal.newTaxRateToGrantor,
-                defaultConfig,
-              )
+              const isElimination = isContractEliminationRate(goal.newTaxRateToGrantor, config)
               return (
                 <div key={idx} className="rounded bg-gray-800 px-2 py-1 text-xs">
                   <div>

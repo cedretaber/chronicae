@@ -229,8 +229,21 @@ function isTargetValid(ctx: TickContext, aim: Aim): boolean {
     }
     case 'province':
       return ctx.state.provinces[t.id] !== undefined
-    case 'holding':
-      return ctx.state.holdings[t.id] !== undefined
+    case 'holding': {
+      const holding = ctx.state.holdings[t.id]
+      if (!holding) return false
+      // v0.69: 押領に失敗すると土地に保護期間が付き、当分は奪えない。決着後の目標はそこで終える。
+      if (
+        aim.kind === 'seize_holding' &&
+        !ctx.state.seizureProcessIndex.byHolding[t.id as string]
+      ) {
+        return (
+          holding.landClaimProtectedUntilWeek === undefined ||
+          ctx.state.absoluteWeek >= holding.landClaimProtectedUntilWeek
+        )
+      }
+      return true
+    }
     case 'land_contract':
       return ctx.state.landContracts[t.id] !== undefined
     case 'political_right_target':

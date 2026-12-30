@@ -37,6 +37,7 @@ function mkMarket(
         week: 0,
         price: 1,
         sellOrders: 1,
+        nonFinalUse: 0,
         buyOrders: 1,
         producerRevenue: 1,
         consumerCost: 1,

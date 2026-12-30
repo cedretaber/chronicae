@@ -10,17 +10,27 @@ import type {
   ContractRevisionProject,
   RespondToPressureProject,
 } from '../types/project'
-import { selectProjectSupervisor } from '../selectors/projectSelectors'
+import {
+  getProjectCompletionBlocker,
+  getProjectCompletionCost,
+  resolveSupervisorReplacement,
+} from '../selectors/projectSelectors'
 import { getOwnerNameKey, getOwnerNameRefForEmit } from '../utils/ownerNames'
 import {
   removeProjectFromIndexMut,
   addProjectToIndexMut,
   isDiplomaticProjectKind,
 } from '../mutations/projectMutations'
-import { getProjectStageType } from '../config/projectStageSequences'
 import { TERMINAL_DIPLOMATIC_PLAY_STATUSES } from '../types/diplomaticPlay'
 
 const TERMINAL_PLAY_SET = new Set(TERMINAL_DIPLOMATIC_PLAY_STATUSES)
+
+// 国庫や家産の回復、担当者の確保を待つ stage。
+const TREASURY_WAIT_STAGES: ReadonlySet<string> = new Set([
+  'find_supervisor',
+  'secure_budget',
+  'raise_funds',
+])
 
 export function runProjectMaintenanceSystem(ctx: TickContext): TickContext {
   const absoluteWeek = ctx.state.absoluteWeek
@@ -66,6 +76,9 @@ export function runProjectMaintenanceSystem(ctx: TickContext): TickContext {
       effects: input.effects ?? [],
     })
   }
+
+  // v0.69: この tick に完了した Project が、後段の ProjectOutcomeSystem で家から支払う予定の額。
+  const reservedCostByHouse = new Map<string, number>()
 
   for (const [, origProject] of Object.entries(ws.projects)) {
     if (!origProject || origProject.status !== 'active') continue
@@ -113,18 +126,28 @@ export function runProjectMaintenanceSystem(ctx: TickContext): TickContext {
     // 3. Supervisor dead → re-select, fail if can't
     const supervisor = ws.persons[project.supervisorPersonId]
     if (!supervisor || !supervisor.alive || supervisor.kind === 'placeholder') {
-      const newSupervisor = selectProjectSupervisor(
-        ws,
-        config,
-        project.owner,
-        project.kind,
-        project.creatorPersonId,
-      )
-      if (newSupervisor) {
+      const replacement = resolveSupervisorReplacement(ws, config, project)
+      if (replacement.kind === 'replaced') {
         removeProjectFromIndexMut(ws, project)
-        const updated = { ...project, supervisorPersonId: newSupervisor }
+        const updated = { ...project, supervisorPersonId: replacement.supervisorPersonId }
         ws.projects[project.id] = updated
         addProjectToIndexMut(ws, updated)
+        continue
+      }
+      if (replacement.kind === 'beneficiary_dead') {
+        ws.projects[project.id] = {
+          ...project,
+          status: 'cancelled',
+          terminalReason: 'beneficiary_dead',
+        }
+        emitProjectEvent(
+          ws,
+          project.owner,
+          'PROJECT_CANCELLED',
+          'project.cancelled.beneficiary_dead',
+          project.kind,
+          emitEvent,
+        )
         continue
       }
       ws.projects[project.id] = { ...project, status: 'failed', terminalReason: 'no_supervisor' }
@@ -200,11 +223,12 @@ export function runProjectMaintenanceSystem(ctx: TickContext): TickContext {
       }
     }
 
-    // 4. Deadline exceeded (only applies to final stages)
-    const stageType = getProjectStageType(project.kind, project.currentStageKey)
-    const deadlineApplies = stageType === 'final'
+    // 4. Deadline exceeded
+    //   v0.69: 準備・外交の開始・裁定の各 stage にも適用する。期限後は ProjectTaskGenerationSystem が
+    //   Task を作らないため、失敗させないと進みも終わりもしない Project が残り続ける。
+    //   資金や人材を待つ stage (TREASURY_WAIT_STAGES) は従来どおり期限後も待てる。
     if (
-      deadlineApplies &&
+      !TREASURY_WAIT_STAGES.has(project.currentStageKey) &&
       project.deadlineWeek &&
       absoluteWeek > project.deadlineWeek &&
       project.progress < project.targetProgress
@@ -223,6 +247,29 @@ export function runProjectMaintenanceSystem(ctx: TickContext): TickContext {
 
     // 5. Progress reached
     if (project.progress >= project.targetProgress) {
+      // v0.69: 効果の費用を払えない・取得対象が失われた Project は、完了ではなく失敗にする
+      //   (以前は効果がないまま完了扱いになり、目標の進捗と評判だけが付いていた)。
+      const ownerHouseKey =
+        project.owner.kind === 'house' ? (project.owner.id as string) : undefined
+      const reserved = ownerHouseKey ? (reservedCostByHouse.get(ownerHouseKey) ?? 0) : 0
+      const blocker = getProjectCompletionBlocker(ws, config, project, reserved)
+      if (blocker) {
+        ws.projects[project.id] = { ...project, status: 'failed', terminalReason: blocker }
+        emitProjectEvent(
+          ws,
+          project.owner,
+          'PROJECT_FAILED',
+          blocker === 'budget_exhausted'
+            ? 'project.failed.budget'
+            : 'project.failed.target_unavailable',
+          project.kind,
+          emitEvent,
+        )
+        continue
+      }
+      if (ownerHouseKey) {
+        reservedCostByHouse.set(ownerHouseKey, reserved + getProjectCompletionCost(config, project))
+      }
       ws.projects[project.id] = { ...project, status: 'completed', terminalReason: 'completed' }
       emitProjectEvent(
         ws,

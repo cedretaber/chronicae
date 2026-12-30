@@ -17,7 +17,7 @@ export function PersonLink({
 }) {
   const resolveName = useEntityName()
   const person = persons[personId]
-  if (!person) return <span className="text-gray-500">\u2014</span>
+  if (!person) return <span className="text-gray-500">—</span>
   return (
     <button
       className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
@@ -38,9 +38,9 @@ export function HouseLink({
   onClick: ClickHandler
 }) {
   const resolveName = useEntityName()
-  if (!houseId) return <span className="text-gray-500">\u2014</span>
+  if (!houseId) return <span className="text-gray-500">—</span>
   const house = houses[houseId]
-  if (!house) return <span className="text-gray-500">\u2014</span>
+  if (!house) return <span className="text-gray-500">—</span>
   return (
     <button
       className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
@@ -61,9 +61,9 @@ export function PolityLink({
   onClick: ClickHandler
 }) {
   const resolveName = useEntityName()
-  if (!polityId || !world) return <span className="text-gray-500">\u2014</span>
+  if (!polityId || !world) return <span className="text-gray-500">—</span>
   const polity = world.polities[polityId]
-  if (!polity) return <span className="text-gray-500">\u2014</span>
+  if (!polity) return <span className="text-gray-500">—</span>
   return (
     <button
       className="text-blue-400 underline underline-offset-2 hover:text-blue-300"

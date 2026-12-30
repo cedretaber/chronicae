@@ -23,7 +23,9 @@ import {
   withHouse,
   withHouseLeader,
   withPerson,
+  withAim,
 } from '../testFixtures'
+import { canSeizureSucceed } from '../selectors/seizureProgressSelectors'
 import { runSeizureProcessSystem, evaluateDefenderEscalation } from './seizureProcessSystem'
 
 const AGGRESSOR_ID = 'c-aggressor' as PolityId
@@ -427,5 +429,49 @@ describe('evaluateDefenderEscalation attitude modifiers', () => {
     const feared = withDefenderLeaderAttitude(base, { affection: 0, respect: 60 })
     const withFear = evaluateDefenderEscalation(feared, defaultConfig, process)
     expect(withFear.capitulation).toBe(true)
+  })
+})
+
+describe('v0.69: 押領の成立と目標', () => {
+  function run(overrides: Partial<SeizureProcess>, aggressorPower: number) {
+    const { state, holdingId } = buildBase(aggressorPower, 10)
+    const s = withAim(
+      withSeizureProcess(state, makeSeizureProcess(holdingId, overrides)),
+      AIM_ID,
+      { kind: 'polity', id: AGGRESSOR_ID },
+      'seize_holding',
+      { targetProgress: 100, target: { kind: 'holding', id: holdingId } },
+    )
+    return { before: s, holdingId, next: runSeizureProcessSystem(makeCtx(s)) }
+  }
+
+  it('土地を奪えた時点で目標が達成になる', () => {
+    const { before, next } = run({ aggressorProgress: 200, deadlineWeek: 1e6 }, 1000)
+    expect(next.state.seizureProcesses[SEIZURE_ID]?.status).toBe('succeeded')
+    expect(next.state.aims[AIM_ID]).toMatchObject({ status: 'succeeded', progress: 100 })
+    expect(next.events.map((e) => e.type)).toContain('AIM_SUCCEEDED')
+    expect(before.aims[AIM_ID]?.status).toBe('active')
+  })
+
+  it('期限切れでは目標は達成にならず、土地に保護期間が付く', () => {
+    const { next, holdingId } = run({ deadlineWeek: 0 }, 1000)
+    expect(next.state.seizureProcesses[SEIZURE_ID]?.status).toBe('failed')
+    expect(next.state.aims[AIM_ID]).toMatchObject({ status: 'active', progress: 0 })
+    expect(next.state.holdings[holdingId]?.landClaimProtectedUntilWeek).toBeGreaterThan(
+      next.state.absoluteWeek,
+    )
+  })
+
+  it('期限内に奪いきれる見込みは戦力差で決まる', () => {
+    const outlook = (power: number) => {
+      const { state, holdingId } = buildBase(power, 10)
+      return canSeizureSucceed(state, defaultConfig, {
+        holdingId,
+        aggressorPolityId: AGGRESSOR_ID,
+        defenderPolityId: DEFENDER_ID,
+      })
+    }
+    expect(outlook(10)).toBe(false)
+    expect(outlook(100)).toBe(true)
   })
 })

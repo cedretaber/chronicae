@@ -1,12 +1,11 @@
 import { generateWorld } from '@sim/worldgen/generateWorld'
-import type { WorldPresetName } from '@sim/worldgen/worldPresets'
 import { tick } from '@sim/tick/tick'
 import { defaultConfig } from '@sim/config/defaultConfig'
 import { createLogger } from '@sim/debug/logger'
 import type { WorldState } from '@sim/types/world'
 import { getHoldingDevelopment } from '@sim/selectors/holdingImprovementSelectors'
 import type { SimEvent } from '@sim/types/event'
-import type { EventMessageParams } from '@sim/types/event'
+import type { EventEntityRef, EventMessageParams } from '@sim/types/event'
 import type { ProvinceId, HoldingId, PolityId } from '@sim/types/ids'
 import { getPolityEmitNameKey } from '@sim/selectors/nameRefSelectors'
 import {
@@ -34,7 +33,8 @@ import { createChronicaeI18n } from '../i18n'
 import { createNodeResourceLoader } from '../i18n/loaders/nodeResourceLoader'
 import { createNameTranslator } from '../i18n/nameTranslator'
 import { createEventRenderer } from '../i18n/eventRenderer'
-import type { LocaleCode } from '../i18n/types'
+import { CliArgError, parseSimulateArgs } from './args'
+import type { SimulateArgs } from './args'
 
 function printUsage(): void {
   console.log(`Usage: npm run cli [options]
@@ -43,7 +43,7 @@ Options:
   --seed <text>         Seed for world generation (default: "chronicae-default")
   --years <n>           Number of years to simulate (default: 10)
   --weeks <n>           Number of weeks to simulate (alternative to --years)
-  --json                Output each tick as NDJSON
+  --json                Output NDJSON to stdout (see below)
   --debug               Enable debug mode (entity IDs in events, structured debug log on stderr)
   --integrity-per-system  Run integrity check after every system (very slow, for diagnosis)
   --dump-world          Dump { meta, rng, config, state } as JSON to stderr after simulation ends
@@ -51,6 +51,7 @@ Options:
   --digest              Output WorldDigest summary as JSON to stdout after simulation
   --config <json>       Override config values with a JSON object (e.g. '{"taxRevisionTaxChangeAmount":0.10}')
   --report <path>       Write Activity Report (4-axis observation JSON) to <path>; use "-" for stdout
+                        (the normal text output is then suppressed)
   --report-snapshot <n> Capture a snapshot every <n> years for the report (default: off)
   --perf                Output performance summary (entity counts, elapsed time, tick time)
   --preset <name>       World size preset (tiny, small, standard, perfLarge)
@@ -58,168 +59,19 @@ Options:
   --no-chronicle        Disable chronicle JSONL output
   --chronicle-dir <dir> Directory for chronicle JSONL (default: current directory)
   --chronicle-tag <tag> Tag appended to chronicle filename
-  --help                Show this help message`)
-}
+  --help                Show this help message
 
-function parseArgs(argv: string[]): {
-  seed: string
-  years: number
-  weeks: number | undefined
-  json: boolean
-  integrityPerSystem: boolean
-  debug: boolean
-  perf: boolean
-  dumpWorld: boolean
-  digest: boolean
-  configOverrides: Record<string, unknown>
-  reportPath: string | undefined
-  reportSnapshotYears: number
-  preset: WorldPresetName | undefined
-  locale: LocaleCode
-  noChronicle: boolean
-  chronicleDir: string
-  chronicleTag: string | undefined
-  showHelp: boolean
-} {
-  let seed = 'chronicae-default'
-  let years = 10
-  let weeks: number | undefined = undefined
-  let json = false
-  let integrityPerSystem = false
-  let debug = false
-  let perf = false
-  let dumpWorld = false
-  let digest = false
-  let configOverrides: Record<string, unknown> = {}
-  let reportPath: string | undefined = undefined
-  let reportSnapshotYears = 0
-  let preset: WorldPresetName | undefined = undefined
-  let locale: LocaleCode = 'en'
-  let noChronicle = false
-  let chronicleDir = '.'
-  let chronicleTag: string | undefined = undefined
-  let showHelp = false
+--json, --digest and --report - each take over stdout, so only one of them can be used at a time.
+Unknown options, missing values and non-integer counts are errors (exit code 1).
 
-  let i = 2
-  while (i < argv.length) {
-    const arg = argv[i]
-    if (arg === '--seed') {
-      i++
-      const val = argv[i]
-      if (i < argv.length && val !== undefined) {
-        seed = val
-      }
-    } else if (arg === '--years') {
-      i++
-      const val = argv[i]
-      if (i < argv.length && val !== undefined) {
-        years = parseInt(val, 10)
-      }
-    } else if (arg === '--weeks') {
-      i++
-      const val = argv[i]
-      if (i < argv.length && val !== undefined) {
-        weeks = parseInt(val, 10)
-      }
-    } else if (arg === '--json') {
-      json = true
-    } else if (arg === '--integrity-per-system') {
-      integrityPerSystem = true
-    } else if (arg === '--debug') {
-      debug = true
-    } else if (arg === '--perf') {
-      perf = true
-    } else if (arg === '--dump-world') {
-      dumpWorld = true
-    } else if (arg === '--digest') {
-      digest = true
-    } else if (arg === '--config') {
-      i++
-      const val = argv[i]
-      if (i < argv.length && val !== undefined) {
-        try {
-          const parsed: unknown = JSON.parse(val)
-          if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-            configOverrides = parsed as Record<string, unknown>
-          } else {
-            console.error('Error: --config value must be a JSON object')
-            process.exit(1)
-          }
-        } catch {
-          console.error('Error: --config value is not valid JSON')
-          process.exit(1)
-        }
-      }
-    } else if (arg === '--report') {
-      i++
-      const val = argv[i]
-      if (i < argv.length && val !== undefined) {
-        reportPath = val
-      }
-    } else if (arg === '--report-snapshot') {
-      i++
-      const val = argv[i]
-      if (i < argv.length && val !== undefined) {
-        reportSnapshotYears = parseInt(val, 10)
-      }
-    } else if (arg === '--preset') {
-      i++
-      const val = argv[i]
-      if (val && ['tiny', 'small', 'standard', 'perfLarge'].includes(val)) {
-        preset = val as WorldPresetName
-      } else {
-        console.error('Error: --preset must be one of: tiny, small, standard, perfLarge')
-        process.exit(1)
-      }
-    } else if (arg === '--locale') {
-      i++
-      const val = argv[i]
-      if (val && (val === 'en' || val === 'ja')) {
-        locale = val
-      } else {
-        console.error('Error: --locale must be one of: en, ja')
-        process.exit(1)
-      }
-    } else if (arg === '--no-chronicle') {
-      noChronicle = true
-    } else if (arg === '--chronicle-dir') {
-      i++
-      const val = argv[i]
-      if (i < argv.length && val !== undefined) {
-        chronicleDir = val
-      }
-    } else if (arg === '--chronicle-tag') {
-      i++
-      const val = argv[i]
-      if (i < argv.length && val !== undefined) {
-        chronicleTag = val
-      }
-    } else if (arg === '--help') {
-      showHelp = true
-    }
-    i++
-  }
-
-  return {
-    seed,
-    years,
-    weeks,
-    json,
-    integrityPerSystem,
-    debug,
-    perf,
-    dumpWorld,
-    digest,
-    configOverrides,
-    reportPath,
-    reportSnapshotYears,
-    preset,
-    locale,
-    noChronicle,
-    chronicleDir,
-    chronicleTag,
-    showHelp,
-  }
+NDJSON format (--json): one JSON object per line, told apart by "kind".
+  {"kind":"tick","year","week","events":[{"type","summary"}],"activePolities","activeHouses"}
+      One line for every simulated tick, in order, including ticks without events.
+      Week 48 lines also have "decisions" (all goals, aims and projects at the year end).
+  {"kind":"perf", ...}
+      Only with --perf, after the last tick.
+  {"kind":"summary","year","week","ticks","totalEvents","eventCounts","activePolities","activeHouses"}
+      Always the last line. Totals only: events are never repeated here.`)
 }
 
 function countActivePolities(state: WorldState): number {
@@ -664,19 +516,23 @@ function formatTreasury(treasury: number): string {
 }
 
 async function main(): Promise<void> {
-  const args = parseArgs(process.argv)
+  let args: SimulateArgs
+  try {
+    args = parseSimulateArgs(process.argv.slice(2))
+  } catch (e) {
+    if (!(e instanceof CliArgError)) throw e
+    console.error('Error: ' + e.message)
+    process.exit(1)
+  }
 
   if (args.showHelp) {
     printUsage()
     process.exit(0)
   }
 
-  if (args.years !== undefined && args.weeks !== undefined) {
-    console.error('Error: --years and --weeks cannot be specified together')
-    process.exit(1)
-  }
-
-  const totalTicks = args.weeks !== undefined ? args.weeks : args.years * 48
+  const totalTicks = args.totalTicks
+  // v0.69: --report - の JSON に通常のテキストが混ざらないようにする
+  const textOutput = !args.json && !args.digest && args.reportPath !== '-'
 
   // Load NamePoolService for CLI
   const namePoolsPath = path.resolve(import.meta.dirname, '../sim/namegen/namePools.yaml')
@@ -696,8 +552,11 @@ async function main(): Promise<void> {
     args.locale !== 'en' ? await nodeLoader.loadAllNameTranslations('en') : undefined
   const nameTranslator = createNameTranslator(localeNames, fallbackNames)
   const eventRenderer = createEventRenderer(i18n, nameTranslator)
-  const renderEvent = (e: { messageKey: string; messageParams: EventMessageParams }): string =>
-    eventRenderer.render(e.messageKey, e.messageParams)
+  const renderEvent = (e: {
+    messageKey: string
+    messageParams: EventMessageParams
+    entityRefs?: readonly EventEntityRef[]
+  }): string => eventRenderer.render(e.messageKey, e.messageParams, e.entityRefs)
 
   // v0.59: config を generateWorld より前に構築し、地形特性の定義・密度を --config で
   //   調整可能にする（worldgen の trait 付与パスへ threaded config を渡す）。
@@ -735,7 +594,7 @@ async function main(): Promise<void> {
     snapshots.push(takeSnapshot(state, state.currentYear))
   }
 
-  if (!args.json && !args.digest) {
+  if (textOutput) {
     console.log('Starting simulation with seed:', args.seed)
     console.log('Simulating', args.years, 'years,', totalTicks, 'ticks')
     console.log('')
@@ -751,7 +610,7 @@ async function main(): Promise<void> {
       ...(args.chronicleTag !== undefined && { tag: args.chronicleTag }),
     })
     chronicleWriter = cw
-    if (!args.json && !args.digest) {
+    if (textOutput) {
       console.log('Chronicle output:', cw.filePath)
     }
   }
@@ -790,29 +649,31 @@ async function main(): Promise<void> {
       }
     }
 
-    if (events.length > 0 && !args.digest) {
-      if (args.json) {
-        const output = {
+    if (args.json) {
+      // v0.69: 1 tick = 1 行。年末も同じ行に decisions を足すだけにし、イベントを二重に出さない。
+      console.log(
+        JSON.stringify({
+          kind: 'tick',
           year,
           week: weekOfYear,
           events: events.map((e) => ({ type: e.type, summary: renderEvent(e) })),
           activePolities,
           activeHouses,
+          ...(weekOfYear === 48 ? { decisions: buildDecisionSummary(result.state) } : {}),
+        }),
+      )
+    } else if (events.length > 0 && textOutput) {
+      console.log('Year ' + year + ', Week ' + weekOfYear)
+      for (const event of events) {
+        if (args.debug) {
+          const ids = (event.entityRefs ?? []).map((r) => r.id)
+          const idStr = ids.length > 0 ? ' [' + ids.join(', ') + ']' : ''
+          console.log('  ' + event.type + ': ' + renderEvent(event) + idStr)
+        } else {
+          console.log('  ' + event.type + ': ' + renderEvent(event))
         }
-        console.log(JSON.stringify(output))
-      } else {
-        console.log('Year ' + year + ', Week ' + weekOfYear)
-        for (const event of events) {
-          if (args.debug) {
-            const ids = (event.entityRefs ?? []).map((r) => r.id)
-            const idStr = ids.length > 0 ? ' [' + ids.join(', ') + ']' : ''
-            console.log('  ' + event.type + ': ' + renderEvent(event) + idStr)
-          } else {
-            console.log('  ' + event.type + ': ' + renderEvent(event))
-          }
-        }
-        console.log('')
       }
+      console.log('')
     }
 
     if (weekOfYear === 48) {
@@ -837,17 +698,7 @@ async function main(): Promise<void> {
         })
       }
 
-      if (args.json) {
-        const output = {
-          year,
-          week: weekOfYear,
-          events: events.map((e) => ({ type: e.type, summary: renderEvent(e) })),
-          activePolities,
-          activeHouses,
-          decisions: buildDecisionSummary(result.state),
-        }
-        console.log(JSON.stringify(output))
-      } else if (!args.digest) {
+      if (textOutput) {
         console.log('')
         console.log('--- Year ' + year + ' Summary ---')
         const activeClans = Object.values(result.state.clans).filter((c) => c?.active).length
@@ -1030,7 +881,7 @@ async function main(): Promise<void> {
       ),
     }
     if (args.json) {
-      console.log(JSON.stringify(perfData))
+      console.log(JSON.stringify({ kind: 'perf', ...perfData }))
     } else {
       process.stderr.write('\n=== PERF SUMMARY ===\n')
       process.stderr.write(
@@ -1117,14 +968,17 @@ async function main(): Promise<void> {
 
   if (args.json) {
     const finalOutput = {
+      kind: 'summary',
       year: state.currentYear,
       week: state.currentWeekOfYear,
-      events: allEvents.map((e) => ({ type: e.type, summary: renderEvent(e) })),
+      ticks: totalTicks,
+      totalEvents: allEvents.length,
+      eventCounts: countEventsByType(allEvents),
       activePolities: countActivePolities(state),
       activeHouses: countActiveHouses(state),
     }
     console.log(JSON.stringify(finalOutput))
-  } else if (!args.digest) {
+  } else if (textOutput) {
     console.log('=== FINAL SUMMARY (after ' + args.years + ' years, ' + totalTicks + ' ticks) ===')
     const finalActivePolities = countActivePolities(state)
     const finalActiveHouses = countActiveHouses(state)

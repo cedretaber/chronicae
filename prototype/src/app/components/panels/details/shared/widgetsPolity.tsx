@@ -36,7 +36,6 @@ import { EntityRefLink } from './ProjectCard'
 import { useSimulationStore } from '@/app/stores/simulationStore'
 import { formatAbsoluteWeek } from '@/app/utils/format'
 import { getProvinceMonthlyResourceRevenue } from '@sim/selectors/resourceRevenueSelectors'
-import { defaultConfig } from '@sim/config/defaultConfig'
 import { WEEKS_PER_YEAR } from '@sim/utils/timeUtils'
 import { getRegimentsForActor } from '@sim/selectors/regimentSelectors'
 import { getBarracksFulfillment } from '@sim/selectors/barracksSelectors'
@@ -162,6 +161,7 @@ export function PolityLandContracts({
   onPersonClick: ClickHandler
   onHouseClick: ClickHandler
 }) {
+  const config = useSimulationStore((s) => s.config)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   if (!worldState) return null
@@ -218,7 +218,7 @@ export function PolityLandContracts({
       if (idx >= 0) {
         const polityControl = getProvincePolityControlFromHoldings(worldState, c.provinceId)
         const grossTax =
-          getProvinceMonthlyResourceRevenue(worldState, defaultConfig, c.provinceId) *
+          getProvinceMonthlyResourceRevenue(worldState, config, c.provinceId) *
           (polityControl / 100)
         let remaining = grossTax
         for (let i = chain.length - 1; i >= 0; i--) {
@@ -335,7 +335,7 @@ export function PolityLandContracts({
                         years: Math.floor(
                           getDefaultPrescriptionRemainingYears(
                             worldState,
-                            defaultConfig,
+                            config,
                             c.withholdingDefault,
                           ),
                         ),
@@ -359,7 +359,7 @@ export function PolityLandContracts({
                       {t('detail.obligation.prescription_remaining', {
                         defaultValue: '時効まで残り {{years}} 年',
                         years: Math.floor(
-                          getDefaultPrescriptionRemainingYears(worldState, defaultConfig, d),
+                          getDefaultPrescriptionRemainingYears(worldState, config, d),
                         ),
                       })}
                     </div>

@@ -126,6 +126,78 @@ function estimateMonthlyEssentialCostPerPop(popType: PopType): number {
   }
   return cost
 }
+
+// v0.20: Generate polity hierarchy dynamically from preset.
+type PolityInfo = { polityId: PolityId; rank: 2 | 3 | 4; parentPolityId?: PolityId }
+
+function generatePolityHierarchy(preset: WorldPreset): {
+  map: Map<string, PolityInfo>
+  housesPerKingdom: number
+  kingdomPolityIds: PolityId[]
+} {
+  const map = new Map<string, PolityInfo>()
+  const kingdomPolityIds: PolityId[] = []
+  let polityCounter = 0
+  const { kingdoms, duchies, counties } = preset
+
+  const duchiesPerKingdom = Math.floor(duchies / kingdoms)
+  const extraDuchies = duchies % kingdoms
+  const countiesPerKingdom = Math.floor(counties / kingdoms)
+  const extraCounties = counties % kingdoms
+
+  // housesPerKingdom must accommodate the kingdom with the most polities (= most extras)
+  const maxDuchiesInOneKingdom = duchiesPerKingdom + (extraDuchies > 0 ? 1 : 0)
+  const maxCountiesInOneKingdom = countiesPerKingdom + (extraCounties > 0 ? 1 : 0)
+  const housesPerKingdom = 1 + maxDuchiesInOneKingdom + maxCountiesInOneKingdom
+
+  for (let k = 0; k < kingdoms; k++) {
+    const kingdomHouseBase = k * housesPerKingdom
+    const kingdomPolityId = createPolityId('c', polityCounter++)
+    kingdomPolityIds.push(kingdomPolityId)
+
+    // Kingdom owner = first house in this kingdom's block
+    map.set(createHouseId('h', kingdomHouseBase), {
+      polityId: kingdomPolityId,
+      rank: 2,
+    })
+
+    const myDuchies = duchiesPerKingdom + (k < extraDuchies ? 1 : 0)
+
+    let houseOffset = 1
+    const duchyPolityIds: PolityId[] = []
+
+    // Duchies for this kingdom
+    for (let d = 0; d < myDuchies; d++) {
+      const duchyPolityId = createPolityId('c', polityCounter++)
+      duchyPolityIds.push(duchyPolityId)
+      const houseId = createHouseId('h', kingdomHouseBase + houseOffset++)
+      map.set(houseId, {
+        polityId: duchyPolityId,
+        rank: 3,
+        parentPolityId: kingdomPolityId,
+      })
+    }
+
+    // Counties for this kingdom, distributed among its duchies.
+    // Pad with extra counties if myDuchies + myCounties + 1 < housesPerKingdom
+    // so that every House in the block has a Polity.
+    const targetCounties = housesPerKingdom - 1 - myDuchies
+    for (let c = 0; c < targetCounties; c++) {
+      const parentDuchy =
+        duchyPolityIds.length > 0 ? duchyPolityIds[c % duchyPolityIds.length]! : kingdomPolityId
+      const countyPolityId = createPolityId('c', polityCounter++)
+      const houseId = createHouseId('h', kingdomHouseBase + houseOffset++)
+      map.set(houseId, {
+        polityId: countyPolityId,
+        rank: 4,
+        parentPolityId: parentDuchy,
+      })
+    }
+  }
+
+  return { map, housesPerKingdom, kingdomPolityIds }
+}
+
 export function generateWorld(
   seedText: string,
   presetName?: WorldPresetName,
@@ -198,22 +270,21 @@ export function generateWorld(
     }
   }
 
-  const { assignments, rng: rng1 } = distributePolities(provinces, preset.kingdoms, rng)
+  // v0.69: 領域・家の割当より先に階層を確定し、王国の実 PolityId を両者へ渡す。
+  const {
+    map: polityHierarchy,
+    housesPerKingdom,
+    kingdomPolityIds,
+  } = generatePolityHierarchy(preset)
+
+  const { assignments, rng: rng1 } = distributePolities(provinces, kingdomPolityIds, rng)
   rng = rng1
 
-  // Compute housesPerKingdom from the polity hierarchy logic
-  // (must match generatePolityHierarchy's calculation)
-  const duchiesPerK = Math.floor(preset.duchies / preset.kingdoms)
-  const extraD = preset.duchies % preset.kingdoms
-  const countiesPerK = Math.floor(preset.counties / preset.kingdoms)
-  const extraC = preset.counties % preset.kingdoms
-  const housesPerKingdom =
-    1 + (duchiesPerK + (extraD > 0 ? 1 : 0)) + (countiesPerK + (extraC > 0 ? 1 : 0))
   const {
     houseProvinces,
     housePolity,
     rng: rng2,
-  } = distributeHouses(provinces, assignments, preset.kingdoms, housesPerKingdom, rng)
+  } = distributeHouses(provinces, assignments, kingdomPolityIds, housesPerKingdom, rng)
   rng = rng2
 
   const { persons, rng: rng3 } = generatePersons(
@@ -402,76 +473,6 @@ export function generateWorld(
 
     houses.push(houseObj)
   }
-
-  // v0.20: Generate polity hierarchy dynamically from preset.
-  type PolityInfo = { polityId: PolityId; rank: 2 | 3 | 4; parentPolityId?: PolityId }
-
-  function generatePolityHierarchy(preset: WorldPreset): {
-    map: Map<string, PolityInfo>
-    housesPerKingdom: number
-  } {
-    const map = new Map<string, PolityInfo>()
-    let polityCounter = 0
-    const { kingdoms, duchies, counties } = preset
-
-    const duchiesPerKingdom = Math.floor(duchies / kingdoms)
-    const extraDuchies = duchies % kingdoms
-    const countiesPerKingdom = Math.floor(counties / kingdoms)
-    const extraCounties = counties % kingdoms
-
-    // housesPerKingdom must accommodate the kingdom with the most polities (= most extras)
-    const maxDuchiesInOneKingdom = duchiesPerKingdom + (extraDuchies > 0 ? 1 : 0)
-    const maxCountiesInOneKingdom = countiesPerKingdom + (extraCounties > 0 ? 1 : 0)
-    const housesPerKingdom = 1 + maxDuchiesInOneKingdom + maxCountiesInOneKingdom
-
-    for (let k = 0; k < kingdoms; k++) {
-      const kingdomHouseBase = k * housesPerKingdom
-      const kingdomPolityId = createPolityId('c', polityCounter++)
-
-      // Kingdom owner = first house in this kingdom's block
-      map.set(createHouseId('h', kingdomHouseBase), {
-        polityId: kingdomPolityId,
-        rank: 2,
-      })
-
-      const myDuchies = duchiesPerKingdom + (k < extraDuchies ? 1 : 0)
-
-      let houseOffset = 1
-      const duchyPolityIds: PolityId[] = []
-
-      // Duchies for this kingdom
-      for (let d = 0; d < myDuchies; d++) {
-        const duchyPolityId = createPolityId('c', polityCounter++)
-        duchyPolityIds.push(duchyPolityId)
-        const houseId = createHouseId('h', kingdomHouseBase + houseOffset++)
-        map.set(houseId, {
-          polityId: duchyPolityId,
-          rank: 3,
-          parentPolityId: kingdomPolityId,
-        })
-      }
-
-      // Counties for this kingdom, distributed among its duchies.
-      // Pad with extra counties if myDuchies + myCounties + 1 < housesPerKingdom
-      // so that every House in the block has a Polity.
-      const targetCounties = housesPerKingdom - 1 - myDuchies
-      for (let c = 0; c < targetCounties; c++) {
-        const parentDuchy =
-          duchyPolityIds.length > 0 ? duchyPolityIds[c % duchyPolityIds.length]! : kingdomPolityId
-        const countyPolityId = createPolityId('c', polityCounter++)
-        const houseId = createHouseId('h', kingdomHouseBase + houseOffset++)
-        map.set(houseId, {
-          polityId: countyPolityId,
-          rank: 4,
-          parentPolityId: parentDuchy,
-        })
-      }
-    }
-
-    return { map, housesPerKingdom }
-  }
-
-  const { map: polityHierarchy } = generatePolityHierarchy(preset)
 
   const polities: Polity[] = []
 
@@ -2083,7 +2084,7 @@ export function generateWorld(
     nextPolityIndex: initialIdIndices.nextPolityIndex,
   }
 
-  const seeded = seedInitialDecisions(world, seedText, rng)
+  const seeded = seedInitialDecisions(world, config, seedText, rng)
   // v0.61 §19/§25: 商会を最後に seed する。共有 rng（= session rng になる seeded.rng）は消費せず、
   //   隔離 rng で生成するため t=0 では既存 entity が bit-identical に保たれる（商会分のみ差分）。
   //   merchantSystemEnabled=false なら seed をスキップし pre-v0.61 と完全一致。

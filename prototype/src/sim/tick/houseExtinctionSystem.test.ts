@@ -5,11 +5,13 @@ import type { PersonId, HouseId, PolityId, ProvinceId } from '../types/ids'
 import { createRng } from '../rng/rng'
 import { defaultConfig } from '../config/defaultConfig'
 import { extinctHouseAfterFailedSuccession } from './houseExtinctionSystem'
+import { createOfficeAssignment } from '../mutations/officeMutations'
 import { getHouseControlledProvinceIds } from '../selectors/landContractSelectors'
 import {
   bindProvinceToHouseViaPolity,
   makeEmptyV016State,
   withHouse,
+  withPerson,
   withPolity,
   withProvince,
 } from '../testFixtures'
@@ -306,5 +308,72 @@ describe('extinctHouseAfterFailedSuccession', () => {
       const house = result.state.houses[houseId]
       expect(house?.active).toBe(false)
     })
+  })
+})
+
+describe('絶家の継承対象と役職 (v0.69)', () => {
+  it('廃止済みの Polity は継承させず、index には残す', () => {
+    const base = makeNormalExtinctionCtx()
+    const houseId = 'h-0' as HouseId
+    const abolishedId = 'dp-9' as PolityId
+    const state = withPolity(base.state, abolishedId, { ownerHouseId: houseId, active: false })
+
+    const result = extinctHouseAfterFailedSuccession({ ...base, state }, houseId)
+
+    expect(result.state.polities['dp-0' as PolityId]?.ownerHouseId).toBe('h-1')
+    expect(result.state.polities[abolishedId]?.ownerHouseId).toBe(houseId)
+    expect(result.state.polityIndex.byOwnerHouse[houseId]).toEqual([abolishedId])
+    expect(result.state.officeIndex.byOrganization[`polity:${abolishedId}`] ?? []).toEqual([])
+    const changed = result.events.filter((e) => e.type === 'POLITY_OWNER_CHANGED')
+    expect(changed).toHaveLength(1)
+  })
+
+  it.each([
+    ['廃止済みの Polity だけを持つ家', true],
+    ['Polity を持たない家', false],
+  ])('%s が断絶すると、生存者と家産は分家へ移る', (_label, keepsAbolished) => {
+    const base = makeNormalExtinctionCtx()
+    const houseId = 'h-0' as HouseId
+    const cadetId = 'h-9' as HouseId
+    const polityId = 'dp-0' as PolityId
+    const survivorId = 'pe-5' as PersonId
+    let state = withHouse(base.state, cadetId, { wealth: 5, parentHouseId: houseId })
+    state = withPerson(state, survivorId, { houseId, sex: 'female' })
+    state = {
+      ...state,
+      houses: {
+        ...state.houses,
+        [houseId]: { ...state.houses[houseId]!, wealth: 1000, cadetHouseIds: [cadetId] },
+      },
+      polities: {
+        ...state.polities,
+        [polityId]: { ...state.polities[polityId]!, active: false },
+      },
+      polityIndex: {
+        byOwnerHouse: {
+          ...state.polityIndex.byOwnerHouse,
+          [houseId]: keepsAbolished ? [polityId] : [],
+        },
+      },
+    }
+
+    const result = extinctHouseAfterFailedSuccession({ ...base, state }, houseId)
+
+    expect(result.state.houses[houseId]).toMatchObject({ active: false, wealth: 0 })
+    expect(result.state.houses[cadetId]?.wealth).toBe(1005)
+    expect(result.state.persons[survivorId]?.houseId).toBe(cadetId)
+  })
+
+  it('移籍する生存メンバーは絶家の役職を失う', () => {
+    const base = makeNormalExtinctionCtx()
+    const houseId = 'h-0' as HouseId
+    const survivorId = 'pe-5' as PersonId
+    let state = withPerson(base.state, survivorId, { houseId, sex: 'female' })
+    state = createOfficeAssignment(state, { kind: 'house', id: houseId }, 'advisor', survivorId)
+
+    const result = extinctHouseAfterFailedSuccession({ ...base, state }, houseId)
+
+    expect(result.state.persons[survivorId]?.houseId).toBe('h-1')
+    expect(result.state.officeIndex.byHolderPerson[survivorId]).toEqual([])
   })
 })

@@ -4,6 +4,7 @@ polity:
   diplomatic_expansion: Diplomatic Expansion
   internal_development: Internal Development
 house:
+  pursue_covert_agenda: Covert Agenda
   expand_power_base: Expand Power Base
   preserve_power_base: Preserve Power Base
   cultivate_prestige: Cultivate Prestige

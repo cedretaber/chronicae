@@ -99,7 +99,8 @@ export function getProvinceAveragePopNeedSatisfaction(
 
 const POP_CLASSES: PopClass[] = ['lower', 'middle', 'upper']
 
-// v0.55 POP 再設計: state (= 食料市場) の食料供給。直近 clearing の food 資源 sellOrders × food value 合計。
+// v0.55 POP 再設計: state (= 食料市場) の食料供給。直近 clearing の food 資源の供給 × food value 合計。
+// v0.69: 加工原料と輸出に回った分 (nonFinalUse) を除く。含めると燻製や輸入品として二重に数えてしまう。
 export function getStateFoodSupply(state: WorldState, stateId: StateRegionId): number {
   let total = 0
   for (const [resource, value] of Object.entries(FOOD_RESOURCE_VALUE) as [ResourceKind, number][]) {
@@ -107,7 +108,7 @@ export function getStateFoodSupply(state: WorldState, stateId: StateRegionId): n
     if (!ps) continue
     const last = ps.history[ps.history.length - 1]
     if (!last) continue
-    total += last.sellOrders * value
+    total += Math.max(0, last.sellOrders - last.nonFinalUse) * value
   }
   return total
 }
@@ -361,6 +362,21 @@ export function getHoldingEmployedPopSize(
   )
 }
 
+// v0.69: 不動産と improvement に雇われている POP だけの size。getHoldingClassCapacity (asset + improvement
+//   の枠) と比べるときは必ずこちらを使う。商会・兵舎の雇用は class 容量に枠が無いので、混ぜると
+//   施設に空きがあっても「満員」と判定されてしまう。
+export function getHoldingFacilityEmployedPopSize(
+  state: WorldState,
+  holdingId: HoldingId,
+  popClass: PopClass,
+): number {
+  return getHoldingPopsByClassAndEmployment(state, holdingId, popClass, true).reduce(
+    (sum, p) =>
+      p.employerId?.kind === 'asset' || p.employerId?.kind === 'improvement' ? sum + p.size : sum,
+    0,
+  )
+}
+
 export function getHoldingUnemployedPopSize(
   state: WorldState,
   holdingId: HoldingId,
@@ -447,7 +463,7 @@ export function getHoldingClassRemainingCapacity(
   popClass: PopClass,
 ): number {
   const capacity = getHoldingClassCapacity(state, config, holdingId, popClass)
-  const used = getHoldingEmployedPopSize(state, holdingId, popClass)
+  const used = getHoldingFacilityEmployedPopSize(state, holdingId, popClass)
   return Math.max(0, capacity - used)
 }
 
@@ -599,7 +615,7 @@ export function hasCapacityPressure(
   for (const pc of POP_CLASSES) {
     const cap = getHoldingClassCapacity(state, config, holdingId, pc)
     if (cap <= 0) continue
-    const employed = getHoldingEmployedPopSize(state, holdingId, pc)
+    const employed = getHoldingFacilityEmployedPopSize(state, holdingId, pc)
     if (employed / cap >= config.developRealEstateCapacityPressureThreshold) return true
   }
   return false

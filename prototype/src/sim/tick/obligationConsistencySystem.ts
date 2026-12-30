@@ -4,7 +4,7 @@ import { nameParam, entityRef } from '../types/event'
 import type { EventId } from '../types/ids'
 import type { WorldState } from '../types/world'
 import { changeRealEstateSeizureStatusMut } from '../mutations/realEstateSeizureMutations'
-import { changeLandContractDefaultStatusMut } from '../mutations/landContractDefaultMutations'
+import { cancelOrphanedLandContractDefaults } from './cancelOrphanedLandContractDefaults'
 import { removeObligationPressuresMut } from '../mutations/pressureMutations'
 import { cancelEnforceProjectMut } from '../mutations/projectMutations'
 import { getPolityNameRefForEmit } from '../selectors/nameRefSelectors'
@@ -15,8 +15,7 @@ import { getPolityNameRefForEmit } from '../selectors/nameRefSelectors'
 //   cancelled 時は *_CANCELLED イベントを emit し (§16.1)、紐づく enforce Project を terminal 化する。
 export function runObligationConsistencySystem(ctx: TickContext): TickContext {
   const hasActiveSeizure = Object.keys(ctx.state.realEstateSeizureIndex.byAsset).length > 0
-  const hasActiveDefault = Object.keys(ctx.state.landContractDefaultIndex.byContract).length > 0
-  if (!hasActiveSeizure && !hasActiveDefault) return ctx
+  if (!hasActiveSeizure) return cancelOrphanedLandContractDefaults(ctx)
 
   const ws: WorldState = {
     ...ctx.state,
@@ -25,13 +24,6 @@ export function runObligationConsistencySystem(ctx: TickContext): TickContext {
       byHolding: { ...ctx.state.realEstateSeizureIndex.byHolding },
       byAsset: { ...ctx.state.realEstateSeizureIndex.byAsset },
       byRightfulOwnerHouse: { ...ctx.state.realEstateSeizureIndex.byRightfulOwnerHouse },
-    },
-    landContractDefaults: { ...ctx.state.landContractDefaults },
-    landContractDefaultIndex: {
-      byHolding: { ...ctx.state.landContractDefaultIndex.byHolding },
-      byContract: { ...ctx.state.landContractDefaultIndex.byContract },
-      byClaimantPolity: { ...ctx.state.landContractDefaultIndex.byClaimantPolity },
-      byOccupierPolity: { ...ctx.state.landContractDefaultIndex.byOccupierPolity },
     },
     pressures: { ...ctx.state.pressures },
     pressureIndex: {
@@ -134,53 +126,10 @@ export function runObligationConsistencySystem(ctx: TickContext): TickContext {
     }
   }
 
-  for (const [, d] of Object.entries(ws.landContractDefaults)) {
-    if (!d || d.status !== 'active') continue
-
-    let dangling = false
-    if (!ws.landContracts[d.targetLandContractId])
-      dangling = true // 契約消滅
-    else if (!ws.holdings[d.holdingId])
-      dangling = true // holding 消滅
-    else if (!ws.polities[d.occupiedByPolityId]?.active)
-      dangling = true // occupier 非 active
-    else if (!ws.polities[d.claimantPolityId]?.active) dangling = true // claimant 非 active
-
-    if (dangling) {
-      changeLandContractDefaultStatusMut(ws, d.id, 'cancelled')
-      removeObligationPressuresMut(ws, { kind: 'land_contract_default', id: d.id })
-      if (d.activeEnforceProjectId) {
-        cancelEnforceProjectMut(ws, d.activeEnforceProjectId, 'obligation_terminal')
-      }
-      const holding = ws.holdings[d.holdingId]
-      const provinceNameKey = holding ? (ws.provinces[holding.provinceId]?.nameKey ?? '') : ''
-      const claimantRef = getPolityNameRefForEmit(ws, d.claimantPolityId)
-      const occupierRef = getPolityNameRefForEmit(ws, d.occupiedByPolityId)
-      emitEvent({
-        type: 'LAND_CONTRACT_DEFAULT_CANCELLED',
-        importance: 'minor',
-        messageKey: 'land_contract_default.cancelled',
-        messageParams: {
-          claimant: nameParam(claimantRef.category, claimantRef.nameKey),
-          occupier: nameParam(occupierRef.category, occupierRef.nameKey),
-          province: nameParam('province', provinceNameKey),
-        },
-        entityRefs: [
-          ...(ws.polities[d.occupiedByPolityId]
-            ? [entityRef('polity', d.occupiedByPolityId, 'occupier', occupierRef.nameKey)]
-            : []),
-          ...(ws.polities[d.claimantPolityId]
-            ? [entityRef('polity', d.claimantPolityId, 'claimant', claimantRef.nameKey)]
-            : []),
-          ...(holding ? [entityRef('holding', d.holdingId, 'holding')] : []),
-          ...(holding
-            ? [entityRef('province', holding.provinceId, 'province', provinceNameKey)]
-            : []),
-        ],
-      })
-    }
-  }
-
-  if (newEvents.length === 0) return { ...ctx, state: ws }
-  return { ...ctx, state: ws, events: [...ctx.events, ...newEvents], nextEventIndex }
+  const next: TickContext =
+    newEvents.length === 0
+      ? ctx
+      : { ...ctx, state: ws, events: [...ctx.events, ...newEvents], nextEventIndex }
+  // 不履行の検査は、土地の移動が終わった後の weekly sweep と同じ実装を使う。
+  return cancelOrphanedLandContractDefaults(next)
 }

@@ -2,7 +2,6 @@ import type { WorldState } from '../types/world'
 import type { RngState } from '../rng/rng'
 import type { ProvinceId, PolityId, PersonId } from '../types/ids'
 import { createGoalId, createAimId, createDecisionReasonId } from '../types/ids'
-import { defaultConfig } from '../config/defaultConfig'
 import { generateInitialRegiments } from './generateInitialRegiments'
 import type { Goal, Aim, DecisionReason } from '../types/goal'
 import { decisionSubjectKey } from '../types/goal'
@@ -133,6 +132,8 @@ function seedGoalAndAim(
 // rng 消費順は分割前と完全一致 (verbatim 抽出)。
 export function seedInitialDecisions(
   world: WorldState,
+  // v0.69: 初期 Goal/Aim/Task と連隊にも --config の上書きを効かせる
+  config: SimulationConfig,
   seedText: string,
   rng: RngState,
 ): { world: WorldState; rng: RngState } {
@@ -144,7 +145,7 @@ export function seedInitialDecisions(
   for (const [, polity] of Object.entries(seededWorld.polities)) {
     if (!polity || !polity.active) continue
     const owner: DecisionSubjectRef = { kind: 'polity', id: polity.id }
-    const result = seedGoalAndAim(seededWorld, defaultConfig, owner, seedRng)
+    const result = seedGoalAndAim(seededWorld, config, owner, seedRng)
     if (result) {
       seededWorld = result.state
       seedRng = result.rng
@@ -156,7 +157,7 @@ export function seedInitialDecisions(
     if (!house || !house.active) continue
     if (house.kind === 'system') continue
     const owner: DecisionSubjectRef = { kind: 'house', id: house.id }
-    const result = seedGoalAndAim(seededWorld, defaultConfig, owner, seedRng)
+    const result = seedGoalAndAim(seededWorld, config, owner, seedRng)
     if (result) {
       seededWorld = result.state
       seedRng = result.rng
@@ -168,13 +169,13 @@ export function seedInitialDecisions(
     const person = seededWorld.persons[personId]
     if (!person) continue
     if (person.kind === 'placeholder') continue
-    if (person.age < defaultConfig.adultAge) continue
+    if (person.age < config.adultAge) continue
     if (!person.houseId) continue
     const house = seededWorld.houses[person.houseId]
     if (!house || !house.active) continue
 
     // Create Person Goal
-    const goalSelection = selectPersonGoalKind(seededWorld, defaultConfig, personId, seedRng)
+    const goalSelection = selectPersonGoalKind(seededWorld, config, personId, seedRng)
     if (!goalSelection) continue
     const { kind: goalKind, rng: rng1 } = goalSelection
     seedRng = rng1
@@ -197,9 +198,9 @@ export function seedInitialDecisions(
       progress: 0,
       targetProgress: 100,
       createdWeek: seededWorld.absoluteWeek,
-      minimumUntilWeek: seededWorld.absoluteWeek + defaultConfig.goalMinimumDurationWeeks,
+      minimumUntilWeek: seededWorld.absoluteWeek + config.goalMinimumDurationWeeks,
       lastReviewWeek: seededWorld.absoluteWeek,
-      nextReviewWeek: seededWorld.absoluteWeek + defaultConfig.personGoalReviewIntervalWeeks,
+      nextReviewWeek: seededWorld.absoluteWeek + config.personGoalReviewIntervalWeeks,
       status: 'active',
       reasonIds: [goalReasonId],
     }
@@ -219,7 +220,7 @@ export function seedInitialDecisions(
     }
 
     // Create Person Aim
-    const aimResult = pickPersonAim(seededWorld, defaultConfig, personId, goal, seedRng)
+    const aimResult = pickPersonAim(seededWorld, config, personId, goal, seedRng)
     if (!aimResult) continue
     const { kind: aimKind, target, rng: rng2 } = aimResult
     seedRng = rng2
@@ -235,10 +236,10 @@ export function seedInitialDecisions(
     const aimId = createAimId(seededWorld.nextAimId)
     const deadlineWeeks =
       aimKind === 'obtain_office'
-        ? defaultConfig.personAimDeadlineObtainOffice
+        ? config.personAimDeadlineObtainOffice
         : aimKind === 'retain_office'
-          ? defaultConfig.personAimDeadlineRetainOffice
-          : defaultConfig.personAimDeadlineDefault
+          ? config.personAimDeadlineRetainOffice
+          : config.personAimDeadlineDefault
     const targetProgress = aimKind === 'obtain_office' ? 2 : 3
     const aim: Aim = {
       id: aimId,
@@ -274,12 +275,7 @@ export function seedInitialDecisions(
     }
 
     // Create initial Task for the Aim
-    const taskResult = createInitialTaskForAim(
-      seededWorld,
-      defaultConfig,
-      aim,
-      seededWorld.absoluteWeek,
-    )
+    const taskResult = createInitialTaskForAim(seededWorld, config, aim, seededWorld.absoluteWeek)
     if (taskResult) {
       const aimWithTask: Aim = { ...aim, activeTaskId: taskResult.task.id }
       seededWorld = {
@@ -289,8 +285,8 @@ export function seedInitialDecisions(
     }
   }
 
-  if (defaultConfig.debugMixedProvinceHoldingsRatio > 0) {
-    applyMixedHoldingsDebug(seededWorld, defaultConfig)
+  if (config.debugMixedProvinceHoldingsRatio > 0) {
+    applyMixedHoldingsDebug(seededWorld, config)
   }
 
   seededWorld = {
@@ -303,7 +299,7 @@ export function seedInitialDecisions(
   // v0.36: persistent Regiment を post-pass で生成する (§8.1)。完成 WorldState を要求する
   //   calcPolityMilitaryPower を使うため worldgen 本体の後に置く。sub-rng を内部で使い seedRng は消費しない
   //   (→ sim trajectory は v0.35 と bit 一致)。
-  return { world: generateInitialRegiments(seededWorld, defaultConfig, seedText), rng: seedRng }
+  return { world: generateInitialRegiments(seededWorld, config, seedText), rng: seedRng }
 }
 
 /**

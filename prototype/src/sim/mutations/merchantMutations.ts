@@ -10,6 +10,7 @@ import type {
   StateRegionId,
 } from '../types/ids'
 import { unbindPopsFromEmployerMut } from './popMutations'
+import { getHoldingTerminalPolityId } from '../selectors/landContractSelectors'
 import {
   createMerchantCompanyId,
   createMerchantCompanyEstablishmentId,
@@ -344,6 +345,47 @@ export function createMerchantCompanyShareMut(
   return share
 }
 
+// v0.69: 解散する商会の残余 treasury を清算する。以前は dissolved record の purge とともに money が消えていた。
+//   存命の出資者へ rawPower 比で分け、いなければ本店所在地の terminal Polity が無主の財産として収公する。
+//   どちらも無い (本店が無主地) ときだけ消滅する。負の treasury は債務なので誰にも引き継がない。
+//   persons / polities は slice ごと差し替えるので、呼び出し側の draft が複製していなくてもよい。
+function settleDissolvedCompanyTreasuryMut(ws: WorldState, company: MerchantCompany): void {
+  const pool = company.treasury
+  if (pool <= 0) return
+
+  const holders: { personId: PersonId; power: number }[] = []
+  let totalPower = 0
+  for (const shareId of [...(ws.merchantCompanyShareIndex.byCompany[company.id] ?? [])].sort()) {
+    const share = ws.merchantCompanyShares[shareId]
+    if (!share || share.rawPower <= 0) continue
+    const person = ws.persons[share.holderPersonId]
+    if (!person || !person.alive || person.kind === 'placeholder') continue
+    holders.push({ personId: share.holderPersonId, power: share.rawPower })
+    totalPower += share.rawPower
+  }
+
+  if (totalPower > 0) {
+    const persons = { ...ws.persons }
+    for (const { personId, power } of holders) {
+      const person = persons[personId]
+      if (!person) continue
+      persons[personId] = { ...person, wealth: person.wealth + pool * (power / totalPower) }
+    }
+    ws.persons = persons
+  } else {
+    const hq = ws.merchantCompanyEstablishments[company.headquartersEstablishmentId]
+    const polityId = hq ? getHoldingTerminalPolityId(ws, hq.holdingId) : undefined
+    const polity = polityId ? ws.polities[polityId] : undefined
+    if (polity?.active) {
+      ws.polities = {
+        ...ws.polities,
+        [polity.id]: { ...polity, treasury: polity.treasury + pool },
+      }
+    }
+  }
+  ws.merchantCompanies[company.id] = { ...company, treasury: 0 }
+}
+
 // §20.4: ownerHouse 断絶時に、当該 House 所有の全商会を dissolved 化する。
 //   active route / branch / HQ を closed にし、status=dissolved + closedWeek を立てる。
 //   dissolved record の retention purge は cleanupMerchantSystem (P7)。返り値は dissolve した companyId 群。
@@ -357,6 +399,7 @@ export function dissolveMerchantCompaniesOfHouseMut(
   for (const companyId of companyIds) {
     const company = ws.merchantCompanies[companyId]
     if (!company || company.status === 'dissolved') continue
+    settleDissolvedCompanyTreasuryMut(ws, company)
     // routes を closed に
     for (const routeId of [...(ws.tradeRouteIndex.byCompany[companyId as string] ?? [])]) {
       const route = ws.tradeRoutes[routeId]

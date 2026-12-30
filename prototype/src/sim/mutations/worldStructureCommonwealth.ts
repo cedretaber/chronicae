@@ -14,6 +14,7 @@ import { addHouselessPerson } from './houseMutations'
 import { getPolityLeader } from '../selectors/officeSelectors'
 import { pickNameBySex } from '../worldgen/nameGenerators'
 import { getPolityNameRefForEmit, getPolityEmitNameKey } from '../selectors/nameRefSelectors'
+import { isLifeStageAtLeast } from '../types/person'
 import { samplePerson } from '../helpers/personFactory'
 import { getHouselessPersons } from '../selectors/availabilitySelectors'
 import { removeFactionMembership, dissolveFactionsAnchoredToPolity } from './factionMutations'
@@ -25,7 +26,11 @@ import {
   eliminateContractFromChain as eliminateContract,
   spliceOutClaimantContract,
 } from './landContractMutations'
-import { changeLandContractDefaultStatusMut } from './landContractDefaultMutations'
+import {
+  changeLandContractDefaultStatusMut,
+  isLandContractDefaultStale,
+} from './landContractDefaultMutations'
+import { runDeadPersonLogPurgeSystem } from '../tick/deadPersonLogPurgeSystem'
 import type { LandContractDefaultId } from '../types/ids'
 
 // ============================================================================
@@ -48,6 +53,8 @@ export function selectOrCreateCommonwealthLeader(ctx: TickContext): {
     const p = state.persons[pid]
     if (!p || !p.alive) continue
     if (p.kind === 'placeholder') continue
+    // v0.69: 能力の合計だけで選ぶと、天賦の高い子どもが首謀者になりうる。
+    if (!isLifeStageAtLeast(p.lifeStage, 'young_adulthood')) continue
 
     const activeOfficeIds = state.officeIndex.byHolderPerson[pid as string] ?? []
     const hasActiveOffice = activeOfficeIds.some((oid) => {
@@ -258,6 +265,9 @@ export function createNegotiatingCommonwealth(
 export type DissolveCommonwealthInput = {
   commonwealthPolityId: PolityId
   leaderOutcome: 'alive' | 'executed' | 'pardoned'
+  // v0.69: 処刑された指導者の財産と共和国の国庫を受け取る国 (鎮圧した側)。
+  //   省略時は反乱を起こされた国。
+  beneficiaryPolityId?: PolityId
 }
 
 export function dissolveNegotiatingCommonwealth(
@@ -274,23 +284,33 @@ export function dissolveNegotiatingCommonwealth(
   let state = ctx.state
 
   const leaderId = getPolityLeader(state, input.commonwealthPolityId)
+  const beneficiaryPolityId =
+    input.beneficiaryPolityId ??
+    (polity.origin?.kind === 'popular_revolt' ? polity.origin.originalPolityId : undefined)
 
   // polity 解散なので leader に限らず全 office を失効させる (deactivatePolityInline と同等の cascade)
   state = revokeOfficesByOrganization(state, { kind: 'polity', id: input.commonwealthPolityId })
 
   if (input.leaderOutcome === 'executed' && leaderId !== undefined) {
     const deadResult = markPersonDeadWithInheritance(state, ctx.config, leaderId, {
-      deathCircumstance: 'natural',
+      deathCircumstance: 'executed',
     })
     if (deadResult.ok) {
       state = deadResult.value
+      // v0.69: 処刑は遺産整理の後に起こるので、財産は共和国の国庫に合わせ、下の
+      //   handOverPolityTreasury でまとめて鎮圧側へ移す (以前は消えていた)。
       const deadPerson = state.persons[leaderId]
-      if (deadPerson && deadPerson.wealth > 0) {
+      const commonwealth = state.polities[input.commonwealthPolityId]
+      if (deadPerson && deadPerson.wealth > 0 && commonwealth) {
         state = {
           ...state,
-          persons: {
-            ...state.persons,
-            [leaderId]: { ...deadPerson, wealth: 0 },
+          persons: { ...state.persons, [leaderId]: { ...deadPerson, wealth: 0 } },
+          polities: {
+            ...state.polities,
+            [commonwealth.id]: {
+              ...commonwealth,
+              treasury: commonwealth.treasury + deadPerson.wealth,
+            },
           },
         }
       }
@@ -319,6 +339,8 @@ export function dissolveNegotiatingCommonwealth(
   //   commonwealth を target とする right が成立しうる)
   state = removeRightsByPolity(state, input.commonwealthPolityId)
 
+  state = handOverPolityTreasury(state, input.commonwealthPolityId, beneficiaryPolityId)
+
   const updatedPolity = state.polities[input.commonwealthPolityId]
   if (updatedPolity) {
     state = {
@@ -346,9 +368,77 @@ export function dissolveNegotiatingCommonwealth(
   if (input.leaderOutcome === 'executed' && leaderId !== undefined) {
     nextCtx = { ...nextCtx, state: cancelTasksOfDeadAssignee(nextCtx.state, leaderId) }
     nextCtx = reassignProjectsOfDeadSupervisor(nextCtx, leaderId)
+    nextCtx = registerExecution(nextCtx, leaderId)
   }
 
   return ok({ ctx: nextCtx, value: undefined })
+}
+
+// v0.69: 処刑も他の死と同じく訃報を出し、行動記録と評判を片付ける。
+//   mortalitySystem とその後続の purge は同じ週に終わっているので、ここで直接行う。
+function registerExecution(ctx: TickContext, personId: PersonId): TickContext {
+  const person = ctx.state.persons[personId]
+  if (!person || person.alive) return ctx
+  const purged: TickContext = {
+    ...runDeadPersonLogPurgeSystem({ ...ctx, deathsThisTick: [personId] }),
+    deathsThisTick: [...ctx.deathsThisTick, personId],
+    deathRolesThisTick: {
+      ...ctx.deathRolesThisTick,
+      [personId]: { wasHouseLeader: false, wasPolityLeader: true },
+    },
+  }
+  const { event, ctx: ctxEv } = createSimEvent(purged, {
+    type: 'IMPORTANT_PERSON_DIED',
+    importance: 'major',
+    messageKey: 'person.executed',
+    messageParams: {
+      person: nameParam('person', person.nameKey),
+      age: person.age,
+    },
+    entityRefs: [entityRef('person', personId, 'deceased', person.nameKey)],
+  })
+  return { ...ctxEv, events: [...ctxEv.events, event] }
+}
+
+// v0.69: 廃絶する国の国庫を引き継ぎ先へ移す (以前は金ごと消えていた)。
+//   順に、指定された国、分封元または反乱を起こされた国、首都のある土地の現在の持ち主、支配家。
+//   どれも無ければ国庫に残す。
+export function handOverPolityTreasury(
+  state: WorldState,
+  polityId: PolityId,
+  preferredPolityId?: PolityId,
+): WorldState {
+  const polity = state.polities[polityId]
+  if (!polity || polity.treasury <= 0) return state
+
+  const candidates: (PolityId | undefined)[] = [preferredPolityId]
+  if (polity.origin?.kind === 'land_grant') candidates.push(polity.origin.grantorPolityId)
+  if (polity.origin?.kind === 'popular_revolt') candidates.push(polity.origin.originalPolityId)
+  for (const holdingId of state.provinces[polity.capitalProvinceId]?.holdingIds ?? []) {
+    candidates.push(state.holdingTerminalPolityCache[holdingId])
+  }
+  const heirId = candidates.find(
+    (id) => id !== undefined && id !== polityId && state.polities[id]?.active,
+  )
+  const heir = heirId !== undefined ? state.polities[heirId] : undefined
+  const emptied: Polity = { ...polity, treasury: 0 }
+  if (heir) {
+    return {
+      ...state,
+      polities: {
+        ...state.polities,
+        [polityId]: emptied,
+        [heir.id]: { ...heir, treasury: heir.treasury + polity.treasury },
+      },
+    }
+  }
+  const house = polity.ownerHouseId !== undefined ? state.houses[polity.ownerHouseId] : undefined
+  if (!house?.active) return state
+  return {
+    ...state,
+    polities: { ...state.polities, [polityId]: emptied },
+    houses: { ...state.houses, [house.id]: { ...house, wealth: house.wealth + polity.treasury } },
+  }
 }
 
 // ============================================================================
@@ -396,14 +486,20 @@ export function establishCommonwealth(
   //   (obligation Pressure は project outcome 由来のみ)、ここで removeObligationPressuresMut は不要。
   for (const defaultId of input.revoltDefaultIds) {
     const d = state.landContractDefaults[defaultId]
-    if (!d) continue
+    if (d?.status !== 'active') continue
+    // v0.69: 交戦中に契約の当事者が替わっていたら、無関係な国の契約を取り除いてしまう。
+    //   その不履行は取り消すだけにする。
+    if (isLandContractDefaultStale(state, d)) {
+      changeLandContractDefaultStatusMut(state, defaultId, 'cancelled')
+      continue
+    }
     state = spliceOutClaimantContract(state, d.holdingId, d.targetLandContractId)
     changeLandContractDefaultStatusMut(state, defaultId, 'legalized')
   }
 
   // 3. Leader prestige boost
   const leader = state.persons[input.leaderPersonId]
-  if (leader) {
+  if (leader?.alive) {
     state = {
       ...state,
       persons: {
@@ -496,13 +592,14 @@ export function suppressRevolt(
     },
   }
   for (const defaultId of input.revoltDefaultIds) {
-    const d = state.landContractDefaults[defaultId]
-    if (!d) continue
-    const nominalContractId = d.targetLandContractId
+    if (state.landContractDefaults[defaultId]?.status !== 'active') continue
     changeLandContractDefaultStatusMut(state, defaultId, 'cancelled')
-    if (state.landContracts[nominalContractId]) {
-      state = eliminateContract(state, nominalContractId)
-    }
+  }
+  // v0.69: default の指す契約は交戦中に第三者の手へ渡りうるので、取り除くのは共和国自身の契約に限る。
+  for (const contractId of [
+    ...(state.landContractIndex.byGranteePolity[input.commonwealthPolityId] ?? []),
+  ]) {
+    state = eliminateContract(state, contractId)
   }
 
   // 2. commonwealth 解散（leader outcome: 50% executed / 50% pardoned）
@@ -567,4 +664,34 @@ export function suppressRevolt(
   nextCtx = { ...ctxEv, events: [...ctxEv.events, event] }
 
   return ok({ ctx: nextCtx, value: undefined })
+}
+
+// ============================================================================
+// v0.69: resolveRevoltWithoutVictory — 勝敗がつかないまま反乱が終わったとき
+//   (白紙和平、当事国の消滅による中止、開戦の見送り)。占拠地を保っていれば独立、失っていれば鎮圧とする。
+//   以前は何もしなかったので、共和国が永久に「反乱中」のまま残っていた。
+// ============================================================================
+
+export function resolveRevoltWithoutVictory(
+  ctx: TickContext,
+  commonwealthPolityId: PolityId,
+): TickContext {
+  const cw = ctx.state.polities[commonwealthPolityId]
+  if (!cw?.active || cw.revoltState?.kind !== 'revolting') return ctx
+  if (cw.origin?.kind !== 'popular_revolt') return ctx
+  const { revoltDefaultIds } = cw.revoltState
+  const holdsLand =
+    (ctx.state.landContractIndex.byGranteePolity[commonwealthPolityId] ?? []).length > 0
+  const result = holdsLand
+    ? establishCommonwealth(ctx, {
+        commonwealthPolityId,
+        revoltDefaultIds,
+        leaderPersonId: cw.origin.leaderPersonId,
+      })
+    : suppressRevolt(ctx, {
+        commonwealthPolityId,
+        revoltDefaultIds,
+        holdingIds: cw.origin.holdingIds,
+      })
+  return result.ok ? result.value.ctx : ctx
 }

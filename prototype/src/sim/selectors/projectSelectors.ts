@@ -970,3 +970,66 @@ export function selectProjectSupervisor(
   if (gated) return gated
   return config.allowFemaleRolesWhenNoMaleCandidate ? pick(false) : undefined
 }
+
+// v0.69: 監督者が死亡・不在になった active Project の扱いを決める。
+//   再選定では creator を候補から外しているため、他に候補がいなければ起案時と同じく creator 本人が引き継ぐ。
+//   運動 (movement_campaign) の監督者は推薦対象そのものなので、別人に置き換えず中止する。
+export function resolveSupervisorReplacement(
+  state: WorldState,
+  config: SimulationConfig,
+  project: Project,
+):
+  | { kind: 'replaced'; supervisorPersonId: PersonId }
+  | { kind: 'beneficiary_dead' }
+  | { kind: 'none' } {
+  if (project.kind === 'movement_campaign') return { kind: 'beneficiary_dead' }
+  const selected = selectProjectSupervisor(
+    state,
+    config,
+    project.owner,
+    project.kind,
+    project.creatorPersonId,
+  )
+  if (selected) return { kind: 'replaced', supervisorPersonId: selected }
+  if (isLivingPerson(state.persons[project.creatorPersonId])) {
+    return { kind: 'replaced', supervisorPersonId: project.creatorPersonId }
+  }
+  return { kind: 'none' }
+}
+
+// v0.69: 完了時に owner House の資産から支払う Project の費用 (起案時に予算を確保しない 4 種)。
+//   該当しない Project は 0。
+export function getProjectCompletionCost(config: SimulationConfig, project: Project): number {
+  switch (project.kind) {
+    case 'movement_campaign':
+      return config.movementProjectBaseCost
+    case 'acquire_political_right':
+      return config.acquirePoliticalRightBaseCost
+    case 'patronize_artist':
+      return config.patronizeArtistCost
+    case 'commission_chronicle':
+      return config.commissionChronicleCost
+    default:
+      return 0
+  }
+}
+
+// v0.69: progress が満ちても効果を適用できない Project の失敗理由。適用できるなら undefined。
+//   reservedCost は同じ tick に先に完了した Project が同じ家の資産から支払う予定の合計。
+export function getProjectCompletionBlocker(
+  state: WorldState,
+  config: SimulationConfig,
+  project: Project,
+  reservedCost = 0,
+): 'budget_exhausted' | 'target_unavailable' | undefined {
+  const cost = getProjectCompletionCost(config, project)
+  if (cost > 0 && project.owner.kind === 'house') {
+    const wealth = state.houses[project.owner.id]?.wealth ?? 0
+    if (wealth - reservedCost < cost) return 'budget_exhausted'
+  }
+  if (project.kind === 'acquire_real_estate') {
+    const asset = state.realEstateAssets[project.targetRealEstateAssetId]
+    if (!asset || asset.owner) return 'target_unavailable'
+  }
+  return undefined
+}

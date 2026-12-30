@@ -1,7 +1,7 @@
 import type { TickContext } from './context'
 import type { WorldState } from '../types/world'
-import type { WarId, CrisisId } from '../types/ids'
-import type { WarSideKey, WarSideSupplyState, WarSide } from '../types/war'
+import type { WarId, CrisisId, PersonId } from '../types/ids'
+import type { War, WarSideKey, WarSideSupplyState, WarSide } from '../types/war'
 import type { Regiment } from '../types/regiment'
 import type { EventEntityRef, EventMessageParams } from '../types/event'
 import { createSimEvent } from './context'
@@ -101,20 +101,36 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
 
   for (const idStr of activeWarIds) {
     const wid = idStr as WarId
-    const war = ws.wars[wid]
-    if (!war || war.status !== 'active') continue
+    if (ws.wars[wid]?.status !== 'active') continue
 
     for (const sideKey of ['attacker', 'defender'] as WarSideKey[]) {
-      const side = sideKey === 'attacker' ? war.attacker : war.defender
+      // 防御側は、この週に決まった攻撃側の参謀を避けて選ぶため、side ごとに読み直す。
+      const war: War | undefined = ws.wars[wid]
+      if (!war) continue
+      const side: WarSide = sideKey === 'attacker' ? war.attacker : war.defender
+      const enemySide: WarSide = sideKey === 'attacker' ? war.defender : war.attacker
       const primaryPolityId = getWarSidePrimaryPolityActor(war, sideKey)
       if (primaryPolityId === undefined) continue
       const sidePolityIds = getWarSidePolityActors(war, sideKey)
 
       // 1. Staff lazy refresh (strategist / quartermaster)
-      let strategistId = side.strategistPersonId
-      if (strategistId !== undefined && !isEligibleWarPerson(ws, strategistId)) {
-        strategistId = undefined
+      // v0.69: 複数の国に縁のある人物が両軍の参謀や指揮官を兼ねないよう、敵軍で役目を持つ人物は
+      //   選ばず、総大将や指揮官の交代で後から重なった場合は毎週ここで外して選び直す。
+      const unavailable = new Set<string>(enemySide.commanderPersonIds)
+      for (const id of [
+        enemySide.captainGeneralPersonId,
+        enemySide.strategistPersonId,
+        enemySide.quartermasterPersonId,
+        side.captainGeneralPersonId,
+      ]) {
+        if (id !== undefined) unavailable.add(id)
       }
+      const canKeep = (id: PersonId): boolean => isEligibleWarPerson(ws, id) && !unavailable.has(id)
+
+      let strategistId = side.strategistPersonId
+      if (strategistId !== undefined && !canKeep(strategistId)) strategistId = undefined
+      let quartermasterId = side.quartermasterPersonId
+      if (quartermasterId !== undefined && !canKeep(quartermasterId)) quartermasterId = undefined
       if (strategistId === undefined) {
         strategistId = selectWarStaffForSide(
           ws,
@@ -122,27 +138,28 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
           sidePolityIds,
           'strategy',
           side.captainGeneralPersonId,
-          side.quartermasterPersonId !== undefined
-            ? new Set([side.quartermasterPersonId])
-            : undefined,
+          quartermasterId !== undefined ? new Set([...unavailable, quartermasterId]) : unavailable,
         )
       }
-
-      let quartermasterId = side.quartermasterPersonId
-      if (quartermasterId !== undefined && !isEligibleWarPerson(ws, quartermasterId)) {
-        quartermasterId = undefined
-      }
       if (quartermasterId === undefined) {
-        const exclude = new Set<string>()
-        if (strategistId !== undefined) exclude.add(strategistId)
         quartermasterId = selectWarStaffForSide(
           ws,
           config,
           sidePolityIds,
           'stewardship',
           side.captainGeneralPersonId,
-          exclude.size > 0 ? exclude : undefined,
+          strategistId !== undefined ? new Set([...unavailable, strategistId]) : unavailable,
         )
+      }
+      if (
+        (strategistId === undefined && side.strategistPersonId !== undefined) ||
+        (quartermasterId === undefined && side.quartermasterPersonId !== undefined)
+      ) {
+        // 後任がいなければ空席にする (下の patch は決まった人物しか書かないので、先に消す)。
+        const vacated: WarSide = { ...side }
+        if (strategistId === undefined) delete vacated.strategistPersonId
+        if (quartermasterId === undefined) delete vacated.quartermasterPersonId
+        ws.wars[wid] = { ...war, [sideKey]: vacated }
       }
 
       // 2. Province resolution
@@ -470,7 +487,7 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
                 messageParams: {
                   warId: war.id,
                   side: sideKey,
-                  holding: targetHoldingId,
+                  holding: holdingNameParam(ws, targetHoldingId),
                   conditionDrop: harshDrop,
                   wealthDelta: -config.warSupplyHarshRequisitionPopWealthDamage,
                   unrestDelta: config.warSupplyHarshRequisitionPopUnrestGain,
@@ -621,7 +638,7 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
                 messageParams: {
                   warId: war.id,
                   side: sideKey,
-                  holding: targetHoldingId,
+                  holding: holdingNameParam(ws, targetHoldingId),
                   damagedKinds: damagedKinds.join(', '),
                   conditionDrop: plunderDrop,
                   wealthDelta: -config.warSupplyPlunderPopWealthDamage,
@@ -685,7 +702,7 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
         localHostility: finalLocalHostility,
         plunderPressure: finalPlunderPressure,
       }
-      const sideObj = sideKey === 'attacker' ? ws.wars[wid]!.attacker : ws.wars[wid]!.defender
+      const sideObj = sideKey === 'attacker' ? ws.wars[wid].attacker : ws.wars[wid].defender
       const updatedSide: WarSide = { ...sideObj, supplyState: newState }
       if (strategistId !== undefined) {
         updatedSide.strategistPersonId = strategistId
@@ -697,7 +714,7 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
       } else {
         delete updatedSide.quartermasterPersonId
       }
-      const warObj = ws.wars[wid]!
+      const warObj: War = ws.wars[wid]
       ws.wars[wid] = {
         ...warObj,
         [sideKey === 'attacker' ? 'attacker' : 'defender']: updatedSide,

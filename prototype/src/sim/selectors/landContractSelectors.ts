@@ -142,36 +142,43 @@ export function getProvinceEffectiveOwnerHouseId(
   return polity.ownerHouseId
 }
 
-export function getPolityGrantedProvinceIds(state: WorldState, polityId: PolityId): ProvinceId[] {
-  const contractIds = state.landContractIndex.byGranteePolity[polityId] ?? []
-  const result: ProvinceId[] = []
-  for (const id of contractIds) {
+// v0.69: 契約は holding 単位なので、同じ province に複数の契約を持つ国では province が契約の数だけ
+//   並んでいた。数を数える呼び出し側が水増しされるため、province の列は重複を除いて返す
+//   (順序は最初に現れた契約の順)。
+function collectGranteeProvinceIds(
+  state: WorldState,
+  polityId: PolityId,
+  accepts: (contractId: LandContractId) => boolean,
+): ProvinceId[] {
+  const seen = new Set<ProvinceId>()
+  for (const id of state.landContractIndex.byGranteePolity[polityId] ?? []) {
     const c = state.landContracts[id]
-    if (!c) continue
-    result.push(c.provinceId)
+    if (c && accepts(id)) seen.add(c.provinceId)
   }
-  return result
+  return [...seen]
+}
+
+export function getPolityGrantedProvinceIds(state: WorldState, polityId: PolityId): ProvinceId[] {
+  return collectGranteeProvinceIds(state, polityId, () => true)
 }
 
 export function getPolityTerminalProvinceIds(state: WorldState, polityId: PolityId): ProvinceId[] {
-  const contractIds = state.landContractIndex.byGranteePolity[polityId] ?? []
-  const result: ProvinceId[] = []
-  for (const id of contractIds) {
-    const c = state.landContracts[id]
-    if (!c) continue
-    if (state.landContractIndex.byParent[id] !== undefined) continue
-    result.push(c.provinceId)
-  }
-  return result
+  return collectGranteeProvinceIds(
+    state,
+    polityId,
+    (id) => state.landContractIndex.byParent[id] === undefined,
+  )
 }
 
 // v0.37: terminal Holding 総数 (polity 直轄領の規模)。PolitySurplus の reserveTarget や
 // 収入投影で共用する。
+// v0.69: 子契約のない契約を数える。以前は province の全 holding を契約の数だけ足していたので、
+//   実数の 2〜3 倍になり、他国の holding まで含んでいた。
 export function getPolityHoldingCount(state: WorldState, polityId: PolityId): number {
   let holdingCount = 0
-  for (const pid of getPolityTerminalProvinceIds(state, polityId)) {
-    const province = state.provinces[pid]
-    if (province) holdingCount += province.holdingIds.length
+  for (const id of state.landContractIndex.byGranteePolity[polityId] ?? []) {
+    if (!state.landContracts[id]) continue
+    if (state.landContractIndex.byParent[id] === undefined) holdingCount++
   }
   return holdingCount
 }
@@ -200,15 +207,11 @@ export function getPolityDistributablePerCycle(
 }
 
 export function getPolityOverlordProvinceIds(state: WorldState, polityId: PolityId): ProvinceId[] {
-  const contractIds = state.landContractIndex.byGranteePolity[polityId] ?? []
-  const result: ProvinceId[] = []
-  for (const id of contractIds) {
-    const c = state.landContracts[id]
-    if (!c) continue
-    if (state.landContractIndex.byParent[id] === undefined) continue
-    result.push(c.provinceId)
-  }
-  return result
+  return collectGranteeProvinceIds(
+    state,
+    polityId,
+    (id) => state.landContractIndex.byParent[id] !== undefined,
+  )
 }
 
 export function getHouseOwnedPolityIds(state: WorldState, houseId: HouseId): PolityId[] {
@@ -257,6 +260,20 @@ export function getLandContractGrantor(
     return { kind: 'polity', id: parent.granteePolityId }
   }
   return { kind: 'root', id: contract.rootAuthorityId ?? ROOT_WORLD }
+}
+
+// v0.69: 2 国がこの契約の受け手と直接の与え手か (順不同)。契約 ID は持ち主が替わっても保たれるので、
+//   ID が残っているだけでは当事者が同じとは言えない。
+export function arePartiesOfLandContract(
+  state: WorldState,
+  contractId: LandContractId,
+  a: PolityId,
+  b: PolityId,
+): boolean {
+  const grantee = state.landContracts[contractId]?.granteePolityId
+  const grantor = getLandContractGrantor(state, contractId)
+  if (grantee === undefined || grantor?.kind !== 'polity') return false
+  return (grantee === a && grantor.id === b) || (grantee === b && grantor.id === a)
 }
 
 export function getGrantorRank(state: WorldState, grantor: LandContractGrantor): number {
@@ -322,9 +339,9 @@ export function getProvincePolityControlFromHoldings(
 export function getProvinceDevelopmentFromHoldings(
   state: WorldState,
   provinceId: ProvinceId,
-  config?: SimulationConfig,
+  // v0.69: 省略時に黙って 0 を返していたため、呼び出し側の比較や価格が効かなかった。
+  config: SimulationConfig = defaultConfig,
 ): number {
-  if (!config) return 0
   const holdings = getProvinceHoldings(state, provinceId)
   if (holdings.length === 0) return 0
   let totalWeight = 0

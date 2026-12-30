@@ -1,7 +1,6 @@
 import type { RngState } from '../rng/rng'
 import type { ProvinceId, PolityId } from '../types/ids'
 import type { Province } from '../types/province'
-import { createPolityId } from '../types/ids'
 import { shuffle } from '../rng/rng'
 
 function euclideanDistance(p1: Province, p2: Province): number {
@@ -12,10 +11,12 @@ function euclideanDistance(p1: Province, p2: Province): number {
 
 export function distributePolities(
   provinces: Province[],
-  polityCount: number,
+  // v0.69: 王国 k 番の領域に割り当てる実 PolityId。Polity の採番は全 rank の通し番号なので、
+  //   ここで王国番号から ID を作ると 2 番目以降の王国が別 Polity を指してしまう。
+  polityIds: readonly PolityId[],
   rng: RngState,
 ): { assignments: Map<ProvinceId, PolityId>; rng: RngState } {
-  const polityIds = Array.from({ length: polityCount }, (_, i) => createPolityId('c', i))
+  const polityCount = polityIds.length
 
   let seeds: ProvinceId[] | null = null
   // Estimate a reasonable minimum distance between polity seeds based on map extent

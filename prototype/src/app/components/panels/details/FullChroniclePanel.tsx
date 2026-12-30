@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { ChronicleEntry } from '@sim/types/chronicle'
 import type { EntityType } from '@/app/stores/simulationStore'
 import { ChronicleAnnal } from './shared/ChronicleAnnal'
-import { getChronicleReader } from '@/app/chronicle/useChronicleEntries'
+import { getChronicleReader, useChronicleRevision } from '@/app/chronicle/useChronicleEntries'
 import type { EntityRefKind } from '@/app/chronicle/chronicleReader'
 
 const PAGE_SIZE = 100
@@ -30,6 +30,7 @@ export function FullChroniclePanel({
   const [entries, setEntries] = useState<ChronicleEntry[]>([])
 
   const refKind = ENTITY_TYPE_TO_REF_KIND[entityType]
+  const revision = useChronicleRevision()
 
   useEffect(() => {
     const reader = getChronicleReader()
@@ -44,7 +45,7 @@ export function FullChroniclePanel({
     return () => {
       cancelled = true
     }
-  }, [entityType, entityId, refKind])
+  }, [entityType, entityId, refKind, revision])
 
   const ordered = useMemo(() => {
     return ascending ? [...entries].reverse() : entries

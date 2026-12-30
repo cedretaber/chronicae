@@ -14,6 +14,7 @@ import type {
   TaskId,
   MerchantCompanyId,
 } from './ids'
+import type { TaskKind } from './task'
 import type { PoliticalRightTargetRef } from './politicalRight'
 import type { OfficeRole, OrganizationRef } from './office'
 import type { AbilityKey } from './person'
@@ -201,6 +202,8 @@ export type Aim = {
   waitingReasonKey?: string
   blockedReasonKey?: string
   nextReviewWeek?: number
+  // v0.69: 失敗した人物 Task を同じ種類でやり直す予定 (personAimMaintenanceSystem が拾う)
+  taskRetry?: { taskKind: TaskKind; notBeforeWeek: number }
   successfulProjectCount: number
   failedProjectCount: number
 

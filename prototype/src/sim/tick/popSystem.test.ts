@@ -65,19 +65,41 @@ describe('normalizePopSizes (v0.55 POP 再設計)', () => {
     expect(pop?.size).toBeCloseTo(0.1, 4) // minSize=1 に底上げされない
   })
 
-  it('epsilon 以下の POP は employed/unemployed を問わず除去する', () => {
+  it('v0.69: epsilon 以下の POP は同職種の POP へ合流し、人口と money が保存される', () => {
     const built = baseState()
     const holding = built.holding
     let state = built.state
-    state = withPop(state, holding, 'lower', 0.001, false) // unemployed, epsilon 以下
-    state = withPop(state, holding, 'middle', 0.001, true) // employed, epsilon 以下
-    state = withPop(state, holding, 'lower', 10, true) // 通常サイズは残る
+    state = withPop(state, holding, 'lower', 0.004, false, 3)
+    state = withPop(state, holding, 'lower', 10, true, 100)
+    // 満員の職場から切り出された失業 sliver を模す (大きい方は就業中)。
+    const bigId = state.popIndex.byHolding[holding]![1]!
+    const impId = state.holdingImprovementIndex.byHolding[holding as string]![0]!
+    state = {
+      ...state,
+      popGroups: {
+        ...state.popGroups,
+        [bigId]: { ...state.popGroups[bigId]!, employerId: { kind: 'improvement', id: impId } },
+      },
+    }
     const ctx = createTickContext({ state, config: defaultConfig, rng: createRng('t') })
     const out = normalizePopSizes(ctx).state
-    const sizes = Object.values(out.popGroups)
-      .map((p) => p.size)
-      .sort((a, b) => a - b)
-    expect(sizes).toEqual([10]) // epsilon 以下の 2 つは除去、10 のみ残る
+    expect(Object.keys(out.popGroups)).toEqual([bigId])
+    expect(out.popIndex.byHolding[holding]).toEqual([bigId])
+    expect(out.popGroups[bigId]!.size).toBeCloseTo(10.004, 9)
+    expect(out.popGroups[bigId]!.money).toBeCloseTo(103, 9)
+    expect(out.popGroups[bigId]!.employerId).toEqual({ kind: 'improvement', id: impId })
+    expect(state.popGroups[bigId]!.size).toBe(10) // 入力 state は不変
+  })
+
+  it('v0.69: 同職種の合流先が無い epsilon 以下の POP だけ除去する', () => {
+    const built = baseState()
+    const holding = built.holding
+    let state = built.state
+    state = withPop(state, holding, 'middle', 0.001, false)
+    state = withPop(state, holding, 'lower', 10, true)
+    const ctx = createTickContext({ state, config: defaultConfig, rng: createRng('t') })
+    const out = normalizePopSizes(ctx).state
+    expect(Object.values(out.popGroups).map((p) => p.size)).toEqual([10])
   })
 })
 

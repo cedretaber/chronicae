@@ -13,10 +13,11 @@ import type { WorldState } from '../types/world'
 import type { StateResult, CtxResult } from './result'
 import { ok, err } from './result'
 import { clearSpouse, recordFormerSpouse } from './relationshipMutations'
-import { revokeOfficesByHolder } from './officeMutations'
+import { revokeOfficeAssignment, revokeOfficesByHolder } from './officeMutations'
 import { removePersonSharesInHouse } from './shareMutations'
 import { removeRightsByHolder } from './politicalRightMutations'
 import { buildPerson } from '../helpers/personFactory'
+import { getHouseLeader } from '../selectors/officeSelectors'
 import { sampleAbilitiesFromAptitudes } from '../selectors/abilitySelectors'
 
 export type BirthChildInput = {
@@ -55,6 +56,9 @@ export function markPersonDead(
 
   // 死別前に配偶者を控えておき、clearSpouse 後に formerSpouseIds へ記録する。
   const formerSpouseId = person.spouseId
+  // v0.69: office 剥奪後は当主だったか判別できないため、先に控えて継承の血統基準に残す。
+  const wasHouseLeader =
+    person.houseId !== undefined && getHouseLeader(state, person.houseId) === personId
 
   let newState: WorldState = {
     ...state,
@@ -81,6 +85,7 @@ export function markPersonDead(
             ...house,
             memberIds: house.memberIds.filter((id) => id !== personId),
             deceasedMemberIds: [...(house.deceasedMemberIds ?? []), personId],
+            ...(wasHouseLeader ? { lastDeceasedLeaderId: personId } : {}),
           },
         },
       }
@@ -88,6 +93,23 @@ export function markPersonDead(
   }
 
   return ok(newState)
+}
+
+// v0.69: 家を離れる人物の旧家役職 (house organization) を失効させる。
+// polity 役職・代官職は personId に紐づき家の移動では失わないため触らない。
+export function revokeHouseOfficesOfPerson(
+  state: WorldState,
+  personId: PersonId,
+  houseId: HouseId,
+): WorldState {
+  let current = state
+  for (const officeId of state.officeIndex.byHolderPerson[personId as string] ?? []) {
+    const office = current.officeAssignments[officeId]
+    if (!office || office.organization.kind !== 'house') continue
+    if (office.organization.id !== houseId) continue
+    current = revokeOfficeAssignment(current, officeId)
+  }
+  return current
 }
 
 export function movePersonToHouse(
@@ -114,9 +136,10 @@ export function movePersonToHouse(
   }
 
   let current = state
-  // Clean up shares in old house before moving
+  // Clean up shares and offices in old house before moving
   if (person.houseId) {
     current = removePersonSharesInHouse(current, personId, person.houseId)
+    current = revokeHouseOfficesOfPerson(current, personId, person.houseId)
   }
 
   const newPersons = { ...current.persons }

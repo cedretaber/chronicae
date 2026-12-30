@@ -7,10 +7,13 @@ import { isOrganizationActive } from '../selectors/organizationSelectors'
 import { politiesShareOwnerHouse } from '../selectors/polityRelations'
 import {
   applyLandContractTransferGoal,
+  canTransferLandContract,
   adjustLandContractTaxRate,
   eliminateContractFromChain,
 } from '../mutations/landContractMutations'
+import { areTaxGoalPartiesCurrent } from './warCreationSystem'
 import {
+  arePartiesOfLandContract,
   getHoldingLandContractChain,
   getPolityTerminalProvinceIds,
   getProvinceHoldings,
@@ -29,7 +32,11 @@ import { emitClaimCreated } from './seizureClaimEvents'
 import { resolveSeizureCtx } from './seizureResolution'
 import { spawnWarDamageCrisis } from './crisisSystem'
 import { awardWarOutcomeCtx } from '../helpers/awardHelpers'
-import { establishCommonwealth, suppressRevolt } from '../mutations/worldStructureMutations'
+import {
+  establishCommonwealth,
+  resolveRevoltWithoutVictory,
+  suppressRevolt,
+} from '../mutations/worldStructureMutations'
 import { recordHostileActCtx } from './relationEvents'
 
 // v0.34 §8 PeaceSettlementSystem
@@ -88,6 +95,11 @@ function settleWhitePeace(ctx: TickContext, warId: WarId): TickContext {
         ctx = resolveSeizureCtx(ctx, seizureGoal.seizureProcessId, 'failed').ctx
       }
     }
+  }
+  // v0.69: 反乱は、占拠地を保ったまま終われば独立、失っていれば鎮圧として決着させる。
+  const revoltGoal = war?.warGoals.find((g) => g.kind === 'popular_revolt_independence')
+  if (revoltGoal?.kind === 'popular_revolt_independence') {
+    ctx = resolveRevoltWithoutVictory(ctx, revoltGoal.commonwealthPolityId)
   }
   const next = patchWar(ctx, warId, { status: 'white_peace', endedWeek: ctx.state.absoluteWeek })
   const w = next.state.wars[warId]
@@ -374,16 +386,28 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
 export function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
   if (goal.kind === 'transfer_land_contract') {
     return (
-      !state.holdings[goal.holdingId] ||
       !state.polities[goal.fromPolityId] ||
-      !state.polities[goal.toPolityId]
+      // v0.69: 相手が既に土地を手放した、攻撃側が称号だけの国になった等、勝っても奪えなくなった戦争は
+      //   続けない (最長 maxWarDurationWeeks の無意味な交戦を避ける)。
+      !canTransferLandContract(state, goal.holdingId, goal.fromPolityId, goal.toPolityId)
     )
   }
   if (goal.kind === 'popular_revolt_independence') {
     return (
       !state.polities[goal.commonwealthPolityId] ||
       !state.polities[goal.originalHolderPolityId] ||
-      goal.holdingIds.some((hid) => !state.holdings[hid])
+      goal.holdingIds.some((hid) => !state.holdings[hid]) ||
+      // v0.69: 占拠契約が共和国の手を離れたか、上位が元の領主でなくなった戦争は争う対象を失っている。
+      !goal.holdingIds.some((hid) =>
+        (state.landContractIndex.byHolding[hid] ?? []).some((cid) =>
+          arePartiesOfLandContract(
+            state,
+            cid,
+            goal.commonwealthPolityId,
+            goal.originalHolderPolityId,
+          ),
+        ),
+      )
     )
   }
   if (goal.kind === 'resolve_seizure') {
@@ -416,6 +440,15 @@ export function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
   )
 }
 
+// v0.69: goal 単体の判定に加え、税率改定では両当事者が今も対象契約の当事者かを見る。
+function hasStaleWarGoal(state: WorldState, war: War): boolean {
+  if (war.warGoals.some((g) => isWarGoalRefStale(state, g))) return true
+  const atk = getWarPrimaryAttacker(war)?.actor
+  const def = getWarPrimaryDefender(war)?.actor
+  if (atk?.kind !== 'polity' || def?.kind !== 'polity') return false
+  return war.warGoals.some((g) => !areTaxGoalPartiesCurrent(state, g, atk.id, def.id))
+}
+
 export function runPeaceSettlementSystem(ctx: TickContext): TickContext {
   const config = ctx.config
   const activeWarIds = Object.keys(ctx.state.wars)
@@ -435,7 +468,7 @@ export function runPeaceSettlementSystem(ctx: TickContext): TickContext {
     if (!isOrganizationActive(next.state, atk) || !isOrganizationActive(next.state, def)) continue
 
     // §8.8: WarGoal が stale (参照先消失) なら warScore/timeout を待たず白紙和平で安全終結する。
-    if (war.warGoals.some((g) => isWarGoalRefStale(next.state, g))) {
+    if (hasStaleWarGoal(next.state, war)) {
       next = settleWhitePeace(next, wid)
       continue
     }
@@ -573,7 +606,7 @@ export function runStaleWarGoalSweepSystem(ctx: TickContext): TickContext {
     const def = getWarPrimaryDefender(war)?.actor
     if (!atk || !def) continue
     if (!isOrganizationActive(next.state, atk) || !isOrganizationActive(next.state, def)) continue
-    if (war.warGoals.some((g) => isWarGoalRefStale(next.state, g))) {
+    if (hasStaleWarGoal(next.state, war)) {
       next = settleWhitePeace(next, wid)
     }
   }

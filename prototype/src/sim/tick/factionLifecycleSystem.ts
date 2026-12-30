@@ -170,8 +170,8 @@ function checkDissolutions(ctx: TickContext): TickContext {
     const viability = getFactionViabilityScore(currentCtx.state, currentCtx.config, factionId)
     const config = currentCtx.config
 
-    if (!leader.houseId) continue
-    const leaderHouse = currentCtx.state.houses[leader.houseId]
+    // v0.69: 無所属の首領も下の leader_unaffiliated で解散させる (旧実装は判定ごと飛ばしていた)。
+    const leaderHouse = leader.houseId ? currentCtx.state.houses[leader.houseId] : undefined
 
     // 解散理由は enum コードで保持し、表示ラベルは events ns の
     // enum.factionDissolveReason.* (eventRenderer) に解決させる

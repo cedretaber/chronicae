@@ -15,7 +15,11 @@ export type EventSegment =
   | { kind: 'link'; entityKind: EventEntityKind; id: string; text: string }
 
 export type EventRenderer = {
-  render(messageKey: string, messageParams: EventMessageParams): string
+  render(
+    messageKey: string,
+    messageParams: EventMessageParams,
+    entityRefs?: readonly EventEntityRef[],
+  ): string
   renderSegments(
     messageKey: string,
     messageParams: EventMessageParams,
@@ -39,7 +43,7 @@ export function createEventRenderer(
       defaultValue: messageKey,
     })
 
-    const ownerCategory = resolveOwnerCategory(messageParams)
+    const ownerCategories = resolveOwnerCategories(messageParams, entityRefs)
     // nameParam の key (= nameKey) から entityRef を引く対応表。emit 側は name param の nameKey と
     //   同じ nameKey を entityRef にも渡している (warEvents/marriage/birth/office/award すべてで確認)。
     //   nameKey 衝突時 (holding 由来 Polity は province の nameKey を借りる) は最初の ref を採用する
@@ -68,7 +72,7 @@ export function createEventRenderer(
         continue
       }
 
-      const text = resolveTokenText(key, value, messageKey, ownerCategory)
+      const text = resolveTokenText(key, value, messageKey, ownerCategories)
       const link = resolveTokenLink(value, nameKeyToRef)
       if (link) {
         segments.push({ kind: 'link', entityKind: link.kind, id: link.id, text })
@@ -86,7 +90,7 @@ export function createEventRenderer(
     key: string,
     value: EventMessageParamValue,
     messageKey: string,
-    ownerCategory: string | undefined,
+    ownerCategories: readonly string[],
   ): string {
     // task event の {{task}} も aim kind (taskSystem が aim.kind を渡す) — kind と同じ解決
     const isKindLike = key === 'kind' || (key === 'task' && messageKey.startsWith('task.'))
@@ -99,15 +103,28 @@ export function createEventRenderer(
           defaultValue: '',
         })
         if (translated) return translated
-      } else if (ownerCategory) {
+      } else {
         // goal kind は 'goal.*' に加え 'person.goal.*' などネスト形もある
         const ns = /(^|\.)goal\./.test(messageKey) ? 'goals' : 'aims'
-        const translated = i18nInstance.t(`${ownerCategory}.${value}`, {
-          ns,
-          defaultValue: '',
-        })
-        if (translated) return translated
+        for (const category of ownerCategories) {
+          const translated = i18nInstance.t(`${category}.${value}`, { ns, defaultValue: '' })
+          if (translated) return translated
+        }
       }
+    }
+
+    // v0.69: 略奪イベントの損壊設備は raw kind を ', ' で連結した文字列で届く
+    if (key === 'damagedKinds' && typeof value === 'string') {
+      return value
+        .split(',')
+        .map((raw) => {
+          const kind = raw.trim()
+          return i18nInstance.t(`enum.improvementKind.${kind}`, {
+            ns: 'events',
+            defaultValue: kind,
+          })
+        })
+        .join(i18nInstance.language.startsWith('ja') ? '、' : ', ')
     }
 
     // task cancel 理由 / land contract 移転理由 / faction 解散理由は messageKey 限定の
@@ -167,9 +184,13 @@ export function createEventRenderer(
   }
 
   return {
-    render(messageKey: string, messageParams: EventMessageParams): string {
-      // 文字列版は「リンクなし」= entityRefs 空の segments を結合したものと同一 (ロジックは 1 本)。
-      return renderSegments(messageKey, messageParams, [])
+    render(
+      messageKey: string,
+      messageParams: EventMessageParams,
+      entityRefs: readonly EventEntityRef[] = [],
+    ): string {
+      // 文字列版はリンクを捨てて segments を結合したもの (ロジックは 1 本)。
+      return renderSegments(messageKey, messageParams, entityRefs)
         .map((s) => s.text)
         .join('')
     },
@@ -201,18 +222,25 @@ function resolveTokenLink(
   return null
 }
 
-function resolveOwnerCategory(params: EventMessageParams): string | undefined {
+const OWNER_KINDS = ['polity', 'house', 'person']
+
+// goal/aim kind ラベルの名前空間は owner の「種別」(polity/house/person) で分かれる。
+//   v0.69: 名前カテゴリは名前の出所 (地名・人名など) であって種別ではないため、entityRefs の
+//   owner ref の kind を最優先にする。refs が無い呼び出し向けに残る種別も順に引く。
+function resolveOwnerCategories(
+  params: EventMessageParams,
+  entityRefs: readonly EventEntityRef[],
+): string[] {
   // task 系イベントは owner でなく person param で主体を渡す — fallback に使う
   const owner = params['owner'] ?? params['person']
-  if (owner && typeof owner === 'object' && 'kind' in owner && owner.kind === 'name') {
-    // v0.41: owner の nameParam category は holding 由来 Polity だと 'province'/'city' に
-    //   なる (名前解決用)。だが goal/aim kind ラベルの名前空間は owner の「種別」
-    //   ('polity'/'house'/'person') を要求するため、地名カテゴリは polity に丸める。
-    const c = owner.category
-    if (c === 'province' || c === 'city' || c === 'polity') return 'polity'
-    return c
-  }
-  return undefined
+  if (!owner || typeof owner !== 'object' || owner.kind !== 'name') return []
+  const ref =
+    entityRefs.find((r) => r.role === 'owner') ??
+    entityRefs.find((r) => r.nameKey === owner.key && OWNER_KINDS.includes(r.kind))
+  const c = owner.category
+  // 地名カテゴリは holding 由来の Polity 名であることが多いので polity に丸める
+  const guessed = c === 'province' || c === 'city' ? 'polity' : c
+  return [...new Set([...(ref ? [ref.kind] : []), guessed, ...OWNER_KINDS])]
 }
 
 function resolveParam(value: EventMessageParamValue, nameTranslator: NameTranslator): string {

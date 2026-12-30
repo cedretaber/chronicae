@@ -239,6 +239,9 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
   // (its cumulative share is always > 0.0005 as long as it has any positive score).
   const DETERMINISTIC_SEED = 'test-seed-10'
 
+  // v0.69: 戦力が互角だと期限内に奪いきれず候補から外れるため、作業の加算を増やして見込みを持たせる。
+  const config = { ...defaultConfig, seizureTaskCompletionBonus: 100 }
+
   // main / rivalA / rivalB は完全に対称な house/polity 構成にする (同 rank・同 wealth・
   // 同一 ability profile の member 1 名ずつ) — calcPolityMilitaryPower が 3 polity で
   // 完全に一致し、seize_holding の "ownPower > targetPower * 1.1/1.25" ボーナスや
@@ -307,7 +310,7 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
     const baseline = goalOf(baseFixture())
     const baselinePick = pickAimForGoal(
       baseline.state,
-      defaultConfig,
+      config,
       baseline.goal,
       createRng(DETERMINISTIC_SEED),
     )
@@ -326,7 +329,7 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
     )
     const grudgePick = pickAimForGoal(
       grudge.state,
-      defaultConfig,
+      config,
       grudge.goal,
       createRng(DETERMINISTIC_SEED),
     )
@@ -337,6 +340,12 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
     })
   })
 
+  it('does not target a holding it cannot take before the deadline (v0.69)', () => {
+    const { state, goal } = goalOf(baseFixture())
+    const pick = pickAimForGoal(state, defaultConfig, goal, createRng(DETERMINISTIC_SEED))
+    expect(pick?.kind).not.toBe('seize_holding')
+  })
+
   it('subtracts fear penalty when the leader dreads the target', () => {
     // Grudge alone (affection -50) makes B win (score 65 > A's 40), as established above.
     const grudgeOnly = goalOf(
@@ -344,7 +353,7 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
     )
     const grudgeOnlyPick = pickAimForGoal(
       grudgeOnly.state,
-      defaultConfig,
+      config,
       grudgeOnly.goal,
       createRng(DETERMINISTIC_SEED),
     )
@@ -361,7 +370,7 @@ describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () =
     )
     const combinedPick = pickAimForGoal(
       grudgeAndFear.state,
-      defaultConfig,
+      config,
       grudgeAndFear.goal,
       createRng(DETERMINISTIC_SEED),
     )

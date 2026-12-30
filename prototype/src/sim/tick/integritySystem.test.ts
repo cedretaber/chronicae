@@ -1370,6 +1370,35 @@ describe('runIntegritySystem', () => {
   })
 })
 
+// v0.69: `x < 0` 形式の検査は NaN を素通しする。
+describe('非有限値の検出', () => {
+  const first = <T>(record: Record<string, T>): T => Object.values(record)[0]!
+
+  const targets: [string, (world: WorldState, value: number) => void][] = [
+    ['Person.wealth', (w, v) => (first(w.persons).wealth = v)],
+    ['Polity.treasury', (w, v) => (first(w.polities).treasury = v)],
+    ['House.wealth', (w, v) => (first(w.houses).wealth = v)],
+    ['HouseShare.rawPower', (w, v) => (first(w.houseShares).rawPower = v)],
+    ['PopGroup.size', (w, v) => (first(w.popGroups).size = v)],
+    ['PopGroup.money', (w, v) => (first(w.popGroups).money = v)],
+    ['PopGroup.unrest', (w, v) => (first(w.popGroups).unrest = v)],
+    ['Holding.polityControl', (w, v) => (first(w.holdings).polityControl = v)],
+    ['HoldingImprovement.condition', (w, v) => (first(w.holdingImprovements).condition = v)],
+    ['Goal.progress', (w, v) => (first(w.goals).progress = v)],
+    ['Aim.progress', (w, v) => (first(w.aims).progress = v)],
+    ['Task.difficulty', (w, v) => (first(w.tasks).difficulty = v)],
+  ]
+
+  it.each(targets)('%s が NaN / Infinity なら違反にする', (_label, assign) => {
+    for (const value of [NaN, Infinity]) {
+      const world = structuredClone(makeValidWorldState())
+      expect(collectIntegrityErrors(world, { config: defaultConfig })).toEqual([])
+      assign(world, value)
+      expect(collectIntegrityErrors(world, { config: defaultConfig })).not.toEqual([])
+    }
+  })
+})
+
 function makeValidWorldState(): WorldState {
   const { world } = generateWorld('integrity-valid')
   return world

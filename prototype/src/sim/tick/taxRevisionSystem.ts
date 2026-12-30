@@ -55,6 +55,13 @@ export function runTaxRevisionSystem(ctx: TickContext): TickContext {
       ) {
         continue
       }
+      // v0.69: 減税の譲歩などで条件が保護されている間は、すぐ増税し直さない。
+      if (
+        contract.termsProtectedUntilWeek !== undefined &&
+        contract.termsProtectedUntilWeek > nextState.absoluteWeek
+      ) {
+        continue
+      }
 
       const holding = nextState.holdings[holdingId]
       if (!holding) continue

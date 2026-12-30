@@ -2,7 +2,7 @@ import type { TickContext } from './context'
 import type { CreateSimEventInput } from './context'
 import type { SimEvent } from '../types/event'
 import { nameParam, entityRef } from '../types/event'
-import { isLifeStageAtLeast } from '../types/person'
+import { isLifeStageAtLeast, isLivingPerson } from '../types/person'
 import type { Aim, DecisionSubjectRef, DecisionReason, PersonAimKind, Goal } from '../types/goal'
 import { decisionSubjectKey } from '../types/goal'
 import type { AimId, DecisionReasonId, PersonId, EventId, TaskId } from '../types/ids'
@@ -11,7 +11,7 @@ import type { Task, TaskKind } from '../types/task'
 import type { WorldState } from '../types/world'
 import type { RngState } from '../rng/rng'
 import { getActivePersonGoal } from '../selectors/personGoalSelectors'
-import { pickPersonAim } from '../selectors/personAimSelectors'
+import { isTargetOfficeHeld, pickPersonAim } from '../selectors/personAimSelectors'
 
 // active polity office を持つか (無家人物の aim 形成資格・goal 形成資格と一致)。
 function hasActivePolityOfficeForAim(state: WorldState, personId: PersonId): boolean {
@@ -114,7 +114,7 @@ export function runPersonAimMaintenanceSystem(ctx: TickContext): TickContext {
   }
 
   // --- Phase 2: Check deadline/validity of existing Person Aims ---
-  checkPersonAimDeadlinesMut(ws, emitEvent)
+  checkPersonAimDeadlinesMut(ws, ctx.config, emitEvent)
 
   // --- Exit: single immutable construction ---
   return {
@@ -147,13 +147,22 @@ function createInitialTaskForAimMut(
   aim: Aim,
   absoluteWeek: number,
 ): Task | undefined {
-  const personId = aim.owner.kind === 'person' ? aim.owner.id : undefined
-  if (!personId) return undefined
-
   // v0.44 §6.5: improve_ability の直接 Task 生成分岐は撤去 (personal_training Project 経由)。
   // taskKind undefined → activeTaskId を持たず、projectPreparationSystem が拾う。
   const taskKind: TaskKind | undefined = getInitialTaskKind(aim.kind as PersonAimKind)
   if (!taskKind) return undefined
+  return createTaskForAimMut(ws, config, aim, taskKind, absoluteWeek)
+}
+
+function createTaskForAimMut(
+  ws: WorldState,
+  config: SimulationConfig,
+  aim: Aim,
+  taskKind: TaskKind,
+  absoluteWeek: number,
+): Task | undefined {
+  const personId = aim.owner.kind === 'person' ? aim.owner.id : undefined
+  if (!personId) return undefined
 
   const taskId: TaskId = createTaskId(ws.nextTaskId)
   const task: Task = {
@@ -270,6 +279,7 @@ function createPersonAimMut(
 
 function checkPersonAimDeadlinesMut(
   ws: WorldState,
+  config: SimulationConfig,
   emitEvent: (input: CreateSimEventInput) => void,
 ): void {
   const absoluteWeek = ws.absoluteWeek
@@ -277,6 +287,25 @@ function checkPersonAimDeadlinesMut(
   for (const [, aim] of Object.entries(ws.aims)) {
     if (!aim || aim.status !== 'active') continue
     if (aim.owner.kind !== 'person') continue
+
+    // v0.69: 目標の役職に就いていれば、支持集めの成否を問わず達成とする。
+    if (aim.kind === 'obtain_office' && isTargetOfficeHeld(ws, aim.owner.id, aim.target)) {
+      const succeeded: Aim = { ...aim, progress: aim.targetProgress, status: 'succeeded' }
+      delete succeeded.taskRetry
+      ws.aims[aim.id] = succeeded
+      const personNameKey = ws.persons[aim.owner.id]?.nameKey ?? aim.owner.id
+      emitEvent({
+        type: 'PERSON_AIM_SUCCEEDED',
+        importance: 'major',
+        messageKey: 'person.aim.succeeded',
+        messageParams: {
+          owner: nameParam('person', personNameKey),
+          kind: aim.kind,
+        },
+        entityRefs: [entityRef('person', aim.owner.id, 'owner', personNameKey)],
+      })
+      continue
+    }
 
     // support_organization_aim: fail if target Aim is terminal
     if (aim.kind === 'support_organization_aim' && aim.target?.kind === 'aim') {
@@ -318,6 +347,21 @@ function checkPersonAimDeadlinesMut(
         },
         entityRefs: [entityRef('person', aim.owner.id, 'owner', personNameKey)],
       })
+      continue
     }
+
+    retryFailedTaskMut(ws, config, aim)
   }
+}
+
+// v0.69: 失敗した人物 Task を、待機週数が過ぎたら同じ種類で作り直す。
+function retryFailedTaskMut(ws: WorldState, config: SimulationConfig, aim: Aim): void {
+  const retry = aim.taskRetry
+  if (!retry || aim.activeTaskId || ws.absoluteWeek < retry.notBeforeWeek) return
+  if (aim.owner.kind !== 'person' || !isLivingPerson(ws.persons[aim.owner.id])) return
+  const task = createTaskForAimMut(ws, config, aim, retry.taskKind, ws.absoluteWeek)
+  if (!task) return
+  const next: Aim = { ...aim, activeTaskId: task.id }
+  delete next.taskRetry
+  ws.aims[aim.id] = next
 }

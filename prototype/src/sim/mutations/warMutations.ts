@@ -7,7 +7,7 @@ import type {
   WarSideKey,
   PopularRevoltIndependenceWarGoal,
 } from '../types/war'
-import type { WarId, DiplomaticPlayId, HoldingId, PolityId, ProvinceId } from '../types/ids'
+import type { WarId, AimId, DiplomaticPlayId, HoldingId, PolityId, ProvinceId } from '../types/ids'
 import type { OrganizationRef } from '../types/office'
 import type { DiplomaticPlay } from '../types/diplomaticPlay'
 import { createWarId } from '../types/ids'
@@ -69,6 +69,7 @@ export type CreateWarInput = {
   targetWarScore: number
   startedWeek: number
   originDiplomaticPlayId?: DiplomaticPlayId
+  aimId?: AimId
   // v0.43: 各 side の supporters (省略 = 空)。重複・active 検査は呼び出し側 (copy filter §10.3a) の責務。
   attackerSupporters?: WarSupporterInput[]
   defenderSupporters?: WarSupporterInput[]
@@ -126,6 +127,7 @@ export function createWar(ws: WorldState, input: CreateWarInput): War {
     ...(input.originDiplomaticPlayId !== undefined
       ? { originDiplomaticPlayId: input.originDiplomaticPlayId }
       : {}),
+    ...(input.aimId !== undefined ? { aimId: input.aimId } : {}),
   }
   ws.wars[id] = war
   ws.nextWarId++

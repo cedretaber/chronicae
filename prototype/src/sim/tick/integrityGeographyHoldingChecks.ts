@@ -15,7 +15,7 @@ import type { SimulationConfig } from '../config/defaultConfig'
 import { IMPROVEMENT_DEFINITIONS } from '../config/improvementDefinitions'
 import { REAL_ESTATE_DEFINITIONS } from '../config/realEstateDefinitions'
 import { PRODUCTION_RECIPE_DEFINITIONS } from '../config/productionRecipeDefinitions'
-import { assertArrayIndexMatches } from './integrityIndexHelpers'
+import { assertArrayIndexMatches, isInRange } from './integrityIndexHelpers'
 import { getHoldingClassCapacity } from '../selectors/popSelectors'
 import type { HoldingImprovementKind } from '../types/holdingImprovement'
 import { VALID_HOLDING_IMPROVEMENT_KINDS } from './integrityConstants'
@@ -193,13 +193,13 @@ export function checkGeographyAndHoldings(
   // H4: Holding field range checks (§18.3)
   for (const holding of Object.values(state.holdings)) {
     if (!holding) continue
-    if (holding.polityControl < 0 || holding.polityControl > 100) {
+    if (!isInRange(holding.polityControl, 0, 100)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Holding ${holding.id} polityControl=${holding.polityControl} out of range [0,100] (§18.3)`,
       })
     }
-    if (holding.weight <= 0) {
+    if (!(holding.weight > 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Holding ${holding.id} weight=${holding.weight} must be > 0 (§18.3)`,
@@ -336,7 +336,7 @@ export function checkGeographyAndHoldings(
         }
       }
 
-      if (hoa.expectedFeeRate < 0 || hoa.expectedFeeRate > 1) {
+      if (!isInRange(hoa.expectedFeeRate, 0, 1)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `HoldingOfficeAssignment ${hoaIdStr}: expectedFeeRate=${hoa.expectedFeeRate} outside [0, 1] (§17.1)`,
@@ -406,7 +406,7 @@ export function checkGeographyAndHoldings(
         })
       }
 
-      if (imp.level < 1) {
+      if (!isInRange(imp.level, 1)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `HoldingImprovement ${idStr}: level=${imp.level} must be >= 1 (§19.1)`,
@@ -425,7 +425,7 @@ export function checkGeographyAndHoldings(
         }
       }
 
-      if (imp.condition < 0 || imp.condition > 100) {
+      if (!isInRange(imp.condition, 0, 100)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `HoldingImprovement ${idStr}: condition=${imp.condition} outside [0, 100] (§19.1)`,
@@ -581,7 +581,7 @@ export function checkGeographyAndHoldings(
         })
       }
 
-      if (asset.level < 1) {
+      if (!isInRange(asset.level, 1)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `RealEstateAsset ${assetIdStr}: level=${asset.level} must be >= 1`,
@@ -771,7 +771,7 @@ export function checkGeographyAndHoldings(
           message: `RealEstateSeizure ${idStr}: lastContestedWeek ${seizure.lastContestedWeek} outside [startedWeek, absoluteWeek]`,
         })
       }
-      if (seizure.accumulatedUnpaidAmount < 0) {
+      if (!isInRange(seizure.accumulatedUnpaidAmount, 0)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `RealEstateSeizure ${idStr}: accumulatedUnpaidAmount ${seizure.accumulatedUnpaidAmount} < 0`,

@@ -4,6 +4,7 @@
 
 person:
   died: '{{person}} has died at age {{age}}.'
+  executed: '{{person}} was executed at age {{age}}.'
   born: '{{child}} was born to {{father}} and {{mother}} of {{house}}.'
   born_no_mother: '{{child}} was born to {{father}} of {{house}}.'
   came_of_age: '{{person}} came of age at {{age}}.'
@@ -259,10 +260,13 @@ project:
     stage_max_attempts: "{{owner}}'s project {{kind}} failed — too many failed attempts."
     duplicate_play: "{{owner}}'s project {{kind}} failed — a similar diplomatic play already exists."
     opponent_too_strong: "{{owner}}'s project {{kind}} failed — the other party was too strong to pressure."
+    target_unavailable: "{{owner}}'s project {{kind}} failed — circumstances changed and the demand no longer applied."
+    petition_refused: "{{owner}}'s project {{kind}} failed — the petition was refused."
   cancelled:
     owner_inactive: "{{owner}}'s project {{kind}} was cancelled — owner dissolved."
     aim_terminal: "{{owner}}'s project {{kind}} was cancelled — aim no longer active."
     play_terminal: "{{owner}}'s project {{kind}} was cancelled — diplomatic play concluded."
+    beneficiary_dead: "{{owner}}'s project {{kind}} was cancelled — the sponsored person died."
 
 task:
   cancelled: "{{person}}'s task {{task}} was cancelled ({{reason}})."
@@ -433,6 +437,17 @@ enum:
   # Display labels for {{kind}} in project events (ProjectKind enum).
   #   Flat table — unlike goal/aim kinds the vocabulary does not split by owner kind.
   projectKind:
+    undermine_influence: 'a plot to undermine influence'
+    revoke_political_right: 'a plot to void an appointment right'
+    replace_house_leader: 'replacing a cadet house head'
+    develop_real_estate: 'estate development'
+    acquire_real_estate: 'acquiring an estate'
+    upgrade_owned_real_estate: 'expanding an owned estate'
+    enforce_land_contract_default: 'enforcing withheld tribute'
+    upgrade_company_headquarters: 'expanding the headquarters'
+    build_company_branch: 'opening a branch'
+    open_trade_route: 'opening a trade route'
+    upgrade_trade_route: 'expanding a trade route'
     develop_holding: 'holding development'
     handle_crisis: 'crisis response'
     acquire_political_right: 'acquiring a political right'

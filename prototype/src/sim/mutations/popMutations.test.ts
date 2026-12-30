@@ -152,6 +152,20 @@ describe('v0.58 money 保存 (mobility/merge)', () => {
     expect(state.popGroups[srcId]?.money).toBeCloseTo(1000, 6) // source unchanged
   })
 
+  it('v0.69 movePopEmploymentMut: 残りが端数になる移動は丸ごと移し、人口と money を失わない', () => {
+    const { state, srcId } = moneyFixture()
+    const ref: WorkplaceRef = { kind: 'improvement', id: createHoldingImprovementId(0) }
+    const before = Object.values(state.popGroups).reduce((a, p) => a + p.size, 0)
+    const targetId = movePopEmploymentMut(state, {
+      sourcePopId: srcId,
+      targetEmployerId: ref,
+      size: state.popGroups[srcId]!.size - 0.005,
+    })
+    expect(state.popGroups[srcId]).toBeUndefined()
+    expect(state.popGroups[targetId]!.size).toBeCloseTo(before, 9)
+    expect(state.popGroups[targetId]!.money).toBeCloseTo(1000, 9)
+  })
+
   it('addToOrCreatePopGroupMut: 同 key merge で money は sum (平均でなく)', () => {
     const { state, holdingId, srcId } = moneyFixture()
     const incoming: PopGroup = { ...state.popGroups[srcId]!, id: createPopGroupId(99), money: 200 }

@@ -63,6 +63,20 @@ function removeFromIndex(ws: WorldState, d: LandContractDefault): void {
   removeFromArrayIdx(idx.byOccupierPolity, d.occupiedByPolityId, d.id)
 }
 
+// v0.69: 不履行の前提 (当該契約の受け手 = 占拠者、直接の与え手 = 請求者) が崩れたか。
+//   契約 ID は持ち主が替わっても残るため、ID の有無だけでは買収や征服を見落とし、
+//   20 年後の時効で無関係な国の契約を取り除いてしまう。
+export function isLandContractDefaultStale(state: WorldState, d: LandContractDefault): boolean {
+  if (!state.holdings[d.holdingId]) return true
+  if (!state.polities[d.occupiedByPolityId]?.active) return true
+  if (!state.polities[d.claimantPolityId]?.active) return true
+  const contract = state.landContracts[d.targetLandContractId]
+  if (contract?.granteePolityId !== d.occupiedByPolityId) return true
+  const parentId = contract.parentContractId
+  if (parentId === undefined) return true
+  return state.landContracts[parentId]?.granteePolityId !== d.claimantPolityId
+}
+
 export function createLandContractDefaultMut(
   ws: WorldState,
   fields: {

@@ -44,6 +44,9 @@ export function getHouseProjectedAnnualIncome(
   for (const assetId of assetIds) {
     const asset = state.realEstateAssets[assetId]
     if (!asset) continue
+    // v0.69: 押領中の収入は landRevenueSystem が所有者へ払わない (§17.5) ので投影にも入れない。
+    //   estimateMonthlyOwnerIncome 側は変えない (延滞額の計算が「本来の収入」として使う)。
+    if (state.realEstateSeizureIndex.byAsset[asset.id as string] !== undefined) continue
     annual += estimateMonthlyOwnerIncome(state, config, asset) * MONTHS_PER_YEAR
   }
 

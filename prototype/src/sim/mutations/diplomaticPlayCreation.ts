@@ -18,7 +18,6 @@ import { createDiplomaticPlayId } from '../types/ids'
 import { nameParam, entityRef } from '../types/event'
 import {
   getProvinceDominantTerminalContract,
-  getHoldingLandContractChain,
   getHoldingTerminalPolityId,
   getLandContractGrantor,
   getProvinceDevelopmentFromHoldings,
@@ -40,10 +39,15 @@ import { computeTaxRevisionCompensation } from '../tick/diplomaticOfferEvaluatio
 export type CreatePlayResult =
   | { kind: 'created'; playId: DiplomaticPlayId }
   | { kind: 'duplicate' }
-  | { kind: 'invalid_inputs' }
-  // 相手が応じる見込みがなく (resist 確実)、起こしても status_quo に終わるだけの外交劇。
-  // invalid_inputs (毎 tick retry) と区別し、呼出側でプロジェクトを失敗扱いにして actor を解放する。
-  | { kind: 'infeasible' }
+  // 起こしても成立しない外交劇。呼出側でプロジェクトを失敗扱いにして actor を解放する。
+  //   opponent_too_strong : 相手が応じる見込みがない (resist 確実)、または取り消せない主権者が相手
+  //   target_unavailable  : 前提が恒久的に崩れている (相手の消滅・同家化・契約当事者の交代・移転不能)。
+  //     v0.69: 旧 invalid_inputs は毎 tick 再試行していたが、待っても直らない条件ばかりで
+  //     Project が期限も失敗もないまま残り続けたため、即失敗に統一した。
+  | { kind: 'infeasible'; reason: 'opponent_too_strong' | 'target_unavailable' }
+
+const TARGET_UNAVAILABLE = { kind: 'infeasible', reason: 'target_unavailable' } as const
+const OPPONENT_TOO_STRONG = { kind: 'infeasible', reason: 'opponent_too_strong' } as const
 
 export function buildExistingPlayKeys(ws: WorldState): Set<string> {
   const keys = new Set<string>()
@@ -99,7 +103,7 @@ export function createDiplomaticPlayFromProjectMut(
   } else if (project.kind === 'wage_subjugation') {
     return createSubjugationPlayFromProjectMut(ws, config, project, existingPlayKeys, emitEvent)
   }
-  return { kind: 'invalid_inputs' }
+  return TARGET_UNAVAILABLE
 }
 
 // v0.53 Phase 4: LandContractDefault 強制 play。contract_tax_revision play を再利用し、
@@ -112,15 +116,15 @@ function createEnforceLandContractDefaultPlayFromProjectMut(
   existingPlayKeys: Set<string>,
 ): CreatePlayResult {
   const d = ws.landContractDefaults[project.targetLandContractDefaultId]
-  if (!d || d.status !== 'active') return { kind: 'invalid_inputs' }
+  if (!d || d.status !== 'active') return TARGET_UNAVAILABLE
   const contract = ws.landContracts[project.landContractId]
-  if (!contract) return { kind: 'invalid_inputs' }
+  if (!contract) return TARGET_UNAVAILABLE
   const provinceId = ws.holdings[project.holdingId]?.provinceId
-  if (!provinceId) return { kind: 'invalid_inputs' }
+  if (!provinceId) return TARGET_UNAVAILABLE
 
   const initiator: OrganizationRef = { kind: 'polity', id: project.owner.id }
   const target: OrganizationRef = { kind: 'polity', id: project.counterpartyPolityId }
-  if (!ws.polities[target.id]?.active) return { kind: 'invalid_inputs' }
+  if (!ws.polities[target.id]?.active) return TARGET_UNAVAILABLE
 
   const dedupeKey = `contract_tax_revision|${initiator.kind}:${initiator.id}|${target.kind}:${target.id}|${provinceId}`
   if (existingPlayKeys.has(dedupeKey)) return { kind: 'duplicate' }
@@ -204,22 +208,35 @@ function createLandClaimPlayFromProjectMut(
   existingPlayKeys: Set<string>,
   emitEvent: (input: CreateSimEventInput) => void,
 ): CreatePlayResult {
-  if (project.owner.kind !== 'polity') return { kind: 'invalid_inputs' }
-  if (!project.counterpartyPolityId) return { kind: 'invalid_inputs' }
+  if (project.owner.kind !== 'polity') return TARGET_UNAVAILABLE
+  if (!project.counterpartyPolityId) return TARGET_UNAVAILABLE
 
   const provinceId = project.provinceId
-  if (!provinceId) return { kind: 'invalid_inputs' }
+  if (!provinceId) return TARGET_UNAVAILABLE
 
   // v0.45.2 同家戦争防止ゲート (安全網): 同じ支配家の polity 同士の play は生成しない。
   //   主ゲートは aim 選定 (goalSelectors) / target 解決 (taskProjectCompletion) — ここは
   //   生成までの間に ownership が変わった場合の防御。sell_land も含め全 kind で
   //   「同家ペアの play は存在しない」不変条件を保つ。
   if (politiesShareOwnerHouse(ws, project.owner.id, project.counterpartyPolityId)) {
-    return { kind: 'invalid_inputs' }
+    return TARGET_UNAVAILABLE
   }
 
   const holdingId = project.holdingId ?? selectTargetHoldingInProvince(ws, provinceId)
-  if (!holdingId) return { kind: 'invalid_inputs' }
+  if (!holdingId) return TARGET_UNAVAILABLE
+
+  // v0.69: 売買・請求のどちらでも、手放す側が今もその土地を持っていることを確かめる
+  //   (準備中に第三者へ渡った土地を、元の相手に要求・売却させない)。
+  const acquirerPolityId =
+    project.kind === 'sell_land' ? project.counterpartyPolityId : project.owner.id
+  const holderPolityId =
+    project.kind === 'sell_land' ? project.owner.id : project.counterpartyPolityId
+  const buyerPolity = ws.polities[acquirerPolityId]
+  const sellerPolity = ws.polities[holderPolityId]
+  if (!buyerPolity?.active || !sellerPolity?.active) return TARGET_UNAVAILABLE
+  if (buyerPolity.ownerHouseId === undefined || sellerPolity.ownerHouseId === undefined)
+    return TARGET_UNAVAILABLE
+  if (getHoldingTerminalPolityId(ws, holdingId) !== holderPolityId) return TARGET_UNAVAILABLE
 
   let initiator: OrganizationRef
   let target: OrganizationRef
@@ -236,13 +253,6 @@ function createLandClaimPlayFromProjectMut(
   } else {
     initiator = { kind: 'polity', id: project.owner.id }
     target = { kind: 'polity', id: project.counterpartyPolityId }
-
-    const buyerPolity = ws.polities[initiator.id]
-    const sellerPolity = ws.polities[target.id]
-    if (!buyerPolity || !buyerPolity.active || !sellerPolity || !sellerPolity.active)
-      return { kind: 'invalid_inputs' }
-    if (buyerPolity.ownerHouseId === undefined || sellerPolity.ownerHouseId === undefined)
-      return { kind: 'invalid_inputs' }
 
     const eligible = checkLandPurchaseEligibility(ws, initiator.id, target.id, provinceId)
     if (eligible) {
@@ -267,9 +277,8 @@ function createLandClaimPlayFromProjectMut(
   //   war goal (createWarGoalFromDiplomaticPlay) と同じく holding の現 terminal grantee。rank invariant 上
   //   transfer 不能な holding は seize しても warScore で勝てず白紙和平ループになるため、play / war 化
   //   する前に warCreationSystem.isWarGoalApplicable と同一 predicate で弾く (play spam も防ぐ)。
-  const transferFromPolityId = getHoldingTerminalPolityId(ws, holdingId) ?? target.id
-  if (!canTransferLandContract(ws, holdingId, transferFromPolityId, initiator.id)) {
-    return { kind: 'invalid_inputs' }
+  if (!canTransferLandContract(ws, holdingId, holderPolityId, acquirerPolityId)) {
+    return TARGET_UNAVAILABLE
   }
 
   const dedupeKey = `land_claim|${initiator.kind}:${initiator.id}|${target.kind}:${target.id}|${provinceId}`
@@ -375,17 +384,17 @@ function createSubjugationPlayFromProjectMut(
   existingPlayKeys: Set<string>,
   emitEvent: (input: CreateSimEventInput) => void,
 ): CreatePlayResult {
-  if (project.owner.kind !== 'polity') return { kind: 'invalid_inputs' }
+  if (project.owner.kind !== 'polity') return TARGET_UNAVAILABLE
   const initiator: OrganizationRef = { kind: 'polity', id: project.owner.id }
   const target: OrganizationRef = { kind: 'polity', id: project.counterpartyPolityId }
   const initiatorPolity = ws.polities[initiator.id]
   const targetPolity = ws.polities[target.id]
-  if (!initiatorPolity?.active || !targetPolity?.active) return { kind: 'invalid_inputs' }
+  if (!initiatorPolity?.active || !targetPolity?.active) return TARGET_UNAVAILABLE
   // 奪取 = ownerHouse 差し替えのため両者に統治家必須 (commonwealth 除外)
   if (initiatorPolity.ownerHouseId === undefined || targetPolity.ownerHouseId === undefined)
-    return { kind: 'invalid_inputs' }
+    return TARGET_UNAVAILABLE
   // 同家戦争防止ゲート (v0.45.2 と同じ安全網)
-  if (politiesShareOwnerHouse(ws, initiator.id, target.id)) return { kind: 'invalid_inputs' }
+  if (politiesShareOwnerHouse(ws, initiator.id, target.id)) return TARGET_UNAVAILABLE
 
   const dedupeKey = `subjugation|${initiator.kind}:${initiator.id}|${target.kind}:${target.id}|${target.id}`
   if (existingPlayKeys.has(dedupeKey)) return { kind: 'duplicate' }
@@ -561,26 +570,30 @@ function createContractRevisionPlayFromProjectMut(
   existingPlayKeys: Set<string>,
   emitEvent: (input: CreateSimEventInput) => void,
 ): CreatePlayResult {
-  if (project.owner.kind !== 'polity') return { kind: 'invalid_inputs' }
-  if (!project.counterpartyPolityId) return { kind: 'invalid_inputs' }
+  if (project.owner.kind !== 'polity') return TARGET_UNAVAILABLE
+  if (!project.counterpartyPolityId) return TARGET_UNAVAILABLE
 
-  const holdingId = project.holdingId
-  if (!holdingId) return { kind: 'invalid_inputs' }
-
-  const provinceId = ws.holdings[holdingId]?.provinceId
-  if (!provinceId) return { kind: 'invalid_inputs' }
-
+  // v0.69: 対象は Project が選んだ契約そのもの。以前は holding の chain から引き直していたため、
+  //   選定時と別の契約を改定したり、当事者でない相手に要求したりしていた。
+  //   準備中に契約や当事者が変わっていれば、この要求は成り立たない。
   const isReduction = project.kind === 'improve_contract_terms'
-  // 調査 §4.1: project が holdingId を保有しているので、legacy な province チェーンでなく
-  // 対象 holding 自身の chain (byHolding) を検索対象にする (province 単位 1 チェーンの代用を撤廃)。
-  const chain = getHoldingLandContractChain(ws, holdingId)
-  const subjectContract = isReduction
-    ? chain.find(
-        (c) => c && c.granteePolityId === project.owner.id && c.parentContractId !== undefined,
-      )
-    : chain.find((c) => c && c.granteePolityId === project.counterpartyPolityId)
+  const subjectContract = project.landContractId
+    ? ws.landContracts[project.landContractId]
+    : undefined
+  if (!subjectContract) return TARGET_UNAVAILABLE
+  const grantor = getLandContractGrantor(ws, subjectContract.id)
+  if (grantor?.kind !== 'polity') return TARGET_UNAVAILABLE
+  const vassalPolityId = isReduction ? project.owner.id : project.counterpartyPolityId
+  const overlordPolityId = isReduction ? project.counterpartyPolityId : project.owner.id
+  if (subjectContract.granteePolityId !== vassalPolityId || grantor.id !== overlordPolityId) {
+    return TARGET_UNAVAILABLE
+  }
+  if (!ws.polities[project.counterpartyPolityId]?.active) return TARGET_UNAVAILABLE
 
-  if (!subjectContract) return { kind: 'invalid_inputs' }
+  const holdingId = subjectContract.holdingId ?? project.holdingId
+  if (!holdingId) return TARGET_UNAVAILABLE
+  const provinceId = ws.holdings[holdingId]?.provinceId
+  if (!provinceId) return TARGET_UNAVAILABLE
 
   const currentRate = subjectContract.terms.taxRateToGrantor
   const desiredDelta = config.taxRevisionInitialDemandDelta
@@ -609,7 +622,7 @@ function createContractRevisionPlayFromProjectMut(
     const parentId = subjectContract.parentContractId
     const parentContract = parentId !== undefined ? ws.landContracts[parentId] : undefined
     if (!parentContract || parentContract.rootAuthorityId) {
-      return { kind: 'infeasible' }
+      return OPPONENT_TOO_STRONG
     }
   }
 
@@ -619,7 +632,7 @@ function createContractRevisionPlayFromProjectMut(
   // v0.45.2 同家戦争防止ゲート (安全網): 同じ支配家の polity 同士の play は生成しない。
   //   主ゲートは aim 選定 (goalSelectors) / target 解決 (taskProjectCompletion)。
   if (politiesShareOwnerHouse(ws, initiator.id, target.id)) {
-    return { kind: 'infeasible' }
+    return TARGET_UNAVAILABLE
   }
 
   // 開始ゲート: 相手 (target) が resist 確実 = 起こしても status_quo に終わるだけの
@@ -627,7 +640,7 @@ function createContractRevisionPlayFromProjectMut(
   // (initiator が圧力源、target が被圧力側)。弱い臣下が強い宗主に減税要求を出し続け
   // 「外交劇は起こすが何も変わらない」が連発する問題を、行動を起こす前に弾く。
   if (predictPressureResponseStance(ws, config, initiator, target) === 'resist') {
-    return { kind: 'infeasible' }
+    return OPPONENT_TOO_STRONG
   }
 
   const dedupeKey = `contract_tax_revision|${initiator.kind}:${initiator.id}|${target.kind}:${target.id}|${provinceId}`

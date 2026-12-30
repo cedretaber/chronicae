@@ -6,6 +6,7 @@ import {
   getProvinceEffectiveOwnerHouseId,
 } from '../selectors/landContractSelectors'
 import { WORLD_PRESETS } from './worldPresets'
+import { defaultConfig } from '../config/defaultConfig'
 import { defaultMapConfig } from './mapConfig'
 
 const tinyPreset = WORLD_PRESETS.tiny
@@ -49,6 +50,26 @@ describe('generateWorld', () => {
     const placeholder = Object.values(world.persons).filter((p) => p?.kind === 'placeholder').length
     expect(placeholder).toBe(1)
     expect(normal).toBeGreaterThan(0)
+  })
+
+  // v0.69: 初期 Goal / Aim / 連隊の生成だけ defaultConfig を直接読んでいた
+  it('config の上書きが初期 Goal / Aim / 連隊にも効く', () => {
+    const { world } = generateWorld('test-seed', undefined, undefined, {
+      ...defaultConfig,
+      goalMinimumDurationWeeks: 999,
+      aimDefaultDeadlineWeeks: 777,
+      personAimDeadlineObtainOffice: 777,
+      personAimDeadlineRetainOffice: 777,
+      personAimDeadlineDefault: 777,
+      regimentInitialStrength: 12,
+    })
+    const goals = Object.values(world.goals)
+    const aims = Object.values(world.aims)
+    const regiments = Object.values(world.regiments)
+    expect(new Set(goals.map((g) => g.owner.kind))).toEqual(new Set(['polity', 'house', 'person']))
+    expect(new Set(goals.map((g) => g.minimumUntilWeek - g.createdWeek))).toEqual(new Set([999]))
+    expect(new Set(aims.map((a) => a.deadlineWeek - a.createdWeek))).toEqual(new Set([777]))
+    expect(new Set(regiments.map((r) => r.strength))).toEqual(new Set([12]))
   })
 
   describe('consistency checks', () => {

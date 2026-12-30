@@ -4,7 +4,7 @@ import type { PersonId, ProjectId } from '../types/ids'
 import type { Project, ProjectKind, ProjectTerminalReason } from '../types/project'
 import type { AimKind } from '../types/goal'
 import { decisionSubjectKey } from '../types/goal'
-import { getProjectRelatedRefs, selectProjectSupervisor } from '../selectors/projectSelectors'
+import { getProjectRelatedRefs, resolveSupervisorReplacement } from '../selectors/projectSelectors'
 import type { TickContext } from '../tick/context'
 import { createSimEvent } from '../tick/context'
 import { nameParam, entityRef } from '../types/event'
@@ -289,16 +289,34 @@ export function reassignProjectsOfDeadSupervisor(
       continue
     }
 
-    const newSupervisor = selectProjectSupervisor(
-      ws,
-      next.config,
-      project.owner,
-      project.kind,
-      project.creatorPersonId,
-    )
-    if (newSupervisor !== undefined) {
+    const replacement = resolveSupervisorReplacement(ws, next.config, project)
+    if (replacement.kind === 'beneficiary_dead') {
+      ws.projects[pid] = { ...project, status: 'cancelled', terminalReason: 'beneficiary_dead' }
+      const beneficiaryOwnerNameKey = getOwnerNameKey(ws, project.owner)
+      const { event, ctx: ec } = createSimEvent(
+        { ...next, state: ws },
+        {
+          type: 'PROJECT_CANCELLED',
+          importance: 'minor',
+          messageKey: 'project.cancelled.beneficiary_dead',
+          messageParams: {
+            owner: nameParam(
+              getOwnerNameRefForEmit(ws, project.owner).category,
+              beneficiaryOwnerNameKey,
+            ),
+            kind: project.kind,
+          },
+          entityRefs: [
+            entityRef(project.owner.kind, project.owner.id, 'owner', beneficiaryOwnerNameKey),
+          ],
+        },
+      )
+      next = { ...ec, events: [...ec.events, event] }
+      continue
+    }
+    if (replacement.kind === 'replaced') {
       removeProjectFromIndexMut(ws, project)
-      const updated = { ...project, supervisorPersonId: newSupervisor }
+      const updated = { ...project, supervisorPersonId: replacement.supervisorPersonId }
       ws.projects[pid] = updated
       addProjectToIndexMut(ws, updated)
       next = { ...next, state: ws }

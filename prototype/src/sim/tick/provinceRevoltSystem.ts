@@ -29,7 +29,7 @@ import { createNegotiatingCommonwealth } from '../mutations/worldStructureMutati
 import { defaultTaxRateByRank } from '../helpers/landContractHelpers'
 import type { Crisis, RevoltDemand } from '../types/crisis'
 import { spawnUnrestCrisis } from './crisisSystem'
-import { applyRevoltEscalation } from './diplomaticPlayRevolt'
+import { applyRevoltEscalation, calcReliefTaxRate } from './diplomaticPlayRevolt'
 
 type HoldingRevoltCandidate = {
   holdingId: HoldingId
@@ -282,7 +282,18 @@ function decideRevoltDemand(
         kind: 'person',
         id: assignment.holderPersonId,
       })
-      if (bailiffAtt.affection <= config.revoltBailiffDismissalAffectionThreshold) {
+      // v0.69: 上納先のない契約や既に下限の契約では、減税を約束しても何も変わらない。
+      //   実際に応えられる代官の罷免を要求させる。
+      const contract = state.landContracts[candidate.terminalContractId]
+      const currentTaxRate = contract?.parentContractId
+        ? contract.terms.taxRateToGrantor
+        : undefined
+      const canRelieveTax =
+        currentTaxRate !== undefined && calcReliefTaxRate(config, currentTaxRate) < currentTaxRate
+      if (
+        !canRelieveTax ||
+        bailiffAtt.affection <= config.revoltBailiffDismissalAffectionThreshold
+      ) {
         return {
           kind: 'bailiff_dismissal',
           claimantPopClass,
@@ -400,10 +411,7 @@ export function escalateUnrestCrisis(ctx: TickContext, crisis: Crisis): TickCont
     }
   } else {
     const currentTaxRate = contract.terms.taxRateToGrantor
-    const demandedTaxRate = Math.max(
-      config.minPopularDemandTaxRate,
-      currentTaxRate - config.popularTaxReliefDemandDelta,
-    )
+    const demandedTaxRate = calcReliefTaxRate(config, currentTaxRate)
     primaryDemand = {
       kind: 'popular_tax_relief',
       holdingId,
@@ -481,14 +489,7 @@ export function escalateUnrestCrisis(ctx: TickContext, crisis: Crisis): TickCont
   })
   nextCtx = { ...ctxStart, events: [...ctxStart.events, event] }
 
-  return applyRevoltEscalation(
-    nextCtx,
-    play,
-    primaryDemand,
-    commonwealthId,
-    terminalPolityId,
-    provinceId,
-  )
+  return applyRevoltEscalation(nextCtx, play, primaryDemand, commonwealthId, provinceId)
 }
 
 export function runProvinceRevoltSystem(ctx: TickContext): TickContext {

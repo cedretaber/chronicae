@@ -107,7 +107,7 @@ describe('createDiplomaticPlayFromProjectMut (wage_subjugation)', () => {
     expect(events[0]!.messageKey).toBe('diplomatic_play.started_subjugation')
   })
 
-  it('commonwealth target (ownerHouseId 不在) は invalid_inputs', () => {
+  it('commonwealth target (ownerHouseId 不在) は即座に infeasible (v0.69)', () => {
     let s = setupWorld()
     const { ownerHouseId: _omit, ...rest } = s.polities[targetId]!
     void _omit
@@ -120,10 +120,10 @@ describe('createDiplomaticPlayFromProjectMut (wage_subjugation)', () => {
       new Set(),
       () => {},
     )
-    expect(result).toEqual({ kind: 'invalid_inputs' })
+    expect(result).toEqual({ kind: 'infeasible', reason: 'target_unavailable' })
   })
 
-  it('同一統治家 (politiesShareOwnerHouse) は invalid_inputs', () => {
+  it('同一統治家 (politiesShareOwnerHouse) は即座に infeasible (v0.69)', () => {
     let s = setupWorld()
     s = withPolity(s, targetId, { ...s.polities[targetId]!, ownerHouseId: attackerHouseId })
     const project = makeProject()
@@ -134,7 +134,7 @@ describe('createDiplomaticPlayFromProjectMut (wage_subjugation)', () => {
       new Set(),
       () => {},
     )
-    expect(result).toEqual({ kind: 'invalid_inputs' })
+    expect(result).toEqual({ kind: 'infeasible', reason: 'target_unavailable' })
   })
 
   it('既存 play と同一 dedupeKey なら duplicate', () => {

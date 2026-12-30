@@ -185,7 +185,10 @@ function handleNormalHouseExtinction(
   //   - cadet が複数 → 巡回で複数分家に分散 (v0.36e の単一家独占防止と両立)
   //   - cadet 不在 → parent house (あれば) → それも無ければ従来の chooseReceiverHouse + usedReceivers 散らし
   // kin 経路は同一王朝内での集約であり「無関係な家のグローバル rich-get-richer」とは別物。
-  const inheritedPolityIds = [...(ctx.state.polityIndex.byOwnerHouse[houseId] ?? [])]
+  // v0.69: byOwnerHouse には廃止済み Polity も請求権の材料として残るため、継承対象は active に限る。
+  const inheritedPolityIds = (ctx.state.polityIndex.byOwnerHouse[houseId] ?? []).filter(
+    (id) => ctx.state.polities[id]?.active === true,
+  )
   const cadetHeirs = house.cadetHouseIds
     .filter((id) => {
       const h = ctx.state.houses[id]
@@ -215,8 +218,13 @@ function handleNormalHouseExtinction(
     }
   }
 
+  // v0.69: 絶家の役職は家とともに失効する (生存メンバーが移籍先で旧家役職を持ち続けるのを防ぐ)。
+  let currentCtx: TickContext = {
+    ...ctx,
+    state: revokeOfficesByOrganization(ctx.state, { kind: 'house', id: houseId }),
+  }
+
   // v0.52: 絶家の所有不動産を owner: undefined に戻す (Holding に返す)
-  let currentCtx = ctx
   const ownerKey = assetOwnerKey({ kind: 'house', id: houseId })
   const ownedAssetIds = [...(currentCtx.state.realEstateAssetIndex.byOwner[ownerKey] ?? [])]
   if (ownedAssetIds.length > 0) {
@@ -287,9 +295,11 @@ function handleNormalHouseExtinction(
   }
 
   // members の移籍先 (narrative のみ — 土地は polityReceivers で個別に動く): 先頭 Polity の
-  // 継承先を主継承先とする。Polity を持たない滅亡 (在野没落) は従来スコープで 1 家を選ぶ。
+  // 継承先を主継承先とする。active な Polity を持たない滅亡 (在野没落・国を失った後の断絶) は、
+  // 分家 → 本家 → 従来スコープの順で 1 家を選ぶ (v0.69)。
   const receiverHouseId: HouseId | undefined =
     (inheritedPolityIds.length > 0 ? polityReceivers.get(inheritedPolityIds[0]!) : undefined) ??
+    kin[0] ??
     chooseReceiverHouse(currentCtx.state, currentCtx.config, houseId, affectedPolityIds)
 
   if (!receiverHouseId) {
@@ -452,15 +462,17 @@ function handleNormalHouseExtinction(
 
   // 財産継承: 断絶家の wealth を Polity 継承先へ按分する (受領 Polity 数で比例配分、端数は主
   //   継承先 receiverHouseId へ)。継承先は polityReceivers を normative source とするため、分家
-  //   優先で kin が receiver になっていれば wealth も自動的に kin へ流れる。Polity を持たない
-  //   没落 (polityReceivers 空) は継承先が定まらないため据え置き。
+  //   優先で kin が receiver になっていれば wealth も自動的に kin へ流れる。active な Polity を
+  //   持たない没落 (polityReceivers 空) は、生存者を引き取る receiverHouseId が全額を継ぐ
+  //   (v0.69。以前は断絶した家に残り、誰も使えなかった)。
   const inheritedWealth = extinctHouseObj.wealth
   let extinctWealthAfter = inheritedWealth
-  if (inheritedWealth > 0 && polityReceivers.size > 0) {
+  if (inheritedWealth > 0) {
     const shareCount = new Map<HouseId, number>()
     for (const r of polityReceivers.values()) {
       shareCount.set(r, (shareCount.get(r) ?? 0) + 1)
     }
+    if (shareCount.size === 0) shareCount.set(receiverHouseId, 1)
     const totalShares = [...shareCount.values()].reduce((a, b) => a + b, 0)
     const sortedReceivers = [...shareCount.keys()].sort((a, b) => a.localeCompare(b))
     const alloc = new Map<HouseId, number>()

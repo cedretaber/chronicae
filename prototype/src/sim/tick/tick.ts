@@ -817,16 +817,6 @@ const scheduledSystems: ScheduledSystem[] = [
     phaseOffsetWeeks: 0,
     run: runCleanupTerminalDecisions,
   },
-  {
-    // v0.38 §4.3: scheduledSystems 末尾 (全 system / cleanup の後)。同 tick の ctx.events が
-    //   全量揃った状態で curated allowlist を ChronicleEntry に projection する。
-    //   flushTerminalEntities / integrityCheck の前に走るので、生成した chronicle の
-    //   index↔entry 整合を同 tick で検査できる (§7)。毎週実行。
-    name: 'chronicleProjectionSystem',
-    intervalWeeks: 1,
-    phaseOffsetWeeks: 0,
-    run: runChronicleProjectionSystem,
-  },
 ]
 
 export function tick(input: TickInput): TickResult {
@@ -879,7 +869,8 @@ export function tick(input: TickInput): TickResult {
   // Task→project dangling / 死亡 office holder など) を持つため、per-tick で検査すると必ず
   // 誤検知する。よって flush + integrity は debug/非 debug いずれも WEEKS_PER_YEAR でのみ実行する。
   // debug 時は観察継続のため catch-and-log (非 fatal)、非 debug は throw でゲートにする。
-  if (ctx.state.currentWeekOfYear === WEEKS_PER_YEAR) {
+  const isYearEnd = ctx.state.currentWeekOfYear === WEEKS_PER_YEAR
+  if (isYearEnd) {
     // 年末 succession re-pass: successionSystem は週次スケジュール (位置 177) で走るが、
     // その後に実行される death-causing system (戦争・処刑等) が year-end tick で
     // House leader を殺すと、その tick では succession が走り終えており House が leaderless のまま
@@ -888,16 +879,27 @@ export function tick(input: TickInput): TickResult {
     // ここで再度 succession を走らせ、年末 invariant「active House は leader を持つ」を確実に成立させる。
     // 通常 (leaderless House/polity 無し) は no-op (RNG draw 無し) のため bit-identical。
     run('successionSystemYearEnd', runSuccessionSystem)
+    // v0.69: 直後の flush は terminal Project を結果処理なしに削除する。projectOutcomeSystem は 4 週
+    //   ごとで年末の週には走らないため、ここで効果・残予算・参照の後始末を済ませる
+    //   (処理した Project はその場で削除されるので、翌週に二重適用されない)。
+    run('projectOutcomeSystemYearEnd', runProjectOutcomeSystem)
+  }
+
+  // v0.38 §4.3: 毎週、全 system の後に実行する。curated allowlist を ChronicleEntry に projection する。
+  //   v0.69: 年末の再処理が出すイベントも記録できるよう、scheduledSystems の末尾からここへ移した。
+  //   flush / integrityCheck の前なので、生成した chronicle の index↔entry 整合は同 tick で検査できる。
+  run('chronicleProjectionSystem', runChronicleProjectionSystem)
+
+  if (isYearEnd) {
+    run('preIntegrityFlush', flushTerminalEntities)
     if (debug) {
-      run('preIntegrityFlush', flushTerminalEntities)
       try {
         run('integrityCheck', runIntegritySystem)
       } catch (e) {
         log.log('INTEGRITY', { error: String(e) })
       }
     } else {
-      ctx = flushTerminalEntities(ctx)
-      ctx = runIntegritySystem(ctx)
+      run('integrityCheck', runIntegritySystem)
     }
   }
 

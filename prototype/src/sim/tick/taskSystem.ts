@@ -46,6 +46,7 @@ import {
 import type { RngState } from '../rng/rng'
 import { getProjectStageType } from '../config/projectStageSequences'
 import { createLogger } from '../debug/logger'
+import { isTargetOfficeHeld } from '../selectors/personAimSelectors'
 import { buildAndCreateCompromiseOffer } from './taskCompromise'
 import {
   handlePrepareProjectCompletionMut,
@@ -598,12 +599,26 @@ function handleTaskCompletionMut(
     if (outcome !== 'success') {
       createActivityLogMut(ws, config, personId, task, outcome)
       removeTaskMut(ws, task.id)
-      ws.aims[aimId] = { ...ownerAim, activeTaskId: undefined } as unknown as Aim
+      // v0.69: 以前は一度の失敗で目標が期限まで放置された。少し間を置いて同じ作業をやり直す
+      //   (personAimMaintenanceSystem が期限前に限り作り直す)。
+      const retryAim: Aim = {
+        ...ownerAim,
+        taskRetry: {
+          taskKind: task.kind,
+          notBeforeWeek: absoluteWeek + config.personAimTaskRetryCooldownWeeks,
+        },
+      }
+      delete retryAim.activeTaskId
+      ws.aims[aimId] = retryAim
       return rng
     }
 
-    const aimProgress = ownerAim.progress + 1
-    const aimSucceeded = aimProgress >= ownerAim.targetProgress
+    const aimProgress = Math.min(ownerAim.progress + 1, ownerAim.targetProgress)
+    // v0.69: 役職を得る目標は、作業をこなしただけでは達成にならない (実際の就任で判定する)。
+    const aimSucceeded =
+      ownerAim.kind === 'obtain_office'
+        ? isTargetOfficeHeld(ws, personId, ownerAim.target)
+        : aimProgress >= ownerAim.targetProgress
 
     if (ownerAim.kind === 'support_organization_aim' && ownerAim.target?.kind === 'aim') {
       const targetOrgAim = ws.aims[ownerAim.target.id]
@@ -613,20 +628,19 @@ function handleTaskCompletionMut(
       }
     }
 
-    if (ownerAim.kind === 'obtain_office' && task.kind === 'seek_office_support') {
+    if (!aimSucceeded && ownerAim.kind === 'obtain_office' && task.kind === 'seek_office_support') {
       ws.aims[aimId] = {
         ...ownerAim,
         progress: aimProgress,
         activeTaskId: undefined,
         waitingReasonKey: 'waiting.appointment_cycle',
         nextReviewWeek: absoluteWeek + 12,
-        status: aimSucceeded ? 'succeeded' : 'active',
       } as unknown as Aim
       ws.waitingAimIds = [...ws.waitingAimIds, aimId]
     } else if (aimSucceeded) {
       const succeededAim: Aim = {
         ...ownerAim,
-        progress: aimProgress,
+        progress: ownerAim.targetProgress,
         status: 'succeeded',
       }
       delete succeededAim.activeTaskId
@@ -800,24 +814,8 @@ function reviewWaitingAimsMut(
     const targetOffice = aim.target
     if (!targetOffice || targetOffice.kind !== 'office') continue
 
-    let officeAssigned = false
-    const holderKey = personId as string
-    const holderOfficeIds = ws.officeIndex.byHolderPerson[holderKey] ?? []
-    for (const oaId of holderOfficeIds) {
-      const oa = ws.officeAssignments[oaId]
-      if (!oa || !oa.active) continue
-      if (
-        oa.organization.kind === targetOffice.organization.kind &&
-        (oa.organization.id as string) === (targetOffice.organization.id as string) &&
-        oa.role === targetOffice.role
-      ) {
-        officeAssigned = true
-        break
-      }
-    }
-
-    if (officeAssigned) {
-      ws.aims[aimId] = { ...aim, status: 'succeeded' }
+    if (isTargetOfficeHeld(ws, personId, targetOffice)) {
+      ws.aims[aimId] = { ...aim, progress: aim.targetProgress, status: 'succeeded' }
       const personNameKey = person.nameKey ?? personId
       emitEvent({
         type: 'PERSON_AIM_SUCCEEDED',
@@ -857,8 +855,19 @@ function reviewWaitingAimsMut(
           },
           entityRefs: [entityRef('person', personId, 'person', personNameKey)],
         })
+        // v0.69: 任命されなければ、期限まで支持集めを続ける。
+        const retryTask = isLivingPerson(person)
+          ? createTaskMut(ws, config, {
+              owner: aim.owner,
+              assigneePersonId: personId,
+              kind: 'seek_office_support',
+              targetRef: { kind: 'aim', id: aimId },
+              absoluteWeek,
+            })
+          : undefined
         ws.aims[aimId] = {
           ...aim,
+          ...(retryTask ? { activeTaskId: retryTask.id } : {}),
           waitingReasonKey: undefined as unknown as string,
           nextReviewWeek: undefined as unknown as number,
         }
@@ -898,6 +907,8 @@ export function runTaskSystem(ctx: TickContext): TickContext {
       byRelatedEntity: { ...ctx.state.projectIndex.byRelatedEntity },
     },
     diplomaticPlays: { ...ctx.state.diplomaticPlays },
+    // v0.69: offer_compromise が妥協案の offer を書き込む。
+    diplomaticOffers: { ...ctx.state.diplomaticOffers },
     // v0.65 Task 8: handlePreparatoryStageCompletionMut (execute_seizure の stage 遷移時) が
     //   createSeizureProcessMut を、advance_seizure task 完了時が updateSeizureProgressMut を
     //   このシステム内から呼ぶため、in-place mutation を避けるためスライスを clone する
