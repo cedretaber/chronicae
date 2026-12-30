@@ -1937,6 +1937,18 @@ export function generateWorld(
     polities: politiesRecord,
   })
 
+  // v0.71: 各国の本来の領地を記録する (継承危機での旧国復活の根拠)。
+  for (const polityId of Object.keys(politiesRecord) as PolityId[]) {
+    const polity = politiesRecord[polityId]
+    if (!polity) continue
+    politiesRecord[polityId] = {
+      ...polity,
+      homelandHoldingIds: (Object.keys(holdingsRecord) as HoldingId[]).filter(
+        (holdingId) => holdingTerminalPolityCache[holdingId] === polityId,
+      ),
+    }
+  }
+
   const world: WorldState = {
     currentYear: 1,
     currentWeekOfYear: 1,

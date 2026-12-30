@@ -216,6 +216,10 @@ event_type:
   RELATION_BECAME_HOSTILE: '敵対化'
   RELATION_BECAME_FEUD: '宿敵化'
   POLITY_CAPTURED: '国家奪取'
+  REALM_CRISIS_STARTED: '継承危機の始まり'
+  REALM_CRISIS_ENDED: '継承危機の収束'
+  POLITY_RESTORED: '国の復活'
+  REALM_PARTITIONED: '後継争いによる分裂'
 
 # v0.38: ChronicleEntry の category バッジ表示名 (EntityChronicleSection)
 chronicle:
@@ -421,6 +425,7 @@ detail:
     royal_house: '王家'
     dominant_house: '支配家門'
     titular_badge: '称号のみ'
+    realm_crisis_badge: '継承危機（{{until}}まで）'
     title_holder: '称号保持者'
     treasury: '国庫'
     legitimacy: '正統性'

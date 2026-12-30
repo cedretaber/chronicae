@@ -1,3 +1,4 @@
+import { REALM_CRISIS_CHECK_INTERVAL_WEEKS } from './realmCrisisSystem'
 import type {
   PolityId,
   HouseId,
@@ -281,6 +282,17 @@ export function checkLandContractsAndPersons(state: WorldState, errors: SimError
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Polity ${polityId} is titular but has ${granteed.length} LandContract grantee (v0.47 §19.1)`,
+      })
+    }
+    // v0.71: 期限を過ぎた継承危機は、次の realmCrisisSystem の実行までに取り除かれる
+    if (
+      p.active &&
+      p.realmCrisis &&
+      state.absoluteWeek >= p.realmCrisis.endsWeek + REALM_CRISIS_CHECK_INTERVAL_WEEKS
+    ) {
+      errors.push({
+        code: 'INTEGRITY_VIOLATION',
+        message: `Polity ${polityId} has an expired realm crisis (endsWeek=${p.realmCrisis.endsWeek})`,
       })
     }
     // v0.47 §19.1: rank 5 Polity は titular にならない (landless rank 5 は abolish される)

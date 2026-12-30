@@ -38,6 +38,7 @@ function createGrantedRank5PolityMut(
     ownerHouseId: params.ownerHouseId,
     rank: 5,
     territorialStatus: 'territorial',
+    homelandHoldingIds: [params.holdingId],
     origin: {
       kind: 'land_grant',
       grantorPolityId: params.grantorPolityId,

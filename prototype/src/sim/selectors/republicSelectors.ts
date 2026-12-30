@@ -63,6 +63,7 @@ export function getRepublicOriginHoldingIds(origin: PolityOrigin): HoldingId[] {
       return [origin.holdingId]
     case 'land_grant':
       return [origin.holdingId]
+    case 'realm_partition':
     case 'worldgen':
       return []
   }
@@ -75,6 +76,7 @@ export function getRepublicFoundingWeek(origin: PolityOrigin): number | undefine
     case 'regime_changed_by_popular_revolt':
       return origin.week
     case 'land_grant':
+    case 'realm_partition':
       return origin.week
     case 'worldgen':
       return undefined
@@ -164,7 +166,7 @@ export function getRepublicPoliticalCandidatePersons(
     polity.origin.kind === 'regime_changed_by_popular_revolt'
   ) {
     add(polity.origin.leaderPersonId)
-  } else if (polity.origin.kind === 'land_grant') {
+  } else if (polity.origin.kind === 'land_grant' || polity.origin.kind === 'realm_partition') {
     add(polity.origin.founderPersonId)
   }
 

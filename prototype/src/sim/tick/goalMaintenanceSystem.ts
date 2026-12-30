@@ -37,7 +37,7 @@ export function runGoalMaintenanceSystem(ctx: TickContext): TickContext {
     //   cleanupTerminalDecisions が毎 tick GC するので state 肥大はしないが、無駄な CPU と無意味な
     //   GOAL_CREATED/ABANDONED を生む。意味のある目標を持てない owner に Goal を持たせないのが正しい。
     //   称号化時点の既存 Goal は titularizePolityInline 側で abandon。
-    //   注: 現状 titular→territorial の復帰パスはコードに無く (§6.69)、titular は事実上の終端状態。
+    //   v0.71: 継承危機に乗じて territorial に戻った国は (realmCrisisSystem)、次の年次判定で目標を持つ。
     if (getPolityTerritorialStatus(polity) === 'titular') continue
     owners.push({ kind: 'polity', id: polity.id })
   }

@@ -31,6 +31,20 @@ export function politiesShareOwnerHouse(state: WorldState, a: PolityId, b: Polit
   return houseA === state.polities[b]?.ownerHouseId
 }
 
+// v0.71: 独立した直後の国は、離れた元の国からの押領・土地請求・征服の対象にならない。
+export function isProtectedFromPolity(
+  state: WorldState,
+  targetPolityId: PolityId,
+  aggressorPolityId: PolityId,
+): boolean {
+  const protection = state.polities[targetPolityId]?.independenceProtection
+  return (
+    protection !== undefined &&
+    protection.fromPolityId === aggressorPolityId &&
+    state.absoluteWeek < protection.untilWeek
+  )
+}
+
 // §8.1 — Province の terminal Polity
 export function getProvincePolity(state: WorldState, provinceId: ProvinceId): Polity | undefined {
   const polityId = getProvinceTerminalPolityId(state, provinceId)

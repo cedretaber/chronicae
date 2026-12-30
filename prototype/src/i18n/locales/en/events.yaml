@@ -57,6 +57,11 @@ polity:
   landless: '{{polity}} no longer holds any land.'
   land_developed: '{{polity}} invested in land development in {{province}}.'
   titularized: '{{polity}} lost its lands and became a titular polity, retaining only its title.'
+  realm_crisis_started: 'The accession of {{ruler}} shook {{polity}}, plunging it into a succession crisis.'
+  realm_crisis_ended: '{{polity}} weathered its succession crisis and steadied under {{ruler}}.'
+  realm_crisis_ended_no_ruler: 'The succession crisis of {{polity}} subsided.'
+  restored: 'Under {{ruler}}, {{polity}} reclaimed its old lands from {{empire}} and rose again as an independent state.'
+  partitioned: '{{ruler}} contested the succession of {{empire}} and broke away to found {{polity}}.'
   abolished: 'The title of {{polity}} was abolished.'
   granted: '{{polity}} was newly established and granted to {{person}}.'
   rank_promoted: '{{polity}} was elevated in rank to {{rank}}.'
@@ -306,6 +311,7 @@ seizure:
 claim:
   created_seizure: '{{claimant}} retains a claim over {{holding}}, lost to seizure.'
   created_war: '{{claimant}} retains a claim over {{holding}}, lost in war.'
+  created_secession: '{{claimant}} retains a claim over {{holding}}, lost to secession.'
   created_contract: '{{claimant}} retains a claim over {{holding}}, lost as its land contract dissolved.'
   expired: "{{claimant}}'s claim over {{holding}} has lapsed."
 

@@ -217,6 +217,11 @@ export type EventType =
   | 'RELATION_BECAME_FEUD'
   // v0.67 征服戦争: Polity 丸ごと奪取が決着した
   | 'POLITY_CAPTURED'
+  // v0.71 継承危機: 大国の代替わりで始まる不安定期と、その間の独立
+  | 'REALM_CRISIS_STARTED'
+  | 'REALM_CRISIS_ENDED'
+  | 'POLITY_RESTORED'
+  | 'REALM_PARTITIONED'
 
 export type EventReason = {
   label: string

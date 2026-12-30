@@ -88,6 +88,11 @@ export const CHRONICLE_EVENT_TYPE_DEFINITIONS: Partial<
   // v0.47 称号・分封・領邦再編 (§17.2): titular 化 / 称号廃止 (governance 史)
   POLITY_TITULARIZED: { category: 'governance' },
   POLITY_ABOLISHED: { category: 'governance' },
+  // v0.71 継承危機
+  REALM_CRISIS_STARTED: { category: 'governance' },
+  REALM_CRISIS_ENDED: { category: 'governance' },
+  POLITY_RESTORED: { category: 'governance' },
+  REALM_PARTITIONED: { category: 'governance' },
   // 分封 / 陞爵 / 称号譲渡 / 集約 / House 創設
   POLITY_GRANTED: { category: 'land' },
   POLITY_RANK_PROMOTED: { category: 'governance' },

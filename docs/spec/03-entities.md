@@ -521,7 +521,7 @@ type Polity = {
   rank: PolityRank
   ownerHouseId?: HouseId      // 家産的保有関係: その Polity を所有する家。Rebel Polity / commonwealth では undefined（恒常状態）
   kind?: PolityKind            // 'commonwealth' は ownerHouseId === undefined を恒常的に許容する状態。undefined は 'normal' と等価
-  origin: PolityOrigin         // 成立由来（required）。worldgen / 民衆叛乱 / 民衆叛乱による政体交代の 3 種
+  origin: PolityOrigin         // 成立由来（required）。worldgen / 民衆叛乱 / 民衆叛乱による政体交代 / 分封 / 継承危機での分裂
   revoltState?: PopularRevoltState  // 民衆叛乱政体の進行段階（交渉中 / 蜂起中 / 確立）。通常 Polity では undefined
   republicInitializedWeek?: number  // v0.46 §6.68: established commonwealth（共和国）の建国式が一度だけ完了した絶対週。未設定 = 未初期化（once-guard marker）
   treasury: number             // >= 0
@@ -530,6 +530,9 @@ type Polity = {
   active: boolean
   lastWarWeek?: number         // absoluteWeek
   capitalProvinceId: ProvinceId
+  homelandHoldingIds?: HoldingId[]  // v0.71 §6.76: 本来の領地。世界生成時・創設時に記録し、以後は変えない
+  realmCrisis?: RealmCrisis         // v0.71 §6.76: 継承危機 { startedWeek, endsWeek, severity, contenderPersonId? }
+  independenceProtection?: { fromPolityId: PolityId; untilWeek: number }  // v0.71 §6.76: 独立直後の国を元の国から守る期間
 }
 ```
 
@@ -537,7 +540,7 @@ type Polity = {
 - `capitalProvinceId`: 政治支配力の中心。controlSystem の BFS 起点として使う。landless 化後も保持する
 - `ownerHouseId`: その Polity を家産的に保有する House の id。Rebel Polity / commonwealth では `undefined`
 - `kind`: 'commonwealth' は `ownerHouseId === undefined` を恒常状態として維持する Polity の標識。`createNegotiatingCommonwealth` で 'commonwealth' を set し、`polityOwnerConsistencySystem` / `successionSystem` / `organizationConsistencySystem` 等は commonwealth を skip / 特別扱いする
-- `origin`: Polity の成立由来。`worldgen`（初期生成）/ `popular_revolt`（民衆叛乱で新設）/ `regime_changed_by_popular_revolt`（民衆叛乱で既存政体が交代）の 3 variant
+- `origin`: Polity の成立由来。`worldgen`（初期生成）/ `popular_revolt`（民衆叛乱で新設）/ `regime_changed_by_popular_revolt`（民衆叛乱で既存政体が交代）/ `land_grant`（v0.47 分封）/ `realm_partition`（v0.71 継承危機での分裂。originalPolityId / founderPersonId / week）
 - `revoltState`: 民衆叛乱政体のみが持つ進行段階。`negotiating`（外交劇で交渉中）/ `revolting`（蜂起中。War と seize 契約を保持）/ `established`（確立済み）。土地 0 で存続できるのは `negotiating` / `revolting` のみ（v0.69）
 - `rank`: 1 (帝国) / 2 (王国) / 3 (公爵領) / 4 (伯爵領) / 5 (反乱領)。LandContract chain の rank 不変条件と戦争 case 分岐で機能する
 - `legitimacy`・`stability` フィールドは持たず、セレクターで動的計算（§4.5 参照）
@@ -1330,6 +1333,7 @@ type ClaimOrigin =
   | { kind: 'seizure_loss'; seizureProcessId: SeizureProcessId }
   | { kind: 'war_loss'; warId: WarId }
   | { kind: 'contract_dissolved'; landContractId: LandContractId }
+  | { kind: 'secession'; secededPolityId: PolityId }  // v0.71 継承危機での独立
 
 type ClaimStatus = 'active' | 'exercised' | 'expired' | 'voided'
 

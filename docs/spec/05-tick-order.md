@@ -76,7 +76,8 @@ const WEEKS_PER_SEASON = 12
 | 8a | DeadPersonLogPurgeSystem | 4 | Mortality 直後・死亡者 personActivityLog を収集後に purge。v0.44: 死亡者 PersonReputation purge を piggyback |
 | 8a2 | PersonReputationCleanupSystem | 48 | v0.44: expiryWeek 超過 + 死亡者残骸の PersonReputation を削除（§6.66） |
 | 8b | EstateSettlementSystem | 4 | Mortality 直後 |
-| 9 | SuccessionSystem | 4 | |
+| 9 | SuccessionSystem | 4 | v0.71: 大国の代替わりなら、継承危機の始まりもここで記録する（§6.76） |
+| 9′ | RealmCrisisSystem | 12 | v0.71: 継承危機の進行。後継争いによる分裂 → 旧国の復活 → 期限切れの収束。土地の持ち主が変わるため、代官・連隊などを整える system より前に置く（§6.76） |
 | 9a | RealEstateOwnerSuccessionSystem | 4 | Succession 直後。RealEstateAsset の owner 死亡・家断絶時の所有権継承（§6 RealEstateAsset） |
 | 9b | MinorHeadPenaltySystem | 4 | Succession 直後。未成年当主の家メンバー respect / 当主 affection を減衰（§6.12）。独立 system 化で年末 re-pass 二重適用回避 |
 | 10 | MarriageSystem | 4 | |

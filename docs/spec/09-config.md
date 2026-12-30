@@ -1186,6 +1186,24 @@
 | `aggressiveExpansionClaimBonus` | 15 | 攻撃的拡張: 請求権 1 件あたりの加点 |
 | `aggressiveExpansionMilitaryThreshold` | 1.5 | 攻撃的拡張: 強い軍事優位とみなす軍事力比 |
 
+### v0.71 継承危機（§6.76）— config 追加
+
+| 項目 | 値 | 説明 |
+|------|---|------|
+| `realmCrisisMinForeignHoldings` | 5 | 対象になる、他国由来の直轄地の最低数 |
+| `realmCrisisThreshold` | 50 | 危機が始まる深さ |
+| `realmCrisisForeignShareWeight` | 40 | 他国由来の土地の割合に掛ける重み |
+| `realmCrisisWeakRulerCompetence` | 30 | 新当主の力量がこれを下回る分を深さに加える |
+| `realmCrisisYoungRulerAge` / `realmCrisisYoungRulerSeverity` | 20 / 15 | 若い当主とみなす年齢と加算 |
+| `realmCrisisContestedScoreGap` / `realmCrisisContestedSeverity` | 5 / 15 | 接戦とみなす点差と加算 |
+| `realmCrisisDurationWeeks` | 240 | 危機の長さ |
+| `polityRestorationChance` | 0.08 | 旧国が 12 週ごとに復活する基本確率 |
+| `realmPartitionChance` | 0.6 | 後継争いが分裂に至る確率（危機ごとに 1 回） |
+| `realmPartitionMaxShare` | 1/3 | 分裂で持ち出す直轄地の割合の上限 |
+| `independenceProtectionWeeks` | 480 | 独立した国を元の国から守る期間 |
+| `claimSecessionStrength` | 90 | 独立された土地への請求権の強さ |
+| `hostileActAttitudeDeltas.secession` | affection -30 | 独立された国が抱く恨み |
+
 ### v0.69 商会本店のレベル上限 — config 追加
 
 | 項目 | 値 | 説明 |

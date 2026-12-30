@@ -56,6 +56,11 @@ polity:
   landless: '{{polity}}はもはやいかなる領土も保持していない。'
   land_developed: '{{polity}}が{{province}}の開発に投資した。'
   titularized: '{{polity}}は領土を失い、称号のみを残す名目上の存在となった。'
+  realm_crisis_started: '{{ruler}}の継承を機に{{polity}}が揺らぎ、継承危機に陥った。'
+  realm_crisis_ended: '{{polity}}は継承危機を乗り越え、{{ruler}}の下で落ち着きを取り戻した。'
+  realm_crisis_ended_no_ruler: '{{polity}}の継承危機は収束した。'
+  restored: '{{polity}}が{{ruler}}の下で{{empire}}から旧領を取り戻し、独立国として復活した。'
+  partitioned: '{{ruler}}が{{empire}}の継承に異を唱えて離反し、{{polity}}を建てた。'
   abolished: '{{polity}}の称号は廃された。'
   granted: '{{person}}に分封され、{{polity}}が新たに立てられた。'
   rank_promoted: '{{polity}}は陞爵し、{{rank}}に昇った。'
@@ -305,6 +310,7 @@ seizure:
 claim:
   created_seizure: '{{claimant}}は押領で失った{{holding}}への請求権を保持している。'
   created_war: '{{claimant}}は戦争で失った{{holding}}への請求権を保持している。'
+  created_secession: '{{claimant}}は独立によって失った{{holding}}への請求権を保持している。'
   created_contract: '{{claimant}}は契約解消で失った{{holding}}への請求権を保持している。'
   expired: '{{claimant}}が持つ{{holding}}への請求権が失効した。'
 
