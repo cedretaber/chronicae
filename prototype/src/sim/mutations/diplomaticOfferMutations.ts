@@ -94,6 +94,10 @@ function applyDemand(
     // v0.67: 奪取の適用は progressSubjugation 側の責務 (hostility 記録順序の都合)。ここでは no-op。
     case 'submit_polity':
       return ctx
+
+    // v0.68: 土地の移転は progressSeizureUltimatum が押領の成立として行う。ここでは no-op。
+    case 'yield_seizure':
+      return ctx
   }
 }
 

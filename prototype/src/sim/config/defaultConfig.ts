@@ -1582,6 +1582,10 @@ export type SimulationConfig = {
   seizureAbilityWeight: number
   seizureAutoEscalationThreshold: number
   seizureCapitulationPowerRatio: number
+  /** v0.68: 最後通牒に戦わず屈服する軍事力比。畏怖で escalationFearCapitulationFactor 倍に減衰 */
+  seizureSubmitPowerRatio: number
+  /** v0.68: 押領をめぐる戦争 (resolve_seizure) の targetWarScore */
+  defaultSeizureWarScore: number
   // v0.65 Task 8: advance_seizure task 完了 (成功) 時の SeizureProcess 進捗ボーナス。
   //   週次 progressRate (seizureBaseProgressPerTask 由来, §createSeizureProcessMut) とは別チャネル。
   //   同じ base 定数を使うと二重計上になるため、独立の (小さめの) 値を持つ。
@@ -3373,6 +3377,8 @@ export const defaultConfig: SimulationConfig = {
   seizureAbilityWeight: 0.2,
   seizureAutoEscalationThreshold: 80,
   seizureCapitulationPowerRatio: 3.0,
+  seizureSubmitPowerRatio: 2.5,
+  defaultSeizureWarScore: 12,
   seizureTaskCompletionBonus: 3,
   relationFeudAffectionThreshold: -60,
   relationHostileAffectionThreshold: -25,

@@ -1,3 +1,4 @@
+import { politiesShareOwnerHouse } from '../selectors/polityRelations'
 import type { WorldState } from '../types/world'
 import type { SimulationConfig } from '../config/defaultConfig'
 import type { HouseId, PersonId, PolityId } from '../types/ids'
@@ -78,6 +79,9 @@ export function recordHostileActMut(
   const aggressorPolity = ws.polities[input.aggressorPolityId]
   const victimPolity = ws.polities[input.victimPolityId]
   if (!aggressorPolity || !victimPolity) return []
+
+  // 自分の家を恨むことはない (係争中に両国が同家になった場合など)。
+  if (politiesShareOwnerHouse(ws, input.aggressorPolityId, input.victimPolityId)) return []
 
   const victimWriters = resolveWriters(ws, input.victimPolityId)
   const keyTowardAggressor = resolveTargetKey(ws, input.aggressorPolityId)

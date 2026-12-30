@@ -4,29 +4,21 @@ import type { SimulationConfig } from '../config/defaultConfig'
 import type { SimEvent } from '../types/event'
 import type { EventId } from '../types/ids'
 import type { SeizureProcess } from '../types/seizureProcess'
-import {
-  updateSeizureProgressMut,
-  resolveSeizureSuccessMut,
-  resolveSeizureFailureMut,
-} from '../mutations/seizureMutations'
+import { updateSeizureProgressMut } from '../mutations/seizureMutations'
+import { createSeizureUltimatumPlayMut } from '../mutations/diplomaticPlayCreation'
+import { planSeizureTransfer } from '../selectors/seizureSelectors'
 import { createPressureMut } from '../mutations/pressureMutations'
 import { calcPolityMilitaryPower } from '../selectors/militarySelectors'
 import { getPolityLeaderOrOwnerHouseLeader } from '../selectors/officeSelectors'
 import { getAttitudeTowardPolity } from '../selectors/relationSelectors'
 import { createLogger } from '../debug/logger'
-import {
-  buildSeizureSucceededInput,
-  buildSeizureFailedInput,
-  buildSeizureContestedInput,
-  buildClaimCreatedInput,
-} from './seizureClaimEvents'
-import { recordHostileActMut } from '../mutations/hostilityMutations'
-import { buildRelationTransitionInput } from './relationEvents'
+import { buildSeizureContestedInput } from './seizureClaimEvents'
+import { draftForSeizureResolution, resolveSeizureMut } from './seizureResolution'
 
 // v0.65 押領 (SeizureProcess): 毎週実行。active な SeizureProcess の週次進捗を積み上げ、
-// 成立 (effectiveProgress >= 100) / 失敗 (deadline 到達) / エスカレーション (防御側が外交劇/戦争へ
-// 持ち込む) を判定する。'contested' 化した SeizureProcess は本 system の対象外
-// (以後は外交劇/戦争の決着待ち。後続タスクが resolve_seizure WarGoal 経由で決着させる)。
+// 成立 (effectiveProgress >= 100) / 失敗 (deadline 到達) / エスカレーション (防御側が抗戦を決断)
+// を判定する。'contested' 化した SeizureProcess は本 system の対象外で、押領側の最後通牒
+// (diplomaticPlaySeizure) と戦争 (peaceSettlementSystem) が決着させる。
 
 export type SeizureTaskOutlook = 'winning' | 'losing'
 
@@ -83,41 +75,10 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
   const log = createLogger(config.debug)
 
   const ws: WorldState = {
-    ...ctx.state,
-    // v0.66: recordHostileActMut が当事者統治家成員の attitudes を書き込む
-    persons: { ...ctx.state.persons },
-    seizureProcesses: { ...ctx.state.seizureProcesses },
-    seizureProcessIndex: {
-      byHolding: { ...ctx.state.seizureProcessIndex.byHolding },
-      byAggressor: { ...ctx.state.seizureProcessIndex.byAggressor },
-      byDefender: { ...ctx.state.seizureProcessIndex.byDefender },
-    },
-    // resolveSeizureSuccessMut が land transfer + grace period 設定で書き込む。
-    holdings: { ...ctx.state.holdings },
-    // resolveSeizureSuccessMut -> createClaimFromLostTerritoryMut が書き込む。
-    claims: { ...ctx.state.claims },
-    claimIndex: {
-      byClaimant: { ...ctx.state.claimIndex.byClaimant },
-      byHolding: { ...ctx.state.claimIndex.byHolding },
-    },
-    // resolveSeizureSuccessMut/resolveSeizureFailureMut -> cancelEnforceProjectMut が書き込む。
-    projects: { ...ctx.state.projects },
-    projectIndex: {
-      byOwner: { ...ctx.state.projectIndex.byOwner },
-      byAim: { ...ctx.state.projectIndex.byAim },
-      byParentProject: { ...ctx.state.projectIndex.byParentProject },
-      byCreatorPerson: { ...ctx.state.projectIndex.byCreatorPerson },
-      bySupervisorPerson: { ...ctx.state.projectIndex.bySupervisorPerson },
-      byRelatedEntity: { ...ctx.state.projectIndex.byRelatedEntity },
-    },
-    // エスカレーション時に seizure_threat Pressure を発行する。
-    pressures: { ...ctx.state.pressures },
-    pressureIndex: {
-      byTarget: { ...ctx.state.pressureIndex.byTarget },
-      bySource: { ...ctx.state.pressureIndex.bySource },
-      byDiplomaticPlay: { ...ctx.state.pressureIndex.byDiplomaticPlay },
-      byProject: { ...ctx.state.pressureIndex.byProject },
-    },
+    ...draftForSeizureResolution(ctx.state),
+    // エスカレーション時に最後通牒 (外交劇) を作る。
+    diplomaticPlays: { ...ctx.state.diplomaticPlays },
+    diplomaticOffers: { ...ctx.state.diplomaticOffers },
   }
 
   const newEvents: SimEvent[] = []
@@ -143,33 +104,22 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
 
   for (const process of Object.values(ws.seizureProcesses)) {
     if (!process) continue
-    // terminal (succeeded/failed/cancelled) はスキップ
-    if (process.status !== 'active' && process.status !== 'contested') continue
+    // 係争化した押領は最後通牒か戦争で決着する (期限も適用しない)。
+    if (process.status !== 'active') continue
 
-    // deadline 到達: active/contested 問わず時間切れで失敗。
-    // contested でも外交劇/戦争が決着しないまま期限を迎えたら押領は不発。
-    if (absoluteWeek >= process.deadlineWeek) {
-      resolveSeizureFailureMut(ws, process.id)
+    // 期限切れ、または土地の持ち主や格が変わって、もう奪えない場合は失敗。
+    const expired = absoluteWeek >= process.deadlineWeek
+    if (expired || !planSeizureTransfer(ws, process)) {
+      resolveSeizureMut(ws, config, process.id, 'failed', emitEvent)
       changed = true
-      emitEvent(buildSeizureFailedInput(ws, process))
-      const transitions = recordHostileActMut(ws, config, {
-        kind: 'seizure_repelled',
-        aggressorPolityId: process.aggressorPolityId,
-        victimPolityId: process.defenderPolityId,
-      })
-      for (const tr of transitions) emitEvent(buildRelationTransitionInput(ws, tr))
       log.log('SEIZURE', {
         seizureProcessId: process.id,
         holdingId: process.holdingId,
-        action: 'failed_deadline',
+        action: expired ? 'failed_deadline' : 'failed_untransferable',
       })
       continue
     }
 
-    // contested なら進捗更新とエスカレーション判定をスキップ（外交劇/戦争で決着待ち）
-    if (process.status === 'contested') continue
-
-    // 週次進捗: 生成時に決定された rate を両側に積み上げる (Task 完了ボーナスとは別の加算チャネル)。
     updateSeizureProgressMut(ws, process.id, 'aggressor', process.aggressorProgressRate)
     updateSeizureProgressMut(ws, process.id, 'defender', process.defenderProgressRate)
     changed = true
@@ -191,8 +141,7 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
       (warWinnable || effectiveProgress >= config.seizureAutoEscalationThreshold)
 
     if (shouldEscalate) {
-      escalateSeizureProcessMut(ws, updated, absoluteWeek)
-      emitEvent(buildSeizureContestedInput(ws, updated))
+      escalateSeizureProcessMut(ws, config, updated, emitEvent)
       log.log('SEIZURE', {
         seizureProcessId: updated.id,
         holdingId: updated.holdingId,
@@ -203,21 +152,12 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
     }
 
     if (effectiveProgress >= 100) {
-      const claimId = resolveSeizureSuccessMut(ws, config, updated.id, absoluteWeek)
-      emitEvent(buildSeizureSucceededInput(ws, updated))
-      const claim = claimId ? ws.claims[claimId] : undefined
-      if (claim) emitEvent(buildClaimCreatedInput(ws, claim))
-      const transitions = recordHostileActMut(ws, config, {
-        kind: 'seizure_succeeded',
-        aggressorPolityId: updated.aggressorPolityId,
-        victimPolityId: updated.defenderPolityId,
-      })
-      for (const tr of transitions) emitEvent(buildRelationTransitionInput(ws, tr))
+      const succeeded = resolveSeizureMut(ws, config, updated.id, 'succeeded', emitEvent)
       log.log('SEIZURE', {
         seizureProcessId: updated.id,
         holdingId: updated.holdingId,
         effectiveProgress,
-        action: capitulation ? 'succeeded_capitulation' : 'succeeded',
+        action: !succeeded ? 'failed' : capitulation ? 'succeeded_capitulation' : 'succeeded',
       })
     }
   }
@@ -227,14 +167,13 @@ export function runSeizureProcessSystem(ctx: TickContext): TickContext {
   return { ...ctx, state: ws, events: [...ctx.events, ...newEvents], nextEventIndex }
 }
 
-// 防御側がエスカレーションを決断した場合の処理: defender へ seizure_threat Pressure を発行し、
-// SeizureProcess を 'contested' に凍結して以後の週次進捗を止める。Pressure -> Aim(resist_seizure)
-// -> DiplomaticPlay/War の接続 (§2.4 step 3) は後続タスクの責務 (既存の pressure/aim 生成
-// パイプラインに接続する)。
+// 防御側が抗戦を決めた場合の処理: 進捗を止めて 'contested' にし、押領側の最後通牒を起こす。
+// 最後通牒を起こせない場合 (当事国の同家化など) は、その場で押領を失敗させる。
 function escalateSeizureProcessMut(
   ws: WorldState,
+  config: SimulationConfig,
   process: SeizureProcess,
-  absoluteWeek: number,
+  emitEvent: (input: CreateSimEventInput) => void,
 ): void {
   createPressureMut(ws, {
     kind: 'seizure_threat',
@@ -242,9 +181,17 @@ function escalateSeizureProcessMut(
     target: { kind: 'polity', id: process.defenderPolityId },
     relatedObligation: { kind: 'seizure_process', id: process.id },
     priority: 1,
-    createdWeek: absoluteWeek,
+    createdWeek: ws.absoluteWeek,
     status: 'active',
     reasonIds: [],
   })
   ws.seizureProcesses[process.id] = { ...process, status: 'contested' }
+  emitEvent(buildSeizureContestedInput(ws, process))
+
+  const contestingPlayId = createSeizureUltimatumPlayMut(ws, config, process, emitEvent)
+  if (!contestingPlayId) {
+    resolveSeizureMut(ws, config, process.id, 'failed', emitEvent)
+    return
+  }
+  ws.seizureProcesses[process.id] = { ...process, status: 'contested', contestingPlayId }
 }

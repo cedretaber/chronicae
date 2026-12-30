@@ -90,7 +90,8 @@ function hasSuzerainVassalRelation(
 // --- 争点 Province (§9.8 の proximity target) ---
 
 export function getPlayIssueProvinceIds(state: WorldState, play: DiplomaticPlay): ProvinceId[] {
-  if (play.issue?.kind === 'land_claim') return [play.issue.provinceId]
+  if (play.issue?.kind === 'land_claim' || play.issue?.kind === 'seizure_ultimatum')
+    return [play.issue.provinceId]
   if (play.issue?.kind === 'contract_tax_revision') {
     const provinceId = state.holdings[play.issue.holdingId]?.provinceId
     return provinceId ? [provinceId] : []

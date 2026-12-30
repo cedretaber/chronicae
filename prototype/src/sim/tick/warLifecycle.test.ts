@@ -837,8 +837,7 @@ describe('PeaceSettlementSystem hostile-act writeback (v0.66)', () => {
   })
 
   it('does not record war_* acts for resolve_seizure wars (seizure act only)', () => {
-    // War の attacker = 押領 defender (被押領側・抵抗者)、War の defender = 押領 aggressor。
-    // War defender_won = 押領 aggressor 勝利 = 押領成功 (settleDefenderWon の resolve_seizure 分岐)。
+    // v0.68: War の attacker = 押領側。attacker_won = 押領成功 (settleAttackerWon の resolve_seizure 分岐)。
     let s = makeEmptyV016State()
     const provinceId = 'pr-sz' as ProvinceId
     const seizureAggressor = 'c-sz-agg' as PolityId
@@ -897,8 +896,8 @@ describe('PeaceSettlementSystem hostile-act writeback (v0.66)', () => {
     }
 
     const war = createWar(s, {
-      attacker: { kind: 'polity', id: seizureDefender },
-      defender: { kind: 'polity', id: seizureAggressor },
+      attacker: { kind: 'polity', id: seizureAggressor },
+      defender: { kind: 'polity', id: seizureDefender },
       warGoals: [
         {
           kind: 'resolve_seizure',
@@ -912,11 +911,11 @@ describe('PeaceSettlementSystem hostile-act writeback (v0.66)', () => {
       targetWarScore: 50,
       startedWeek: s.absoluteWeek,
     })
-    s.wars[war.id] = { ...s.wars[war.id]!, warScore: -50 }
+    s.wars[war.id] = { ...s.wars[war.id]!, warScore: 50 }
 
     const next = runPeaceSettlementSystem(makeCtx(s))
 
-    expect(next.state.wars[war.id]?.status).toBe('defender_won')
+    expect(next.state.wars[war.id]?.status).toBe('attacker_won')
     expect(next.state.seizureProcesses[seizureProcessId]?.status).toBe('succeeded')
     const delta = defaultConfig.hostileActAttitudeDeltas.seizure_succeeded
     // 被押領側 (seizureDefender) 当主 → aggressor 統治家: seizure_succeeded の victim デルタのみ。
@@ -924,7 +923,7 @@ describe('PeaceSettlementSystem hostile-act writeback (v0.66)', () => {
       affection: delta.victimAffection,
       respect: delta.victimRespect,
     })
-    // war_repelled が二重計上されていれば aggressor 当主側にも書き込みが発生する — それが無いことを確認。
+    // war 側の act が二重計上されていれば aggressor 当主側にも書き込みが発生する — それが無いことを確認。
     expect(
       next.state.persons[aggressorLeader]?.attitudes[`house:${defenderHouseId}`],
     ).toBeUndefined()

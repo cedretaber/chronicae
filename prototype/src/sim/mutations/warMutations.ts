@@ -275,6 +275,19 @@ export function createWarGoalFromDiplomaticPlay(
     }
   }
 
+  // v0.68: 押領側の最後通牒 → resolve_seizure。War の attacker = 押領側。
+  if (issue.kind === 'seizure_ultimatum') {
+    if (play.initiator.kind !== 'polity' || play.target.kind !== 'polity') return undefined
+    return {
+      kind: 'resolve_seizure',
+      seizureProcessId: issue.seizureProcessId,
+      holdingId: issue.holdingId,
+      aggressorPolityId: play.initiator.id,
+      defenderPolityId: play.target.id,
+      requiredWarScore,
+    }
+  }
+
   // §6.6: contract_tax_revision。newTaxRateToGrantor <- issue.desiredTaxRateToGrantor。
   //   baseTaxRateToGrantor は「開戦時点の live 契約税率」を凍結する (歴史記述用)。
   //   交渉中に別経路で rate が動いていても honest な before を残せるよう issue 値コピーより live を優先。

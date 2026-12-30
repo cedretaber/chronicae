@@ -36,6 +36,7 @@ import { selectProductivityImprovementForBottleneck } from './productivityBottle
 import { estimateRealEstateSalePrice } from './realEstateSelectors'
 import { selectMostVulnerableHouseOwnedAsset } from './realEstateSeizureSelectors'
 import { getAttitudeOrDefault } from '../helpers/attitudeHelpers'
+import { planSeizureTransfer } from './seizureSelectors'
 import { getAttitudeTowardPolity, relationLabelForAffection } from './relationSelectors'
 import { getPolityLeader, getPolityLeaderOrOwnerHouseLeader } from './officeSelectors'
 import { assetOwnerKey } from '../types/realEstateAsset'
@@ -509,6 +510,15 @@ function pickPolityAim(
             continue
           // 既に active な SeizureProcess が走っている holding には二重に aim を立てない
           if (state.seizureProcessIndex.byHolding[h.id as string]) continue
+          // v0.68: 奪っても土地を移せない holding は狙わない
+          if (
+            !planSeizureTransfer(state, {
+              holdingId: h.id,
+              aggressorPolityId: polityId,
+              defenderPolityId: tp,
+            })
+          )
+            continue
 
           let score = 40
           const targetPower = calcPolityMilitaryPower(state, config, tp)

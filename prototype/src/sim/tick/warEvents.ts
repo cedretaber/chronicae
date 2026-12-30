@@ -254,8 +254,7 @@ export function emitWarDeclared(ctx: TickContext, war: War, issueKind: string): 
   }
 
   if (desc.kind === 'resolve_seizure') {
-    // v0.65 押領: aggressor (押領側) を明示する。
-    const aggressorRef = getPolityNameRefForEmit(ctx.state, desc.aggressorPolityId)
+    // v0.68: attacker = 押領側、defender = 土地の持ち主。
     return emit(
       ctx,
       'WAR_DECLARED',
@@ -266,7 +265,6 @@ export function emitWarDeclared(ctx: TickContext, war: War, issueKind: string): 
         attacker: nameParam(p.attackerCategory, p.attackerName),
         defender: nameParam(p.defenderCategory, p.defenderName),
         subject: nameParam('province', subjectName),
-        from: nameParam(aggressorRef.category, aggressorRef.nameKey),
       },
       refs,
     )

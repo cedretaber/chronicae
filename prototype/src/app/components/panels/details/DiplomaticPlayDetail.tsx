@@ -48,7 +48,7 @@ export function DiplomaticPlayDetail({
 
   let provinceId: ProvinceId | undefined
   let holdingId: HoldingId | undefined
-  if (play.issue?.kind === 'land_claim') {
+  if (play.issue?.kind === 'land_claim' || play.issue?.kind === 'seizure_ultimatum') {
     holdingId = play.issue.holdingId
     provinceId = play.issue.provinceId
   } else if (play.issue?.kind === 'contract_tax_revision') {
@@ -287,6 +287,7 @@ export function DiplomaticPlayDetail({
           {play.issue?.kind === 'land_claim' && `${t('detail.play.demand_transfer_land')}`}
           {/* v0.67 征服戦争: submit_polity demand 1 本の最後通牒型 (issue.kind === 'subjugation') */}
           {play.issue?.kind === 'subjugation' && `${t('detail.play.demand_subjugation')}`}
+          {play.issue?.kind === 'seizure_ultimatum' && t('detail.play.demand_yield_seizure')}
           {play.issue?.kind === 'contract_tax_revision' &&
             (() => {
               const currentRate =

@@ -15,6 +15,7 @@ import type {
 } from '../types/ids'
 import { createRng } from '../rng/rng'
 import { defaultConfig } from '../config/defaultConfig'
+import { ROOT_WORLD, type LandContract } from '../types/landContract'
 import {
   makeEmptyV016State,
   withProvince,
@@ -114,8 +115,38 @@ function buildBase(
     adminPower: defenderAdminPower,
   })
   const holdingId = s.provinces[provinceId]?.holdingIds[0] as HoldingId
+  // 土地は防御側が直接持つ (統治家は付けない)
+  s = createRootContract(s, provinceId, holdingId)
   s = withExecuteSeizureProject(s, holdingId)
   return { state: s, holdingId }
+}
+
+function createRootContract(
+  state: WorldState,
+  provinceId: ProvinceId,
+  holdingId: HoldingId,
+): WorldState {
+  const id = 'lc-test' as LandContract['id']
+  return {
+    ...state,
+    landContracts: {
+      ...state.landContracts,
+      [id]: {
+        id,
+        provinceId,
+        holdingId,
+        rootAuthorityId: ROOT_WORLD,
+        granteePolityId: DEFENDER_ID,
+        terms: { taxRateToGrantor: 0 },
+      },
+    },
+    landContractIndex: {
+      ...state.landContractIndex,
+      byHolding: { ...state.landContractIndex.byHolding, [holdingId]: [id] },
+      byGranteePolity: { ...state.landContractIndex.byGranteePolity, [DEFENDER_ID]: [id] },
+    },
+    holdingTerminalPolityCache: { ...state.holdingTerminalPolityCache, [holdingId]: DEFENDER_ID },
+  }
 }
 
 function makeCtx(state: WorldState): TickContext {
@@ -189,13 +220,12 @@ describe('runSeizureProcessSystem', () => {
     expect(updated?.defenderProgress).toBe(50)
   })
 
-  it('skips progress update for contested SeizureProcesses but checks deadline', () => {
+  it('skips progress update for contested SeizureProcesses', () => {
     const { state, holdingId } = buildBase(100, 100)
     const process = makeSeizureProcess(holdingId, {
       status: 'contested',
       aggressorProgress: 10,
       defenderProgress: 10,
-      deadlineWeek: 5000, // deadline not yet reached
     })
     const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 50 })
 
@@ -207,20 +237,32 @@ describe('runSeizureProcessSystem', () => {
     expect(updated).toEqual(process)
   })
 
-  it('fails contested SeizureProcesses on deadline', () => {
+  it('ignores the deadline once contested (the ultimatum or war decides)', () => {
     const { state, holdingId } = buildBase(100, 100)
-    const process = makeSeizureProcess(holdingId, {
-      status: 'contested',
-      aggressorProgress: 10,
-      defenderProgress: 10,
-      deadlineWeek: 5,
-    })
+    const process = makeSeizureProcess(holdingId, { status: 'contested', deadlineWeek: 5 })
     const ctx = makeCtx({ ...withSeizureProcess(state, process), absoluteWeek: 50 })
+
+    expect(runSeizureProcessSystem(ctx)).toBe(ctx)
+  })
+
+  it('fails without a claim when the land can no longer be transferred', () => {
+    const { state, holdingId } = buildBase(1000, 10)
+    const process = makeSeizureProcess(holdingId, { aggressorProgress: 95 })
+    const base = withSeizureProcess(state, process)
+    const ctx = makeCtx({
+      ...base,
+      holdingTerminalPolityCache: {
+        ...base.holdingTerminalPolityCache,
+        [holdingId]: 'c-third' as PolityId,
+      },
+      absoluteWeek: 10,
+    })
 
     const result = runSeizureProcessSystem(ctx)
 
-    const updated = result.state.seizureProcesses[SEIZURE_ID]
-    expect(updated?.status).toBe('failed')
+    expect(result.state.seizureProcesses[SEIZURE_ID]?.status).toBe('failed')
+    expect(result.events.map((e) => e.type)).toEqual(['SEIZURE_FAILED'])
+    expect(Object.keys(result.state.claims)).toHaveLength(0)
   })
 
   it('escalates via the auto-escalation threshold when losing but war is not winnable', () => {

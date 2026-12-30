@@ -113,7 +113,7 @@ war:
     change_tax: '{{attacker}}が{{subject}}の税率（{{fromRate}}%→{{toRate}}%）を巡り{{defender}}に宣戦布告した。'
     dissolve_contract: '{{attacker}}が{{subject}}の土地契約の解除を巡り{{defender}}に宣戦布告した。'
     revolt: '{{province}}の反乱軍が{{defender}}に対して独立戦争を開始した。'
-    resolve_seizure: '{{attacker}}が{{from}}による{{subject}}の押領を巡り{{defender}}に宣戦布告した。'
+    resolve_seizure: '{{attacker}}が{{subject}}を力ずくで押領すべく{{defender}}に宣戦布告した。'
     subjugation: '{{attacker}}が{{defender}}の打倒を掲げて宣戦した。'
   ended: '{{attacker}}と{{defender}}の戦争は決着がつかずに終わった。'
   participant_joined: '{{supporter}}が{{primary}}側として参戦した。'
@@ -177,6 +177,7 @@ diplomatic_play:
   started_with_offer: '{{initiator}}が{{target}}と{{province}}について交渉を開始した。'
   started_no_offer: '{{initiator}}が{{target}}に{{province}}の割譲を迫った。'
   started_subjugation: '{{initiator}}が{{target}}に臣従を要求する最後通牒を突きつけた。'
+  started_seizure: '{{initiator}}が{{target}}に{{holding}}の明け渡しを求める最後通牒を突きつけた。'
   support_declared: '{{supporter}}が{{opponent}}との争いにおいて{{supported}}への支援を宣言した。'
   progress: '{{province}}を巡る外交交渉が続いている。'
   settled_revolt: '{{province}}での反乱交渉が妥結した。'
@@ -188,10 +189,12 @@ diplomatic_play:
   escalated_revolt: '{{province}}での膠着した反乱が期限切れで武力衝突に発展した。'
   escalated_claim: '膠着した請求権争いが武力衝突に発展：{{initiator}}が{{province}}へ攻撃。'
   escalated_subjugation: '{{defender}}が臣従を拒み、{{initiator}}が武力での服属を強いるべく進軍した。'
+  escalated_seizure: '{{defender}}が{{holding}}の明け渡しを拒み、{{initiator}}は兵を動かした。'
   stood_down: '{{initiator}}は{{province}}を巡る戦争で勝ち目がないと見て、要求を取り下げ矛を収めた。'
   # v0.67 征服戦争: subjugation play の stand-down は province を持たないため専用 key を使う
   #   (province 前提の汎用 stood_down を使い回すと {{province}} が未解決のまま Chronicle に出る)。
   stood_down_subjugation: '{{initiator}}は{{defender}}打倒の戦に勝ち目がないと見て、最後通牒を取り下げた。'
+  stood_down_seizure: '{{initiator}}は{{defender}}との戦に勝ち目がないと見て、{{holding}}の押領を断念した。'
   resolved_by_conflict: '{{summary}}'
 
 conflict:
@@ -451,6 +454,8 @@ enum:
     withhold_land_contract_tax: '上納の拒否'
     enforce_obligation: '義務の強制'
     wage_subjugation: '打倒戦の遂行'
+    execute_seizure: '所領の押領'
+    counter_seizure: '押領への対抗'
 merchant:
   company_dissolved: '{{company}}が後ろ盾を失い解散した。'
   route_opened: '{{company}}が新たな交易路を開設した。'

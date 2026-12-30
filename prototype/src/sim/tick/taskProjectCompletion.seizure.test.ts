@@ -18,6 +18,7 @@ import {
   withPolity,
   withHouse,
   withPerson,
+  bindProvinceToHouseViaPolity,
 } from '../testFixtures'
 import {
   handlePreparatoryStageCompletionMut,
@@ -34,6 +35,7 @@ const PROJECT_ID = 'proj-seizure-1' as ProjectId
 const AIM_ID = 'ai-test' as AimId
 const PERSON_ID = 'pe-0' as PersonId
 const HOUSE_ID = 'h-0' as HouseId
+const DEFENDER_HOUSE_ID = 'h-def' as HouseId
 
 function buildBase(): { state: WorldState; holdingId: HoldingId } {
   let s = makeEmptyV016State()
@@ -43,6 +45,8 @@ function buildBase(): { state: WorldState; holdingId: HoldingId } {
   s = withPolity(s, DEFENDER_ID, { rank: 2, capitalProvinceId: provinceId, adminPower: 10 })
   s = withHouse(s, HOUSE_ID, { active: true })
   s = withPerson(s, PERSON_ID, { houseId: HOUSE_ID })
+  s = withHouse(s, DEFENDER_HOUSE_ID)
+  s = bindProvinceToHouseViaPolity(s, provinceId, DEFENDER_ID, DEFENDER_HOUSE_ID)
   const holdingId = s.provinces[provinceId]?.holdingIds[0] as HoldingId
   return { state: s, holdingId }
 }
@@ -73,6 +77,16 @@ function withExecuteSeizureProject(
 }
 
 describe('handlePreparatoryStageCompletionMut (execute_seizure -> SeizureProcess creation)', () => {
+  it('does not start a seizure when the defender lost the land during preparation (v0.68)', () => {
+    const { state, holdingId } = buildBase()
+    const ws: WorldState = {
+      ...withExecuteSeizureProject(state, holdingId),
+      holdingTerminalPolityCache: { [holdingId]: 'c-third' as PolityId },
+    }
+    handlePreparatoryStageCompletionMut(ws, defaultConfig, PROJECT_ID, 'success', () => {})
+    expect(Object.keys(ws.seizureProcesses)).toHaveLength(0)
+  })
+
   it('creates a SeizureProcess and writes seizureProcessId back onto the project when prepare_argument succeeds', () => {
     const { state, holdingId } = buildBase()
     const withProject = withExecuteSeizureProject(state, holdingId)

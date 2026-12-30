@@ -13,6 +13,7 @@ import {
   createWarGoalFromDiplomaticPlay,
   type WarSupporterInput,
 } from '../mutations/warMutations'
+import { planSeizureTransfer } from '../selectors/seizureSelectors'
 import { canTransferLandContract } from '../mutations/landContractMutations'
 import { emitWarDeclared, emitWarAverted, emitWarParticipantJoined } from './warEvents'
 import { estimateAttackerWinChance } from '../selectors/warEstimateSelectors'
@@ -78,6 +79,13 @@ function hasActiveWarForIssue(ws: WorldState, play: DiplomaticPlay): boolean {
       ) {
         return true
       }
+      if (
+        issue.kind === 'seizure_ultimatum' &&
+        g.kind === 'resolve_seizure' &&
+        g.seizureProcessId === issue.seizureProcessId
+      ) {
+        return true
+      }
     }
   }
   return false
@@ -133,13 +141,10 @@ export function isWarGoalApplicable(ws: WorldState, goal: WarGoal): boolean {
     return !!cw && cw.active && !!orig && orig.active
   }
   if (goal.kind === 'resolve_seizure') {
-    // v0.65 押領: SeizureProcess から War への escalation は未実装 (後続タスク)。
-    //   型としての exhaustiveness のみ確保し、現状は非適用として扱う。
-    if (!ws.holdings[goal.holdingId]) return false
-    if (goal.aggressorPolityId === goal.defenderPolityId) return false
-    const agg = ws.polities[goal.aggressorPolityId]
-    const def = ws.polities[goal.defenderPolityId]
-    return !!agg && agg.active && !!def && def.active
+    // 係争中で、勝てば実際に土地を移せる場合だけ開戦する。
+    if (ws.seizureProcesses[goal.seizureProcessId]?.status !== 'contested') return false
+    if (!ws.polities[goal.defenderPolityId]?.active) return false
+    return planSeizureTransfer(ws, goal) !== undefined
   }
   if (goal.kind === 'subjugate_polity') {
     if (goal.attackerPolityId === goal.targetPolityId) return false
@@ -173,7 +178,8 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
       play.kind !== 'land_claim' &&
       play.kind !== 'contract_tax_revision' &&
       play.kind !== 'revolt_negotiation' &&
-      play.kind !== 'subjugation'
+      play.kind !== 'subjugation' &&
+      play.kind !== 'seizure_ultimatum'
     )
       continue
     candidates.push(play)
@@ -229,9 +235,11 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
         ? config.defaultTransferLandWarScore
         : play.kind === 'subjugation'
           ? config.defaultSubjugationWarScore
-          : play.kind === 'revolt_negotiation'
-            ? config.defaultPopularRevoltWarScore
-            : config.defaultChangeContractTaxWarScore
+          : play.kind === 'seizure_ultimatum'
+            ? config.defaultSeizureWarScore
+            : play.kind === 'revolt_negotiation'
+              ? config.defaultPopularRevoltWarScore
+              : config.defaultChangeContractTaxWarScore
     const goal = createWarGoalFromDiplomaticPlay(ws, play, requiredWarScore)
     if (!goal || !isWarGoalApplicable(ws, goal)) {
       setPlayStatusMut(ws, play.id, 'cancelled', 'voided')

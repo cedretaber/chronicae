@@ -1,5 +1,6 @@
 import type { SimError } from '../mutations/errors'
 import type { WorldState } from '../types/world'
+import { isSeizureContestOngoing } from '../selectors/seizureSelectors'
 
 // v0.65 SeizureProcess / Claim の整合性検査。
 //   SeizureProcess の非 terminal status は 'active' | 'contested'
@@ -47,6 +48,12 @@ export function checkSeizureClaim(state: WorldState, errors: SimError[]): void {
       err(
         `${process.status} SeizureProcess ${process.id} holdingId ${process.holdingId} does not exist`,
       )
+    }
+
+    // v0.68: 係争中の押領は、必ず進行中の外交劇か戦争が決着をつける
+    //   (どちらも無ければ seizureContestReconcileSystem が失敗させているはず)。
+    if (process.status === 'contested' && !isSeizureContestOngoing(state, process)) {
+      err(`contested SeizureProcess ${process.id} has no ongoing diplomatic play or war`)
     }
 
     const holdingKey = process.holdingId as string

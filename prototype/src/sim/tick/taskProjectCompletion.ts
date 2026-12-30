@@ -1,4 +1,5 @@
 import type { CreateSimEventInput } from './context'
+import { planSeizureTransfer } from '../selectors/seizureSelectors'
 import { nameParam, entityRef } from '../types/event'
 import type { Aim } from '../types/goal'
 import type { TaskOutcomeKind } from '../types/task'
@@ -837,6 +838,11 @@ function buildProjectFieldsForAim(
       if (!defenderPolityId || (defenderPolityId as string) === (aim.owner.id as string)) {
         return undefined
       }
+      if (
+        !planSeizureTransfer(ws, { holdingId, aggressorPolityId: aim.owner.id, defenderPolityId })
+      ) {
+        return undefined
+      }
       const refKey = `holding:${holdingId}`
       const existingPids = ws.projectIndex.byRelatedEntity[refKey] ?? []
       const hasActiveSeizure = existingPids.some((pid) => {
@@ -1126,6 +1132,15 @@ function createSeizureProcessForExecuteSeizureMut(
   if (ws.seizureProcessIndex.byHolding[project.holdingId as string]) return
 
   const aggressorPolityId = project.owner.id
+  // 準備中に土地の持ち主や格が変わり、もう奪えない場合は押領を始めない。
+  if (
+    !planSeizureTransfer(ws, {
+      holdingId: project.holdingId,
+      aggressorPolityId,
+      defenderPolityId: project.defenderPolityId,
+    })
+  )
+    return
   const claimId = findActiveClaimForHolding(ws, project.holdingId, aggressorPolityId)
 
   const seizureProcessId = createSeizureProcessMut(

@@ -202,7 +202,23 @@ export function createInitialTaskForAim(
 // DiplomaticPlay の activeTaskIds 参照解除 + owner Aim の activeTaskId 解除。
 // TASK_CANCELLED イベントは省略 (taskSystem 経路のみ。死亡サイトでは PERSON_DIED が主)。
 export function cancelTasksOfDeadAssignee(state: WorldState, personId: PersonId): WorldState {
-  const taskIds = [...(state.taskIndex.byAssignee[personId as string] ?? [])]
+  return cancelTasks(state, [...(state.taskIndex.byAssignee[personId as string] ?? [])])
+}
+
+// v0.68: 終了した aim を狙い続ける active task を取り消す。
+//   aim は国の称号化・消滅で週の途中に打ち切られるが、taskSystem の自動取り消しは翌週になる。
+//   年末の週に起きると整合性検査に掛かるため、週末の後片付けで同じ週のうちに揃える。
+export function cancelTasksTargetingInactiveAims(state: WorldState): WorldState {
+  const taskIds: TaskId[] = []
+  for (const task of Object.values(state.tasks)) {
+    if (task?.status !== 'active' || task.targetRef.kind !== 'aim') continue
+    const aim = state.aims[task.targetRef.id]
+    if (aim && aim.status !== 'active') taskIds.push(task.id)
+  }
+  return cancelTasks(state, taskIds)
+}
+
+function cancelTasks(state: WorldState, taskIds: TaskId[]): WorldState {
   if (taskIds.length === 0) return state
 
   const ws: WorldState = {

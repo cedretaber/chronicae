@@ -327,8 +327,8 @@ describe('War integrity (§14.5 subjugation-war Task 2)', () => {
       requiredWarScore: 50,
     }
     const war = createWar(world, {
-      attacker: { kind: 'polity', id: polities[1]!.id },
-      defender: { kind: 'polity', id: polities[0]!.id },
+      attacker: { kind: 'polity', id: polities[0]!.id },
+      defender: { kind: 'polity', id: polities[1]!.id },
       warGoals: [goal],
       targetWarScore: 50,
       startedWeek: world.absoluteWeek,

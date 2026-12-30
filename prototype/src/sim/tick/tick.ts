@@ -60,6 +60,7 @@ import { runCancelOrphanedWarsSystem } from './cancelOrphanedWarsSystem'
 import { runPeaceSettlementSystem, runStaleWarGoalSweepSystem } from './peaceSettlementSystem'
 import { cancelOrphanedLandContractDefaults } from './cancelOrphanedLandContractDefaults'
 import { runCleanupWarSystem } from './cleanupWarSystem'
+import { runSeizureContestReconcileSystem } from './seizureContestReconcileSystem'
 import { runCleanupBattleLogSystem } from './cleanupBattleLogSystem'
 import { runAimOutcomeSystem } from './aimOutcomeSystem'
 import { runGoalOutcomeSystem } from './goalOutcomeSystem'
@@ -572,7 +573,7 @@ const scheduledSystems: ScheduledSystem[] = [
   },
   {
     // v0.65 押領: pressureSystem の後・diplomaticPlaySystem の前に置く (エスカレーションで生成した
-    // seizure_threat Pressure を diplomaticPlaySystem 側の処理が拾えるように)。
+    // 最後通牒を同じ tick の diplomaticPlaySystem が進められるように)。
     name: 'seizureProcessSystem',
     intervalWeeks: 1,
     phaseOffsetWeeks: 0,
@@ -794,6 +795,14 @@ const scheduledSystems: ScheduledSystem[] = [
     intervalWeeks: 1,
     phaseOffsetWeeks: 0,
     run: runCleanupWarSystem,
+  },
+  {
+    // v0.68: 決着をつける外交劇も戦争も残っていない係争中の押領を失敗させる。
+    //   両者の後片付けの後に置き、年末 integrity へ未決着の係争を持ち越さない。
+    name: 'seizureContestReconcileSystem',
+    intervalWeeks: 1,
+    phaseOffsetWeeks: 0,
+    run: runSeizureContestReconcileSystem,
   },
   {
     // v0.49 §15.6: war 系 cleanup と同じ後段。期限切れ normal BattleLog を purge (major は恒久)。

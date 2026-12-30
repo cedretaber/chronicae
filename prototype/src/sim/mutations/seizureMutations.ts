@@ -7,8 +7,10 @@ import { calcPolityMilitaryPower } from '../selectors/militarySelectors'
 import { getPolityLeader } from '../selectors/officeSelectors'
 import { getRoleScore, abilityOutputFactor } from '../selectors/abilitySelectors'
 import { getProvinceHoldings } from '../selectors/landContractSelectors'
-import { planLandContractTransfer, applyLandContractTransferPlan } from './landContractMutations'
+import { planSeizureTransfer, getSeizureDisplacedPolityIds } from '../selectors/seizureSelectors'
+import { applyLandContractTransferPlan, eliminateContractFromChain } from './landContractMutations'
 import { createClaimFromLostTerritoryMut } from './claimMutations'
+import { removeObligationPressuresMut } from './pressureMutations'
 import { cancelEnforceProjectMut } from './projectMutations'
 import { WEEKS_PER_YEAR } from '../utils/timeUtils'
 
@@ -168,85 +170,116 @@ function isTerminalSeizureStatus(status: SeizureProcessStatus): boolean {
   return status === 'succeeded' || status === 'failed' || status === 'cancelled'
 }
 
-// 押領成立: aggressor へ LandContract を移転し、defender に喪失領地の Claim を発行、
-// 対象 Holding へ land_claim grace period を設定して両 Project を終了する。
-// 生成した Claim の ID を返す (呼び出し側の system が CLAIM_CREATED event を発行するため。
-// このファイルは Mut 専用でイベント発行自体は行わない — 呼び出し元の system の責務)。
+export type SeizureSuccessResult = {
+  // 権利を失った領主へ発行した請求権 (呼び出し側が CLAIM_CREATED を発行する)
+  claimIds: ClaimId[]
+  // 権利を失った領主 (防御側が先頭)
+  displacedPolityIds: PolityId[]
+}
+
+// 決着後の Holding に land_claim grace period を設定し、即座の再押領/再請求を防ぐ
+// (land_claim 外交劇の終結 (cleanupTerminalDiplomacy.ts) と同じ config を使う)。
+function protectHoldingMut(
+  draft: WorldState,
+  config: SimulationConfig,
+  holdingId: HoldingId,
+  absoluteWeek: number,
+): void {
+  const holding = draft.holdings[holdingId]
+  if (!holding) return
+  draft.holdings[holdingId] = {
+    ...holding,
+    landClaimProtectedUntilWeek: absoluteWeek + config.landClaimGracePeriodYears * WEEKS_PER_YEAR,
+  }
+}
+
+function finishSeizureMut(
+  draft: WorldState,
+  process: SeizureProcess,
+  status: 'succeeded' | 'failed',
+): void {
+  cancelEnforceProjectMut(draft, process.aggressorProjectId, 'obligation_terminal')
+  if (process.defenderProjectId) {
+    cancelEnforceProjectMut(draft, process.defenderProjectId, 'obligation_terminal')
+  }
+  removeObligationPressuresMut(draft, { kind: 'seizure_process', id: process.id })
+  removeFromSeizureIndex(draft, process)
+  draft.seizureProcesses[process.id] = { ...process, status }
+}
+
+// 押領成立: aggressor へ土地を移し、権利を失った領主に請求権を発行して両 Project を終了する。
+// 土地を移せない場合は何も変更せず undefined を返す (v0.68: 以前は土地が動かないまま成立扱いだった)。
+// イベント発行は呼び出し側 (tick/seizureResolution.ts) の責務。
 export function resolveSeizureSuccessMut(
   draft: WorldState,
   config: SimulationConfig,
   seizureProcessId: SeizureProcessId,
   absoluteWeek: number,
-): ClaimId | undefined {
+): SeizureSuccessResult | undefined {
   const process = draft.seizureProcesses[seizureProcessId]
   if (!process || isTerminalSeizureStatus(process.status)) return undefined
-
   const holding = draft.holdings[process.holdingId]
-  if (holding) {
-    // 適用可否・分岐判断は既存の「単一の真実」(planLandContractTransfer) に委譲する。
-    // fromPolityId が実際のチェーン上 grantee と一致しない (holdingTerminalPolityCache が
-    // resolve までの間にずれた) 場合は plan が not-ok になり得るが、その場合も Claim 発行・
-    // Project 終了・SeizureProcess の成否確定は続行する (押領対決自体の勝敗と土地移転の
-    // 機構的成否は独立に扱う)。
-    const plan = planLandContractTransfer(draft, {
-      holdingId: process.holdingId,
-      fromPolityId: process.defenderPolityId,
-      toPolityId: process.aggressorPolityId,
-    })
-    if (plan.ok && plan.value.kind !== 'noop') {
-      const newState = applyLandContractTransferPlan(draft, plan.value, {
-        holdingId: process.holdingId,
-        toPolityId: process.aggressorPolityId,
-        provinceId: holding.provinceId,
-      })
-      Object.assign(draft, newState)
+  if (!holding) return undefined
+
+  const input = {
+    holdingId: process.holdingId,
+    aggressorPolityId: process.aggressorPolityId,
+    defenderPolityId: process.defenderPolityId,
+  }
+  const plan = planSeizureTransfer(draft, input)
+  if (!plan) return undefined
+  // 契約を書き換える前に、権利を失う領主を確定する。
+  const displacedPolityIds = getSeizureDisplacedPolityIds(draft, plan, input)
+
+  const transferParams = {
+    holdingId: process.holdingId,
+    toPolityId: process.aggressorPolityId,
+    provinceId: holding.provinceId,
+  }
+  if (plan.kind === 'direct') {
+    Object.assign(draft, applyLandContractTransferPlan(draft, plan.plan, transferParams))
+  } else {
+    let next: WorldState = draft
+    // 末端から順に取り除く (残った契約の親子関係を都度つなぎ直さずに済む)。
+    for (const contractId of [...plan.removedContractIds].reverse()) {
+      next = eliminateContractFromChain(next, contractId)
     }
+    next = applyLandContractTransferPlan(
+      next,
+      { kind: 'swap_grantee', contractId: plan.contractId },
+      transferParams,
+    )
+    Object.assign(draft, next)
   }
 
-  // defender へ喪失領地の請求権を発行 (§ claim.ts seizure_loss)。
-  const claimId = createClaimFromLostTerritoryMut(
-    draft,
-    config,
-    process.defenderPolityId,
-    process.holdingId,
-    { kind: 'seizure_loss', seizureProcessId },
-    config.claimSeizureLossStrength,
-    absoluteWeek,
+  const claimIds = displacedPolityIds.map((polityId) =>
+    createClaimFromLostTerritoryMut(
+      draft,
+      config,
+      polityId,
+      process.holdingId,
+      { kind: 'seizure_loss', seizureProcessId },
+      config.claimSeizureLossStrength,
+      absoluteWeek,
+    ),
   )
-
-  // 移転後の Holding に land_claim grace period を設定し、即座の再押領/再請求を防ぐ
-  // (既存の land_claim 外交劇解決 (cleanupTerminalDiplomacy.ts) と同一の config を流用)。
-  const transferredHolding = draft.holdings[process.holdingId]
-  if (transferredHolding) {
-    draft.holdings[process.holdingId] = {
-      ...transferredHolding,
-      landClaimProtectedUntilWeek: absoluteWeek + config.landClaimGracePeriodYears * WEEKS_PER_YEAR,
-    }
-  }
-
-  cancelEnforceProjectMut(draft, process.aggressorProjectId, 'obligation_terminal')
-  if (process.defenderProjectId) {
-    cancelEnforceProjectMut(draft, process.defenderProjectId, 'obligation_terminal')
-  }
-
-  removeFromSeizureIndex(draft, process)
-  draft.seizureProcesses[seizureProcessId] = { ...process, status: 'succeeded' }
-  return claimId
+  protectHoldingMut(draft, config, process.holdingId, absoluteWeek)
+  finishSeizureMut(draft, process, 'succeeded')
+  return { claimIds, displacedPolityIds }
 }
 
 // 押領失敗: 両 Project を終了して SeizureProcess を failed 化する (領地移転・Claim発行なし)。
+// 係争化していた場合だけ grace period を付け、最後通牒と断念の繰り返しを防ぐ。
 export function resolveSeizureFailureMut(
   draft: WorldState,
+  config: SimulationConfig,
   seizureProcessId: SeizureProcessId,
+  absoluteWeek: number,
 ): void {
   const process = draft.seizureProcesses[seizureProcessId]
   if (!process || isTerminalSeizureStatus(process.status)) return
-
-  cancelEnforceProjectMut(draft, process.aggressorProjectId, 'obligation_terminal')
-  if (process.defenderProjectId) {
-    cancelEnforceProjectMut(draft, process.defenderProjectId, 'obligation_terminal')
+  if (process.status === 'contested') {
+    protectHoldingMut(draft, config, process.holdingId, absoluteWeek)
   }
-
-  removeFromSeizureIndex(draft, process)
-  draft.seizureProcesses[seizureProcessId] = { ...process, status: 'failed' }
+  finishSeizureMut(draft, process, 'failed')
 }

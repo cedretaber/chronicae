@@ -73,6 +73,7 @@ sidebar:
     claim: 'Claim'
     tax: 'Tax'
     subjugation: 'Subjugation'
+    seizure: 'Seizure'
   play_status:
     active: 'Active'
     escalated: 'Escalated'
@@ -199,6 +200,8 @@ detail:
     open_trade_route: 'Open Trade Route'
     upgrade_trade_route: 'Upgrade Trade Route'
     wage_subjugation: 'Wage Subjugation War'
+    execute_seizure: 'Seize Holding'
+    counter_seizure: 'Counter Seizure'
   # v0.48 Crisis (holding 詳細パネルの active Crisis セクション)
   crisis:
     section_title: 'Active Crises'
@@ -469,6 +472,7 @@ detail:
     demand_status_quo: 'Status Quo'
     demand_pay_wealth: 'Pay Wealth'
     demand_subjugation: 'Submission of the Polity'
+    demand_yield_seizure: 'Surrender of the Seized Holding'
     status_settled: 'Settled'
     status_failed: 'Failed'
     status_resolved_by_conflict: 'Resolved by Conflict'
@@ -560,6 +564,8 @@ detail:
       acquire_real_estate: 'Purchases an unowned real estate asset for the house, generating ongoing owner income from its production.'
       upgrade_owned_real_estate: "Upgrades the house's owned real estate asset to a higher level, increasing its income and employment capacity."
       wage_subjugation: 'Delivers an ultimatum demanding submission; if refused, wages war to seize the target polity outright.'
+      execute_seizure: "Takes a rival polity's holding by force; if the defender resists, it escalates to an ultimatum and possibly war."
+      counter_seizure: "Resists an ongoing seizure of the polity's holding."
     pressure_source: 'Pressure From'
     pressure_type: 'Pressure Type'
     pressure_play: 'Related Play'
@@ -572,6 +578,7 @@ detail:
       diplomatic_contract_revision: 'Contract Revision Demand'
       real_estate_seizure: 'Real Estate Seizure'
       land_contract_default: 'Tribute Withholding'
+      seizure_threat: 'Seizure Threat'
     right_target:
       polity_office_role: 'Office Appointment Right'
       holding_office_role: 'Bailiff Appointment Right'

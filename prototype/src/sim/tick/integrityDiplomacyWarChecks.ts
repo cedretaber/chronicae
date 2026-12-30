@@ -189,6 +189,21 @@ export function checkDiplomacyWarRegiment(
         })
       }
     }
+    // v0.68: 押領の最後通牒 issue anchor 検証
+    if (play.issue?.kind === 'seizure_ultimatum') {
+      if (!state.holdings[play.issue.holdingId]) {
+        errors.push({
+          code: 'INTEGRITY_VIOLATION',
+          message: `DiplomaticPlay ${idStr} issue.holdingId ${play.issue.holdingId} does not exist (§17)`,
+        })
+      }
+      if (!state.seizureProcesses[play.issue.seizureProcessId]) {
+        errors.push({
+          code: 'INTEGRITY_VIOLATION',
+          message: `DiplomaticPlay ${idStr} issue.seizureProcessId ${play.issue.seizureProcessId} does not exist (§17)`,
+        })
+      }
+    }
     // v0.30: offer 整合性チェック
     if (play.currentOfferId) {
       const offer = state.diplomaticOffers[play.currentOfferId]
@@ -432,6 +447,28 @@ export function checkDiplomacyWarRegiment(
           errors.push({
             code: 'INTEGRITY_VIOLATION',
             message: `DiplomaticPlay ${idStr} (subjugation) submit_polity.targetPolityId=${demand.targetPolityId as string} !== issue.targetPolityId=${play.issue.targetPolityId as string} (§5.4)`,
+          })
+        }
+      }
+      // v0.68: 最後通牒の要求は、係争中の押領の対象地の明け渡しだけ。
+      if (play.issue.kind === 'seizure_ultimatum') {
+        if (
+          demand.kind === 'transfer_land_contract' ||
+          demand.kind === 'change_contract_tax_rate'
+        ) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `DiplomaticPlay ${idStr} (seizure_ultimatum) currentOffer contains ${demand.kind} demand (§5.4)`,
+          })
+        }
+        if (
+          demand.kind === 'yield_seizure' &&
+          (demand.seizureProcessId !== play.issue.seizureProcessId ||
+            demand.holdingId !== play.issue.holdingId)
+        ) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `DiplomaticPlay ${idStr} (seizure_ultimatum) yield_seizure does not match issue (§5.4)`,
           })
         }
       }

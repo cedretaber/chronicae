@@ -114,7 +114,7 @@ war:
     change_tax: '{{attacker}} declared war on {{defender}} over the tax of {{subject}} (seeking {{fromRate}}% → {{toRate}}%).'
     dissolve_contract: '{{attacker}} declared war on {{defender}} to dissolve the land contract of {{subject}}.'
     revolt: 'The rebels in {{province}} have declared war for independence against {{defender}}.'
-    resolve_seizure: '{{attacker}} declared war on {{defender}} to resolve the seizure of {{subject}} by {{from}}.'
+    resolve_seizure: '{{attacker}} declared war on {{defender}} to seize {{subject}} by force.'
     subjugation: '{{attacker}} declared war on {{defender}}, vowing to strike it down.'
   ended: 'The war between {{attacker}} and {{defender}} ended without a decisive victor.'
   participant_joined: '{{supporter}} joins the war on the side of {{primary}}.'
@@ -178,6 +178,7 @@ diplomatic_play:
   started_with_offer: '{{initiator}} negotiates with {{target}} for {{province}}.'
   started_no_offer: '{{initiator}} pressures {{target}} to cede {{province}}.'
   started_subjugation: '{{initiator}} issues an ultimatum demanding the submission of {{target}}.'
+  started_seizure: '{{initiator}} issues an ultimatum demanding that {{target}} surrender {{holding}}.'
   support_declared: '{{supporter}} declares support for {{supported}} in the dispute against {{opponent}}.'
   progress: 'Diplomatic negotiations continue over {{province}}.'
   settled_revolt: 'Revolt negotiation in {{province}} settled — concessions granted.'
@@ -189,10 +190,12 @@ diplomatic_play:
   escalated_revolt: 'Deadlocked revolt in {{province}} erupts at deadline.'
   escalated_claim: 'Deadlocked claim erupts: {{initiator}} attacks for {{province}}.'
   escalated_subjugation: '{{defender}} refuses to submit — {{initiator}} marches to force the issue.'
+  escalated_seizure: '{{defender}} refuses to surrender {{holding}} — {{initiator}} marches to take it.'
   stood_down: '{{initiator}} judged the war over {{province}} unwinnable and withdrew its demands.'
   # v0.67 subjugation war: the subjugation play's stand-down has no province, so it needs its own
   #   key (reusing the province-based generic stood_down leaves {{province}} unresolved).
   stood_down_subjugation: '{{initiator}} judged the war to subjugate {{defender}} unwinnable and withdrew the ultimatum.'
+  stood_down_seizure: '{{initiator}} judged a war with {{defender}} unwinnable and gave up seizing {{holding}}.'
   resolved_by_conflict: '{{summary}}'
 
 conflict:
@@ -452,6 +455,8 @@ enum:
     withhold_land_contract_tax: 'withholding tribute'
     enforce_obligation: 'enforcing an obligation'
     wage_subjugation: 'waging a war of subjugation'
+    execute_seizure: 'seizing a holding'
+    counter_seizure: 'resisting a seizure'
 merchant:
   company_dissolved: '{{company}} dissolved after losing its patron house.'
   route_opened: '{{company}} opened a new trade route.'

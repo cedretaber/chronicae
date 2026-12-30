@@ -174,14 +174,6 @@ function emit(ctx: TickContext, input: CreateSimEventInput): TickContext {
   return { ...nextCtx, events: [...nextCtx.events, event] }
 }
 
-export function emitSeizureSucceeded(ctx: TickContext, process: SeizureProcess): TickContext {
-  return emit(ctx, buildSeizureSucceededInput(ctx.state, process))
-}
-
-export function emitSeizureFailed(ctx: TickContext, process: SeizureProcess): TickContext {
-  return emit(ctx, buildSeizureFailedInput(ctx.state, process))
-}
-
 export function emitClaimCreated(ctx: TickContext, claim: Claim): TickContext {
   return emit(ctx, buildClaimCreatedInput(ctx.state, claim))
 }

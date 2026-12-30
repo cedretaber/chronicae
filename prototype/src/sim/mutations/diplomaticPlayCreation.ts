@@ -24,11 +24,13 @@ import {
   getProvinceDevelopmentFromHoldings,
   selectTargetHoldingInProvince,
 } from '../selectors/landContractSelectors'
+import type { SeizureProcess } from '../types/seizureProcess'
+import { planSeizureTransfer } from '../selectors/seizureSelectors'
 import { canTransferLandContract } from './landContractMutations'
 import { getOrganizationMilitaryPower } from '../selectors/organizationSelectors'
 import { predictPressureResponseStance } from '../selectors/pressureStanceSelectors'
 import { politiesShareOwnerHouse } from '../selectors/polityRelations'
-import { getPolityNameRefForEmit } from '../selectors/nameRefSelectors'
+import { getHoldingNameRefForEmit, getPolityNameRefForEmit } from '../selectors/nameRefSelectors'
 import { getDiplomaticPlayDelegate } from '../selectors/taskSelectors'
 import { clamp } from '../utils/math'
 import { defaultLandContractConfig } from '../config/landContractConfig'
@@ -59,6 +61,8 @@ function playDedupeKey(play: DiplomaticPlay, state: WorldState): string | undefi
     if (play.issue?.kind !== 'subjugation') return undefined
     return `subjugation|${play.initiator.kind}:${play.initiator.id}|${play.target.kind}:${play.target.id}|${play.issue.targetPolityId}`
   }
+  // v0.68: 最後通牒は Project 由来ではなく、SeizureProcess と 1 対 1 で作られるため dedup 対象外。
+  if (play.kind === 'seizure_ultimatum') return undefined
   const provinceId = getPlayProvinceId(play, state)
   if (!provinceId) return undefined
   return `${play.kind}|${play.initiator.kind}:${play.initiator.id}|${play.target.kind}:${play.target.id}|${provinceId}`
@@ -454,6 +458,100 @@ function createSubjugationPlayFromProjectMut(
     ],
   })
   return { kind: 'created', playId }
+}
+
+// v0.68: 係争化した押領について、押領側から防御側への最後通牒を作る。
+//   押領を始めた Project とは独立に進む (Project は先に完了しうるため originProjectId は持たない)。
+//   当事国の消滅・同家化・土地の移転不能で続けられない場合は undefined。
+export function createSeizureUltimatumPlayMut(
+  ws: WorldState,
+  config: SimulationConfig,
+  process: SeizureProcess,
+  emitEvent: (input: CreateSimEventInput) => void,
+): DiplomaticPlayId | undefined {
+  const { holdingId, aggressorPolityId, defenderPolityId } = process
+  const holding = ws.holdings[holdingId]
+  if (!holding || !ws.polities[defenderPolityId]?.active) return undefined
+  if (politiesShareOwnerHouse(ws, aggressorPolityId, defenderPolityId)) return undefined
+  if (!planSeizureTransfer(ws, { holdingId, aggressorPolityId, defenderPolityId })) return undefined
+
+  const initiator: OrganizationRef = { kind: 'polity', id: aggressorPolityId }
+  const target: OrganizationRef = { kind: 'polity', id: defenderPolityId }
+  const playId: DiplomaticPlayId = createDiplomaticPlayId(ws.nextDiplomaticPlayId)
+  const initiatorDelegate = getDiplomaticPlayDelegate(ws, initiator)
+  const targetDelegate = getDiplomaticPlayDelegate(ws, target, initiatorDelegate)
+
+  ws.diplomaticPlays[playId] = {
+    id: playId,
+    kind: 'seizure_ultimatum',
+    initiator,
+    target,
+    issue: {
+      kind: 'seizure_ultimatum',
+      seizureProcessId: process.id,
+      holdingId,
+      provinceId: holding.provinceId,
+    },
+    status: 'active',
+    startedWeek: ws.absoluteWeek,
+    deadlineWeek: ws.absoluteWeek + config.landClaimNegotiationDurationWeeks,
+    progress: 0,
+    tension: config.landClaimInitialTensionOnPressure,
+    ...(initiatorDelegate ? { initiatorDelegatePersonId: initiatorDelegate } : {}),
+    ...(targetDelegate ? { targetDelegatePersonId: targetDelegate } : {}),
+    initiatorPreparation: 0,
+    initiatorLeverage: 0,
+    initiatorCommitment: 0,
+    targetPreparation: 0,
+    targetLeverage: 0,
+    targetCommitment: 0,
+    initiatorSupporters: [],
+    targetSupporters: [],
+    initiatorActiveTaskIds: [],
+    targetActiveTaskIds: [],
+    offerHistoryIds: [],
+  }
+  createDiplomaticOfferMut(
+    ws,
+    playId,
+    initiator,
+    [
+      {
+        kind: 'yield_seizure',
+        seizureProcessId: process.id,
+        holdingId,
+        toPolityId: aggressorPolityId,
+      },
+    ],
+    [],
+  )
+  ws.nextDiplomaticPlayId++
+
+  const initiatorRef = getPolityNameRefForEmit(ws, aggressorPolityId)
+  const targetRef = getPolityNameRefForEmit(ws, defenderPolityId)
+  const holdingRef = getHoldingNameRefForEmit(ws, holdingId)
+  emitEvent({
+    type: 'DIPLOMATIC_PLAY_STARTED',
+    importance: 'major',
+    messageKey: 'diplomatic_play.started_seizure',
+    messageParams: {
+      initiator: nameParam(initiatorRef.category, initiatorRef.nameKey),
+      target: nameParam(targetRef.category, targetRef.nameKey),
+      holding: nameParam(holdingRef.category, holdingRef.nameKey),
+    },
+    entityRefs: [
+      entityRef('polity', aggressorPolityId, 'initiator', initiatorRef.nameKey),
+      entityRef('polity', defenderPolityId, 'target', targetRef.nameKey),
+      entityRef('holding', holdingId, 'holding', holdingRef.nameKey),
+      entityRef(
+        'province',
+        holding.provinceId,
+        'province',
+        ws.provinces[holding.provinceId]?.nameKey,
+      ),
+    ],
+  })
+  return playId
 }
 
 function createContractRevisionPlayFromProjectMut(

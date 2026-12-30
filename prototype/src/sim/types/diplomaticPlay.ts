@@ -12,6 +12,7 @@ import type {
   HoldingId,
   GoalId,
   AimId,
+  SeizureProcessId,
 } from './ids'
 import type { OrganizationRef } from './office'
 import type { PopClass } from './popGroup'
@@ -28,6 +29,8 @@ export type DiplomaticPlayKind =
   | 'contract_tax_revision'
   | 'revolt_negotiation'
   | 'subjugation'
+  // v0.68: 係争化した押領の最後通牒 (initiator = 押領側)。拒否 → resolve_seizure War。
+  | 'seizure_ultimatum'
 
 // v0.18 Stage D 更新:
 //   'escalated' を ActiveDiplomaticPlayStatus に追加。
@@ -119,6 +122,13 @@ export type DiplomaticDemand =
       targetPolityId: PolityId
       winnerPolityId: PolityId
     }
+  // v0.68: 押領中の土地の明け渡し要求。適用は progressSeizureUltimatum の責務 (applyDemand は no-op)。
+  | {
+      kind: 'yield_seizure'
+      seizureProcessId: SeizureProcessId
+      holdingId: HoldingId
+      toPolityId: PolityId
+    }
   | { kind: 'status_quo' }
 
 // v0.30: DiplomaticIssue — immutable anchor for diplomatic play
@@ -147,7 +157,18 @@ type SubjugationIssue = {
   targetPolityId: PolityId
 }
 
-type DiplomaticIssue = LandClaimIssue | ContractTaxRevisionIssue | SubjugationIssue
+type SeizureUltimatumIssue = {
+  kind: 'seizure_ultimatum'
+  seizureProcessId: SeizureProcessId
+  holdingId: HoldingId
+  provinceId: ProvinceId
+}
+
+type DiplomaticIssue =
+  | LandClaimIssue
+  | ContractTaxRevisionIssue
+  | SubjugationIssue
+  | SeizureUltimatumIssue
 
 // v0.30: DiplomaticOffer — mutable proposal for resolving an issue
 type DiplomaticOfferStatus = 'pending' | 'accepted' | 'rejected' | 'withdrawn'
