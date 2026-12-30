@@ -76,6 +76,12 @@
 | REAL_ESTATE_SEIZURE_RESOLVED | normal | v0.53: 押領が enforce_obligation 成功で解消（RealEstateSeizure → resolved）。Chronicle category=land |
 | REAL_ESTATE_SEIZURE_LEGALIZED | major | v0.53: 20年時効で押領が既成事実化（prescriptionSystem。`asset.owner = undefined`、RealEstateSeizure → legalized）。Chronicle category=land |
 | REAL_ESTATE_SEIZURE_CANCELLED | minor | v0.53: 前提崩壊・dangling で押領を取消（obligationConsistencySystem。絶家 / asset 消滅 / seizerPolity 非 active 等。RealEstateSeizure → cancelled）。Chronicle category=land |
+| SEIZURE_STARTED | normal | v0.65: 押領の開始（execute_seizure Project が準備段階を終えた時点、§6.75） |
+| SEIZURE_CONTESTED | normal | v0.65: 防御側が抗戦を決め、押領が係争化 |
+| SEIZURE_SUCCEEDED | major | v0.65: 押領の成立。v0.68: 実際に土地が移った場合だけ発火 |
+| SEIZURE_FAILED | normal | v0.65: 押領の失敗（期限切れ・断念・敗戦・移転不能） |
+| CLAIM_CREATED | minor | v0.65: 請求権の発生。v0.68: 権利を失った中間領主の分も発火 |
+| CLAIM_EXPIRED | minor | v0.65: 請求権の失効 |
 | LAND_CONTRACT_DEFAULT_STARTED | major | v0.53: LandContract chain の上納義務不履行が発生（origin=tax_default は withhold_land_contract_tax Project 成功、revolt_independence は反乱独立。LandContractDefault 作成）。Chronicle category=land。entityRefs: holding / province / occupiedByPolity / claimantPolity |
 | LAND_CONTRACT_DEFAULT_RESOLVED | normal | v0.53: 上納不履行が enforce 成功で解消（LandContractDefault → resolved。self-executed enforce 経路の専用 event。play/war 経由は settlement event で narrate）。Chronicle category=land |
 | LAND_CONTRACT_DEFAULT_LEGALIZED | major | v0.53: 20年時効で不履行が既成事実化（prescriptionSystem。`spliceOutClaimantContract` で直近 grantor 1 段を splice、LandContractDefault → legalized）。Chronicle category=land |

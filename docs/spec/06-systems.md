@@ -1983,7 +1983,7 @@ Play kind 別の処理:
 - `contract_tax_revision`: demands から `change_contract_tax_rate` / `pay_wealth` / `status_quo` を抽出し evaluateContractTaxRevisionOffer で score 計算。`taxRevisionInitialDemandDelta` (0.10) を初期要求幅とする。下限 5% / 上限 80% 超で契約破棄。Play 決着時（成否問わず）に `termsProtectedUntilWeek` を設定。`applyChangeContractTaxRate` で `newRate <= taxRevisionMinRate` または `newRate >= taxRevisionMaxRate` の場合、率変更の代わりに `eliminateContractFromChain` で契約取消しを実行する（settlement / conflict 両経路共通）。status_quo 和平時は CONTRACT_TAX_REVISED を emit しない。
 - `revolt_negotiation`: `popular_tax_relief` demand ベースのタスク駆動ハイブリッドモデル。タスク効果（negotiate_terms/pressure_counterparty 等）が preparation/leverage/commitment を更新し、決着閾値を調整（initiator preparation/leverage が高いほど妥結しやすく、target commitment が高いほど激化しやすい）。環境因子（acceptanceScore: POP unrest/鎮圧力/税率負担）は小幅構造的増分として副次的に作用。settlement → 税率引下+commonwealth 解散。escalation → **現 terminal holder の rank** で分岐（rank 2-4 は nominal occupation 契約〔v0.53 で revolt_seizure から置換。§6.29 / §6.70〕+Local Levy+War、rank 5 は internal revolt 即時解決（§6.30））。play.target ではなく現 terminal holder を見るのは、交渉中の再分封で play.target が stale 化しても §25 #7 を破らないため。
 
-**契約取消し aim**: `eliminate_overlord_contract`（`taxRateToGrantor <= taxRevisionMinRateForReduction` で発火）/ `eliminate_vassal_contract`（`taxRateToGrantor >= taxRevisionMaxRateForIncrease` で発火）。既存の `improve_contract_terms` / `demand_tax_increase` project に mapping し、desiredRate が min/max 境界にクランプされる。escalation → conflict で勝利した場合に CONTRACT_ELIMINATED が発生する。両 Goal（external_expansion / internal_development）から候補に入る。
+**契約取消し aim**: `eliminate_overlord_contract`（`taxRateToGrantor <= taxRevisionMinRateForReduction` で発火）/ `eliminate_vassal_contract`（`taxRateToGrantor >= taxRevisionMaxRateForIncrease` で発火）。既存の `improve_contract_terms` / `demand_tax_increase` project に mapping し、desiredRate が min/max 境界にクランプされる。escalation → conflict で勝利した場合に CONTRACT_ELIMINATED が発生する。全 Goal（aggressive_expansion / diplomatic_expansion / internal_development。v0.65 で external_expansion を分割）から候補に入る。
 
 **futile な reduction-elimination の無限再発防止（v0.47.x）**: reduction 側の契約取消し（`eliminate_overlord_contract`）は「自契約の親 = overlord 契約」を `eliminateContractFromChain` で除去して grandparent に再接続する操作。overlord が**主権者（root 契約のみ保持）**の場合や、overlord 契約が既に別経路で除去済みの場合、除去対象が存在せず勝利しても構造変化が起きない。3 層で防ぐ:
   1. **aim 発火ゲート（`goalSelectors`）**: `eliminate_overlord_contract` は「自契約の親契約が存在しかつ非 root」のときのみ候補化する（除去可能な中間 overlord がある場合のみ）。
@@ -2028,7 +2028,7 @@ active War の各 side について補給状態を毎週更新する。Kill-swit
 `status === 'escalated'` の DiplomaticPlay を即時解決せず War entity に変換する。
 
 **対象（すべて満たす play のみ War 化）**:
-- `play.kind === 'land_claim'` / `'contract_tax_revision'` / `'revolt_negotiation'` / `'subjugation'`（kind-gate。`subjugation` は v0.67 征服戦争、§6.74）
+- `play.kind === 'land_claim'` / `'contract_tax_revision'` / `'revolt_negotiation'` / `'subjugation'` / `'seizure_ultimatum'`（kind-gate。`subjugation` は v0.67 征服戦争、§6.74。`seizure_ultimatum` は v0.68 押領の最後通牒、§6.75）
 - `initiator.kind === 'polity'` かつ `target.kind === 'polity'`（polity 同士のみ。House を含むものは War 化しない）
 
 **変換**: initiator → attacker primary participant、target → defender primary participant。WarGoal は `play.issue` のみから 1 件構築する（offer / currentOfferId は見ない）。
@@ -2142,7 +2142,7 @@ active War の warScore が閾値に達したら終結させ、WarGoal を state
 - tax: 底層 mutation が event を出さないため、PeaceSettlement 側で `PEACE_SETTLEMENT_APPLIED`（major）を発行する。
 - 勝敗時に `WAR_WON` / `WAR_LOST`（major）、white_peace / cancelled 等の終結時に `WAR_ENDED`（major）。
 
-**敗戦の記憶への記録（v0.66 関係性レイヤー、§6.73）**: 決着時、両 primary が polity actor の War に限り `recordWarOutcomeHostility`（`recordHostileActCtx` wrapper）を呼ぶ。kind は WarGoal と勝敗で決まる: `transfer_land_contract` の attacker 勝利（領地移転成功）→ `war_territory_lost`（旧 holder 視点）、`change_contract_tax_rate` の attacker 勝利 → `war_defeated`、defender 勝利（通常 status quo）→ `war_repelled`。**`popular_revolt_independence`（revolt War）と `resolve_seizure`（押領由来 War）は対象外**: revolt は国内問題のため記録しない（`establishCommonwealth` / `suppressRevolt` 分岐は `recordWarOutcomeHostility` を呼ばず終わる）。resolve_seizure war の決着（attacker 勝利=押領阻止 / defender 勝利=押領成立）は `applySeizureResolution`（§6.70）が `seizure_repelled` / `seizure_succeeded` として既に記録するため、War 決着側では重複して記録しない。white_peace / cancelled は記録しない（実質的な勝敗が生じていないため）。**`subjugate_polity`（v0.67 征服戦争、§6.74）は決着経路で分岐**: 圧勝（Polity 丸ごと奪取）は `recordWarOutcomeHostility` を経由しない専用コードパスが `polity_captured` を単独記録する。一方、期限切れ部分割譲は通常の `war_territory_lost` 経路を、defender 勝利は通常の `war_repelled` 経路を通る（いずれの経路でも二重計上は無い。詳細は§6.74参照）。
+**敗戦の記憶への記録（v0.66 関係性レイヤー、§6.73）**: 決着時、両 primary が polity actor の War に限り `recordWarOutcomeHostility`（`recordHostileActCtx` wrapper）を呼ぶ。kind は WarGoal と勝敗で決まる: `transfer_land_contract` の attacker 勝利（領地移転成功）→ `war_territory_lost`（旧 holder 視点）、`change_contract_tax_rate` の attacker 勝利 → `war_defeated`、defender 勝利（通常 status quo）→ `war_repelled`。**`popular_revolt_independence`（revolt War）と `resolve_seizure`（押領由来 War）は対象外**: revolt は国内問題のため記録しない（`establishCommonwealth` / `suppressRevolt` 分岐は `recordWarOutcomeHostility` を呼ばず終わる）。resolve_seizure war の決着（v0.68: 攻撃側=押領側。attacker 勝利=押領成立 / defender 勝利=押領阻止）は `resolveSeizureMut`（§6.75）が `seizure_repelled` / `seizure_succeeded` として既に記録するため、War 決着側では重複して記録しない。white_peace / cancelled は記録しない（実質的な勝敗が生じていないため）。**`subjugate_polity`（v0.67 征服戦争、§6.74）は決着経路で分岐**: 圧勝（Polity 丸ごと奪取）は `recordWarOutcomeHostility` を経由しない専用コードパスが `polity_captured` を単独記録する。一方、期限切れ部分割譲は通常の `war_territory_lost` 経路を、defender 勝利は通常の `war_repelled` 経路を通る（いずれの経路でも二重計上は無い。詳細は§6.74参照）。
 
 **戦災（war_damage Crisis）の生成（v0.48 Phase B）**: `settleAttackerWon` の `transfer_land_contract` goal 分岐で `applyLandContractTransferGoal` が **領地移転に成功した後**、`spawnWarDamageCrisis(holdingId, owner=goal.toPolityId, sourceWarId)` で war_damage Crisis を生成する（§6.6 CrisisSystem）。**transfer goal 限定**（tax / popular_revolt goal では領地移転が無いので生成しない）。owner は終戦後の新支配 polity。land transfer の **完了後** に spawn することで旧 owner を掴まない。これにより「征服直後の荒廃を新領主が代官・予算で復興する／放置して住民の不満が燻る」ドラマが生まれる。なお treasury 直接ダメージ・厭戦（war exhaustion）は依然未実装（将来再設計）。`subjugate_polity`（§6.74）の期限切れ部分割譲も同型で 1 holding 分の crisis を spawn するが、圧勝によるPolity丸ごと奪取では spawn しない（holding 単位の戦災ではなく統治家交代のため）。
 
@@ -2380,7 +2380,7 @@ Aim の生成・deadline 判定・target 無効化を管理する。tick 登録�
 
 Aim target 選定は `goalSelectors.ts` の `pickAimForGoal` で実装。
 
-- `improve_owned_contract_terms` / `demand_tax_increase_from_vassal` は `external_expansion` / `internal_development` 両方の goal で候補に入る（税率交渉は対外・内政どちらの文脈でも合理的なため）
+- `improve_owned_contract_terms` / `demand_tax_increase_from_vassal` は `aggressive_expansion` / `diplomatic_expansion` / `internal_development` のどの goal でも候補に入る（税率交渉は対外・内政どちらの文脈でも合理的なため）
 - 対象契約の `termsProtectedUntilWeek` が現在週を超えている場合はスキップ
 - **同家 polity 間の hostile aim 禁止（v0.45.2）**: 対象 polity の支配家が自分と同一（`politiesShareOwnerHouse`）の候補は aim に入れない。適用対象: `seize_weak_remote_holdings`（同家 holding は奪取対象外）/ `consolidate_province_holdings`（同家 holding は otherCount に数えない）/ 減税系 2 種（grantor が同家なら skip）/ 増税系 2 種（vassal が同家なら skip）。play 生成（§6.42）・project target 解決・War 化（§6.44）の安全網と同一 predicate を共有する「1 式・複数ゲート」構成で、主因の抑止は本 aim 選定側が担う（play 生成だけで弾くと即失敗 → 即再生成の高速ループになる — status_quo ゲートと同じ教訓）。
 - **減税系 aim の受諾見込みゲート**: `improve_owned_contract_terms` / `eliminate_overlord_contract`（いずれも vassal → grantor への減税要求）は、対象契約の grantor（宗主）が polity でありかつ `predictPressureResponseStance(self, grantor) === 'resist'`（grantor が自分の `PRESSURE_RESIST_POWER_RATIO`=1.2 倍以上強い）の場合、候補に入れない。feudal chain 上、宗主はほぼ常に臣下より強く resist 確実なので、これを欠くと弱い臣下が「勝ち目のない減税要求」を量産し、外交劇は起こすが全て status_quo に終わる（「外交劇は起こすが何も変わらない」連発）。`predictPressureResponseStance`（`selectors/pressureStanceSelectors.ts`）は `choose_stance` の実 stance 決定（§6.57 / 後述）と play 開始ゲート（§6.42）で共有する単一の式で、将来 `getOrganizationMilitaryPower` の算出が変われば予測と実応答の両方へ自動反映される。
@@ -3014,7 +3014,7 @@ default config（150年・seed 1/42/123 実測）では **共和国 House 創設
 
 押領・上納拒否は system が直接 spawn せず、`Goal / Aim → Project 起案 → outcome で entity 作成 + Pressure` を経由する（「誰が・なぜ・何を狙ったか」を Project 履歴に残す）。
 
-- 新 PolityAimKind `seize_vulnerable_real_estate_income` / `withhold_overlord_tax`。どちらも Aim target は `holding`、具体的な asset / contract は Project 作成時に selector で解決する（EntityRef を realEstateAsset / land_contract に広げない）。両者とも external_expansion ではなく内部収奪なので `pickPolityAim` の**両 goal 共通ブロック**に置く。
+- 新 PolityAimKind `seize_vulnerable_real_estate_income` / `withhold_overlord_tax`。どちらも Aim target は `holding`、具体的な asset / contract は Project 作成時に selector で解決する（EntityRef を realEstateAsset / land_contract に広げない）。両者とも対外拡張（v0.65 で `aggressive_expansion` / `diplomatic_expansion` に分割）ではなく内部収奪なので `pickPolityAim` の**全 goal 共通ブロック**に置く。
 - 新 ProjectKind `seize_real_estate_income`（outcome で RealEstateSeizure 作成）/ `withhold_land_contract_tax`（outcome で `origin='tax_default'` の LandContractDefault 作成）/ `enforce_obligation`（権利者の強制解決、self-executed）/ `enforce_land_contract_default`（default 用 diplomatic、後述 Phase 4）。
 - stage は seize / withhold / enforce（Phase1-2 簡易版）とも **`prepare_argument → execute_project` の 2 段**。`find_supervisor` は使わず supervisor は作成時に `selectProjectSupervisor` で選定する（budget 不要の self-executed political project に find_supervisor/secure_budget の budget 前提を持ち込まないため）。seize / withhold は `isDiplomaticProjectKind` に含めない。reputation は 3 kind とも undefined（`PROJECT_REPUTATION_CATEGORY_MAP[kind]=undefined`）。
 
@@ -3060,7 +3060,7 @@ tax-0 子契約 + `revolt_seizure` specialStatus を廃止し、`taxRateToGranto
 
 押領（`SeizureProcess`。`seize_real_estate_income` の outcome とは別に、v0.65 `execute_seizure` Project が生成する係争エンティティ）は関係性レイヤーの主要な書き込み元・消費先になる。
 
-- **hostile act 記録**: `recordHostileActMut` を 3 箇所で呼ぶ（§6.73 デルタ表参照）。(1) `execute_seizure` Project 起案（`SeizureProcess` 生成）時に `seizure_started`、(2) `SeizureProcess` が defender の抵抗力不足等で成立（aggressor 側の土地取得）したときに `seizure_succeeded`、(3) deadline 到達で defender が守り切った（撃退）ときに `seizure_repelled`。War 化した場合（`resolve_seizure` WarGoal）の決着は `applySeizureResolution`（§6.46）が同じ `seizure_succeeded` / `seizure_repelled` を記録する（Project 直接成立と War 経由決着は排他なので二重計上しない）。
+- **hostile act 記録**: `recordHostileActMut` を呼ぶ（§6.73 デルタ表参照）。(1) `execute_seizure` Project 起案（`SeizureProcess` 生成）時に `seizure_started`、(2) `SeizureProcess` が defender の抵抗力不足等で成立（aggressor 側の土地取得）したときに `seizure_succeeded`、(3) deadline 到達で defender が守り切った（撃退）ときに `seizure_repelled`。(2) と (3) は、期間内の達成・最後通牒への屈服・戦争のどの経路で決着しても `resolveSeizureMut`（§6.75、v0.68）が 1 回だけ記録する。土地を失った中間領主も (2) の被害側になる。
 - **エスカレーション補正（`evaluateDefenderEscalation`）**: defender 指導者（`getPolityLeaderOrOwnerHouseLeader` fallback）の aggressor Polity への attitude（`getAttitudeTowardPolity`、§6.73）で 2 軸判定を補正する。
   - **深い恨み**（`attitude.affection <= escalationGrudgeAffectionThreshold`、既定 -40）: `warWinnable` 判定の戦力比係数を `escalationWarWinnableFactor`（既定 0.8）から `escalationGrudgeWarOddsFactor`（既定 0.65）へ緩和する。勝算が薄くても宿敵には抗戦する。
   - **強い畏怖**（`attitude.respect >= escalationFearRespectThreshold`、既定 40）: `capitulation` 判定の実効比率を `seizureCapitulationPowerRatio × escalationFearCapitulationFactor`（既定 3.0 × 0.67 ≈ 2.0）に低減する。恐れる相手には早く屈服する。
@@ -3207,12 +3207,12 @@ barracksUnpaidMoralePenalty: 10
 | system | 呼ぶ場所 | kind |
 |---|---|---|
 | `taskProjectCompletion.ts` | `execute_seizure` Project 起案（SeizureProcess 生成）時 | seizure_started |
-| `seizureProcessSystem.ts`（2 箇所） | SeizureProcess 成立 / deadline 失敗（§6.70） | seizure_succeeded / seizure_repelled |
+| `seizureResolution.ts`（2 箇所、v0.68） | SeizureProcess の成立（権利を失った全領主について）/ 失敗（§6.75） | seizure_succeeded / seizure_repelled |
 | `warCreationSystem.ts` | War 生成直後（`play.kind !== 'revolt_negotiation'`）（§6.44） | war_declared |
-| `peaceSettlementSystem.ts`（2 箇所） | War 決着（`recordWarOutcomeHostility`。revolt / resolve_seizure war は除外）（§6.46） / `applySeizureResolution`（resolve_seizure war の決着。§6.46） | war_territory_lost / war_defeated / war_repelled / seizure_succeeded / seizure_repelled |
+| `peaceSettlementSystem.ts` | War 決着（`recordWarOutcomeHostility`。revolt / resolve_seizure war は除外）（§6.46） | war_territory_lost / war_defeated / war_repelled |
 | `diplomaticPlayLandTax.ts`（2 箇所） | `land_claim` / `contract_tax_revision` の offer 受諾で `settled` になり、かつ `classifySettledOutcome` が `demands_met`（=status_quo 以外）のとき（§6.42） | demand_conceded |
 
-**二重計上防止**: 押領エスカレーション経由の開戦（`resolve_seizure` WarGoal）は `war_declared` を `warCreationSystem` の単一箇所で記録し、押領エスカレーション自体（§6.70 `evaluateDefenderEscalation`）では書き込まない。同様に resolve_seizure war の決着は `applySeizureResolution` が `seizure_succeeded`/`seizure_repelled` として記録し、War 決着側の `war_territory_lost`/`war_defeated`/`war_repelled` は呼ばれない。`revolt_negotiation`（国内問題）は開戦・決着とも対象外。
+**二重計上防止**: 押領エスカレーション経由の開戦（`resolve_seizure` WarGoal）は `war_declared` を `warCreationSystem` の単一箇所で記録し、押領エスカレーション自体（§6.70 `evaluateDefenderEscalation`）では書き込まない。同様に resolve_seizure war の決着は `resolveSeizureMut`（§6.75）が `seizure_succeeded`/`seizure_repelled` として記録し、War 決着側の `war_territory_lost`/`war_defeated`/`war_repelled` は呼ばれない。`revolt_negotiation`（国内問題）は開戦・決着とも対象外。
 
 #### decay と purge
 
@@ -3429,3 +3429,73 @@ seed 1 の year-150 dump-world で解禁ゲートの前提条件を分解する�
 **feud の Claim 免除後の再観測（2026-07-03）**: 上記分析を受けた緩和（feud は Claim 不要）の適用後も、150年×4 seed で `POLITY_CAPTURED` / `war.declared.subjugation` / `started_subjugation` は**依然として全 seed 0 件**（integrity は 4 seed とも green）。year-150 dump の funnel を 4 seed で再分解すると、構造条件を満たす有向ペア 26〜68 のうち feud ペアは 1〜10 件（seed 1: 3 / seed 42: 10 / seed 123: 1 / seed 999: 4）**存在する**ようになったが、**その全 18 ペアで戦力比が 2.0 未満**（実測 0.10〜1.45、大半は 0.6〜1.2 の互角圏）で軍事優位条件に届かない。一方、戦力比 2.0 以上のペアは各 seed に 6〜22 件あるが、それらの関係ラベルはほぼ neutral。つまり**恨みの方向（弱い側→強い側に蓄積）と攻撃側条件（強い側であること）の反相関そのものが次のボトルネック**であり、Claim 免除では解消されない。強者が弱者を宿敵視する経路（戦争被害の相互記録・挑発行為など）か、戦力比条件の緩和がなければ発火しない構造。hostile ペアの active Claim 保有も引き続き 4 seed 全て 0 件。
 
 **`subjugationPowerRatio` 2.0→1.3 後の再観測（2026-07-03）**: 上記の feud ペア戦力比実測（max 1.45）に基づき閾値を 1.3 に引き下げた結果、**seed 42 で征服戦争パイプラインが初めて end-to-end で発火**: 15年目に `war.declared.subjugation`（Caldria → Martenheim）→ 実戦闘 4 連勝で warScore 36.9 ≥ 30 → `WAR_WON` → `polity.captured.war`（統治家 Kronenheim → Holzhain の差し替え）。城下の盟（submission）・部分割譲は未観測。seed 1 は引き続き 0 件（trajectory 依存の希少イベントとして設計意図の範囲内）。150年×4 seed integrity green。なお `DIPLOMATIC_PLAY_STARTED` は Chronicle allowlist（`chronicleEventDefinitions.ts`）に含まれないため、play 開始件数は chronicle からは計測できない（war 宣言の存在が play 成立の証拠になる）。発火頻度のバランス（150年×4 seed で 1 件が適正か）は balance-defer。
+
+### 6.75 押領と請求権（SeizureProcess / Claim、v0.65・v0.68）
+
+他 Polity の Holding を実力で奪う仕組み。`SeizureProcess`（id prefix `sz-`）が進行状態を、`Claim`（`clm-`）が失った土地への請求権を持つ。§6.70 の `RealEstateSeizure`（不動産収益の押領）とは別物。型は §3.9c。
+
+#### 全体の流れ
+
+```
+aim seize_holding → Project execute_seizure（準備段階を終えた時点）→ SeizureProcess (active)
+  ├ 進捗差が 100 に到達            → 成立
+  ├ 期限切れ / 土地を移せなくなった → 失敗
+  └ 防御側が抗戦を決める           → contested ＋ 押領側の最後通牒 (seizure_ultimatum)
+        ├ 防御側が屈服               → 成立
+        ├ 押領側が勝てないと見て断念 → 失敗
+        └ 開戦 (resolve_seizure War、攻撃側 = 押領側)
+              ├ 攻撃側の勝利           → 成立
+              └ 防御側の勝利・白紙和平 → 失敗
+```
+
+v0.65 の設計では防御側から戦争を仕掛ける想定だったが、防御側は劣勢なので開戦判定（§6.44）をほとんど通らない（75年×4 seed の試算で係争 58 件中 5 件）。v0.68 で押領側が最後通牒を出す形に改めた。
+
+#### 標的と土地の移転（`selectors/seizureSelectors.ts`）
+
+`planSeizureTransfer` が「この土地を奪えるか、どう移すか」の唯一の判定で、標的選び・押領の開始時・週次進行・外交劇・開戦・和平が共有する。防御側が現在の terminal holder でない場合、押領側が titular の場合、どちらかが反乱戦争中の共和国の場合、両者が同家の場合は移転不可。
+
+- **direct**: 通常の移転規則（`planLandContractTransfer`）で移せる場合。
+- **truncate_chain**: 押領側の格が階層に収まらない場合。押領側と同格以下の最上位の契約を押領側のものにし、それより下の契約をすべて取り除く。押領側が既に宗主なら、家臣の土地を召し上げる形になる。
+
+取り除かれた中間領主も「奪われた側」として扱い、請求権と恨みを与える。押領側と同じ家の領主は除く。v0.65 では移転できない場合も成立扱いになっており、土地が動かないまま請求権と恨みだけが残っていた（v0.68 で修正。移せなければ失敗とする）。
+
+#### 週次進行（`seizureProcessSystem`、毎週）
+
+active の押領だけを処理する。攻守それぞれの週次進捗を加え、`aggressorProgress - defenderProgress >= 100` で成立、`seizureDeadlineWeeks`（96週）で失敗。防御側は毎週 `evaluateDefenderEscalation`（補正は §6.70）で対応を選ぶ。進捗で負けていて、圧倒的劣勢ではなく、戦争の勝算があるか進捗差が `seizureAutoEscalationThreshold` 以上なら係争化する。係争化すると進捗と期限は止まる。
+
+係争化と同時に `seizure_threat` Pressure と最後通牒を作る。この Pressure を受ける防御側の対抗任務（`resist_seizure` aim / `counter_seizure` Project）の生成は**未実装**。
+
+#### 最後通牒（`diplomaticPlaySeizure.ts`、v0.68）
+
+DiplomaticPlay kind `seizure_ultimatum`、要求は `yield_seizure` 1 本。緊張の上昇と要求の評価は征服戦争の最後通牒と共通（`advanceUltimatum`）。
+
+- **屈服**: 押領側の軍事力が防御側の `seizureSubmitPowerRatio`（2.5）倍以上。防御側指導者の畏怖が強ければ、必要な倍率は `escalationFearCapitulationFactor` 倍に下がる。
+- **拒否**: 緊張が閾値に達するか期限が来ると、開戦するか断念する。
+- **無効化**: 押領が係争中でない、防御側が消滅、両者が同家になった、土地を移せなくなった場合は cancelled / voided。
+- 支援国の参加は `land_claim` と同じ規則に従う。
+
+#### 戦争（WarGoal `resolve_seizure`）
+
+攻撃側は押領側、`targetWarScore` は `defaultSeizureWarScore`（12）。攻撃側が勝てば成立し、奪った土地に戦災 Crisis（§6.6b）が生じる。防御側の勝利と白紙和平では失敗。戦争中に土地を移せなくなった場合は stale として白紙和平にする。
+
+#### 決着と後始末
+
+- 決着は `resolveSeizureMut`（`tick/seizureResolution.ts`）に集約し、土地の移転・請求権・恨み・イベントを一度に処理する。
+- 成立時と、係争化した後の失敗時は、Holding に保護期間（`landClaimProtectedUntilWeek`）を付けて直後の再押領を防ぐ。
+- 決着と同時に `seizure_threat` Pressure を取り除く。
+- `seizureContestReconcileSystem`（毎週、`cleanupWarSystem` の直後）は、進行中の外交劇も戦争も残っていない係争を失敗にする。断念・無効化・開戦の見送り・当事国の消滅はここで決着する。
+- 整合性検査: contested の押領には進行中の外交劇か戦争が必ずある。
+
+#### 請求権（Claim）
+
+発生源は押領による喪失（`seizure_loss`、強さ `claimSeizureLossStrength`）・敗戦（`war_loss`、`claimWarLossStrength`）・契約の解消（`contract_dissolved`、`claimContractDissolvedStrength`）。`claimDecaySystem`（48週ごと）が毎年 `claimStrengthDecayPerYear` ずつ弱め、0 以下で expired。請求者の Polity が完全に消滅すると voided。領土を失って inactive になっただけなら残る。
+
+請求権は、保有者の押領の進捗（`seizureClaimBonus`）、押領先の選定、`aggressive_expansion` の選好（`aggressiveExpansionClaimBonus`）を高め、征服戦争の解禁条件（§6.74）にもなる。
+
+#### 方針の分離
+
+PolityGoal の旧 `external_expansion` は `aggressive_expansion`（押領・征服）と `diplomatic_expansion`（交渉・購入）に分かれている。前者の評価には指導者の野心、強い軍事優位、請求権の数が加わる。
+
+#### 作業の取り消し（v0.68）
+
+`cleanupTerminalDiplomacy` は末尾で、終了した aim を対象とする active Task を同じ週のうちに取り消す（`cancelTasksTargetingInactiveAims`）。押領で土地が実際に動くようになり、年末の週に国が称号化して「終了した aim を狙う作業」が整合性検査に掛かったため追加した。

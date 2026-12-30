@@ -1088,6 +1088,8 @@ type DiplomaticPlayKind =
   | 'land_claim'
   | 'contract_tax_revision'
   | 'revolt_negotiation'
+  | 'subjugation'        // v0.67（§6.74）
+  | 'seizure_ultimatum'  // v0.68（§6.75）
 
 type ActiveDiplomaticPlayStatus = 'active' | 'escalated'
 type TerminalDiplomaticPlayStatus = 'settled' | 'failed' | 'resolved_by_conflict' | 'cancelled'
@@ -1132,6 +1134,8 @@ type DiplomaticDemand =
   | { kind: 'change_contract_tax_rate'; holdingId: HoldingId; landContractId; newTaxRateToGrantor }
   | { kind: 'pay_wealth'; from; to; amount }
   | { kind: 'popular_tax_relief'; holdingId; targetContractId; currentTaxRate; demandedTaxRate; claimantPopClass }
+  | { kind: 'submit_polity'; targetPolityId; winnerPolityId }   // v0.67
+  | { kind: 'yield_seizure'; ... }                              // v0.68 押領への屈服（§6.75）
   | { kind: 'status_quo' }
 ```
 
@@ -1219,6 +1223,8 @@ type WarGoal =
   | TransferLandContractWarGoal
   | ChangeContractTaxRateWarGoal
   | PopularRevoltIndependenceWarGoal
+  | ResolveSeizureWarGoal     // v0.65（v0.68 で接続。攻撃側 = 押領側、§6.75）
+  | SubjugatePolityWarGoal    // v0.67（§6.74）
 
 type TransferLandContractWarGoal = {
   kind: 'transfer_land_contract'
@@ -1283,6 +1289,61 @@ type BattleInitiationKind = 'mutual_engagement' | 'attacker_avoidance_failed' | 
 ```
 
 `BattlefieldKind` は state には永続化せず、WarManeuverSystem が毎週その場で生成して battle 解決と event に使う一過性の値（terrain/features は Province 側に永続）。これら maneuver 用の値は War entity に蓄積しない（warScore と avoidanceCount のみが state に残る）。
+
+### 3.9c SeizureProcess（押領）と Claim（請求権）（v0.65）
+
+挙動は §6.75。index はそれぞれ `seizureProcessIndex` / `claimIndex`。
+
+```ts
+type SeizureProcessStatus = 'active' | 'contested' | 'succeeded' | 'failed' | 'cancelled'
+
+type SeizureProcess = {
+  id: SeizureProcessId
+  holdingId: HoldingId
+  aggressorPolityId: PolityId
+  defenderPolityId: PolityId
+  status: SeizureProcessStatus
+  aggressorProgress: number
+  defenderProgress: number
+  aggressorProgressRate: number
+  defenderProgressRate: number
+  startedWeek: number
+  deadlineWeek: number
+  aggressorProjectId: ProjectId
+  defenderProjectId?: ProjectId
+  contestingPlayId?: DiplomaticPlayId
+  claimId?: ClaimId
+  aimId: AimId
+}
+
+type SeizureProcessIndex = {
+  byHolding: Record<string, SeizureProcessId>
+  byAggressor: Record<string, SeizureProcessId[]>
+  byDefender: Record<string, SeizureProcessId[]>
+}
+
+type ClaimOrigin =
+  | { kind: 'seizure_loss'; seizureProcessId: SeizureProcessId }
+  | { kind: 'war_loss'; warId: WarId }
+  | { kind: 'contract_dissolved'; landContractId: LandContractId }
+
+type ClaimStatus = 'active' | 'exercised' | 'expired' | 'voided'
+
+type Claim = {
+  id: ClaimId
+  holdingId: HoldingId
+  claimantPolityId: PolityId
+  origin: ClaimOrigin
+  strength: number
+  createdWeek: number
+  status: ClaimStatus
+}
+
+type ClaimIndex = {
+  byClaimant: Record<string, ClaimId[]>
+  byHolding: Record<string, ClaimId[]>
+}
+```
 
 ### 3.9b Regiment（連隊）
 
@@ -1527,7 +1588,8 @@ Polity / House / Person が長期目標 Goal → 中期計画 Aim → 短期意�
 
 ```ts
 type GoalStatus = 'active' | 'succeeded' | 'failed' | 'abandoned'
-type PolityGoalKind = 'external_expansion' | 'internal_development'
+// v0.65: 旧 external_expansion を aggressive / diplomatic に分割（§6.75）
+type PolityGoalKind = 'aggressive_expansion' | 'diplomatic_expansion' | 'internal_development'
 type HouseGoalKind = 'expand_power_base' | 'preserve_power_base' | 'cultivate_prestige'
 type PersonGoalKind = 'house_loyalty' | 'public_service' | 'personal_advancement' | 'wealth_building' | 'self_cultivation'
 type GoalKind = PolityGoalKind | HouseGoalKind | PersonGoalKind
@@ -1556,7 +1618,9 @@ type Goal = {
 type AimStatus = 'active' | 'succeeded' | 'failed' | 'abandoned'
 type AimOrigin = 'goal_driven' | 'pressure_response'
 type PolityAimKind = 'consolidate_province_holdings' | 'seize_weak_remote_holdings' | 'develop_owned_holding' | 'improve_owned_contract_terms' | 'eliminate_overlord_contract' | 'eliminate_vassal_contract' | 'demand_tax_increase_from_vassal'
-type HouseAimKind = 'acquire_political_right' | 'steer_polity_external_expansion' | 'steer_polity_internal_development' | 'patronize_artist' | 'commission_chronicle' | 'acquire_real_estate_asset' | 'improve_house_real_estate'
+  | 'seize_holding' | 'resist_seizure'  // v0.65（resist_seizure は生成処理が未実装）
+  | 'subjugate_polity'                  // v0.67
+type HouseAimKind = 'acquire_political_right' | 'steer_polity_diplomatic_expansion' | 'steer_polity_aggressive_expansion' | 'steer_polity_internal_development' | 'patronize_artist' | 'commission_chronicle' | 'acquire_real_estate_asset' | 'improve_house_real_estate'
 // v0.42: increase_polity_share は廃止 (influence は read-model)。acquire_political_right の
 // aim.target は EntityRef の political_right_target variant ({ kind, target: PoliticalRightTargetRef })
 type PersonAimKind = 'support_organization_aim' | 'increase_house_influence' | 'obtain_office' | 'retain_office' | 'accumulate_wealth' | 'improve_ability'
@@ -1820,6 +1884,9 @@ type ProjectKind =
   | 'develop_real_estate'          // v0.52: Holding 内 RealEstateAsset の新設 or level up（owner=Polity）
   | 'acquire_real_estate'          // v0.52: 無主 RealEstateAsset を House が購入
   | 'upgrade_owned_real_estate'    // v0.52: 所有 RealEstateAsset の level up（owner=House）
+  | 'execute_seizure'              // v0.65: 他 Polity の Holding の押領（§6.75）
+  | 'counter_seizure'              // v0.65: 押領への対抗（生成処理は未実装）
+  | 'wage_subjugation'             // v0.67: 征服戦争（§6.74）
 
 // v0.44: terminal 化サイトで status と同時にセット必須（§6.66）
 type ProjectTerminalReason =
