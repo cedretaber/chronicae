@@ -34,20 +34,12 @@ export function getAdultSuccessionCandidates(
     return []
   }
 
-  // Find the dead/gone leader via any means — since headId is gone,
-  // look for a dead member of the house who was likely the leader
+  // v0.69: 血統の基準は死亡時に控えた前当主。死者は memberIds から deceasedMemberIds へ移るため、
+  //   memberIds から探すと必ず見つからず、全候補の血統点が一律になっていた。
   const deadHead =
-    house.memberIds
-      .map((id) => state.persons[id])
-      .find((p): p is Person => p !== undefined && !p.alive) ?? undefined
+    house.lastDeceasedLeaderId !== undefined ? state.persons[house.lastDeceasedLeaderId] : undefined
 
-  if (!deadHead) {
-    return candidates.map((person) => ({
-      person,
-      score: calcSuccessionScore(person, undefined, state, config),
-    }))
-  }
-
+  // 前当主が不明でも必ずスコア順で返す (呼び出し側は [1] を次点とみなす)。
   const result: SuccessionCandidate[] = candidates.map((person) => ({
     person,
     score: calcSuccessionScore(person, deadHead, state, config),

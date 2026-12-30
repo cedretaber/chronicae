@@ -3,6 +3,9 @@ import { createSimEvent } from './context'
 import type { WorldState } from '../types/world'
 import type { SimulationConfig } from '../config/defaultConfig'
 import type { SeizureProcessId } from '../types/ids'
+import type { SeizureProcess } from '../types/seizureProcess'
+import { nameParam, entityRef } from '../types/event'
+import { getOwnerNameKey, getOwnerNameRefForEmit } from '../utils/ownerNames'
 import { resolveSeizureSuccessMut, resolveSeizureFailureMut } from '../mutations/seizureMutations'
 import { recordHostileActMut } from '../mutations/hostilityMutations'
 import {
@@ -47,6 +50,7 @@ export function resolveSeizureMut(
   }
 
   emitEvent(buildSeizureSucceededInput(ws, process))
+  succeedSeizureAimMut(ws, process, emitEvent)
   for (const claimId of result.claimIds) {
     const claim = ws.claims[claimId]
     if (claim) emitEvent(buildClaimCreatedInput(ws, claim))
@@ -63,12 +67,41 @@ export function resolveSeizureMut(
   return true
 }
 
+// v0.69: 土地を奪えた時点で、押領を企てた目標 (seize_holding) を達成とする。
+//   以前は押領 Project の完了で進めていたため、奪取に失敗しても目標が進み、成功しても達成にならなかった。
+function succeedSeizureAimMut(
+  ws: WorldState,
+  process: SeizureProcess,
+  emitEvent: (input: CreateSimEventInput) => void,
+): void {
+  const aim = ws.aims[process.aimId]
+  if (!aim || aim.status !== 'active' || aim.kind !== 'seize_holding') return
+  ws.aims[aim.id] = {
+    ...aim,
+    progress: aim.targetProgress,
+    successfulProjectCount: aim.successfulProjectCount + 1,
+    status: 'succeeded',
+  }
+  const ownerNameKey = getOwnerNameKey(ws, aim.owner)
+  emitEvent({
+    type: 'AIM_SUCCEEDED',
+    importance: 'minor',
+    messageKey: 'aim.succeeded',
+    messageParams: {
+      owner: nameParam(getOwnerNameRefForEmit(ws, aim.owner).category, ownerNameKey),
+      kind: aim.kind,
+    },
+    entityRefs: [entityRef(aim.owner.kind, aim.owner.id, 'owner', ownerNameKey)],
+  })
+}
+
 // resolveSeizureMut が書き込む slice をすべて複製した draft を作る。
 export function draftForSeizureResolution(state: WorldState): WorldState {
   return {
     ...state,
     persons: { ...state.persons },
     seizureProcesses: { ...state.seizureProcesses },
+    aims: { ...state.aims },
     seizureProcessIndex: {
       byHolding: { ...state.seizureProcessIndex.byHolding },
       byAggressor: { ...state.seizureProcessIndex.byAggressor },

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { makeEmptyV016State } from '../testFixtures'
 import {
   createRegimentWithBarracksMut,
+  destroyRegimentMut,
   regimentOwnerSyncTarget,
   syncRegimentOwnerToHomeTerminalMut,
   updateRegimentMut,
@@ -73,7 +74,15 @@ describe('regimentOwnerSyncTarget', () => {
     expect(result).toBeUndefined()
   })
 
-  it('returns undefined when regiment is not active', () => {
+  it('壊滅した連隊も、再編成できるように現在の持ち主へ同期する (v0.69)', () => {
+    const state = makeEmptyV016State()
+    const reg = makeReg(state, { kind: 'polity', id: po1 })
+    state.holdingTerminalPolityCache[hl1] = po2
+    destroyRegimentMut(state, reg.id, 0)
+    expect(regimentOwnerSyncTarget(state, state.regiments[reg.id]!)).toBe(po2)
+  })
+
+  it('returns undefined when regiment is disbanded', () => {
     const state = makeEmptyV016State()
     const reg = makeReg(state, { kind: 'polity', id: po1 })
 

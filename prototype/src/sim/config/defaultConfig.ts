@@ -791,6 +791,8 @@ export type SimulationConfig = {
   personAimDeadlineObtainOffice: number
   personAimDeadlineRetainOffice: number
   personAimDeadlineDefault: number
+  // v0.69: 失敗した人物 Task をやり直すまでの待機週数
+  personAimTaskRetryCooldownWeeks: number
   taskActionCostLight: number
   taskActionCostNormal: number
   taskActionCostHeavy: number
@@ -2467,6 +2469,7 @@ export const defaultConfig: SimulationConfig = {
   personAimDeadlineObtainOffice: 96,
   personAimDeadlineRetainOffice: 48,
   personAimDeadlineDefault: 96,
+  personAimTaskRetryCooldownWeeks: 4,
   taskActionCostLight: 0.5,
   taskActionCostNormal: 1.0,
   taskActionCostHeavy: 1.0,

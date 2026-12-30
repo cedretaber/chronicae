@@ -37,6 +37,8 @@ import { estimateRealEstateSalePrice } from './realEstateSelectors'
 import { selectMostVulnerableHouseOwnedAsset } from './realEstateSeizureSelectors'
 import { getAttitudeOrDefault } from '../helpers/attitudeHelpers'
 import { planSeizureTransfer } from './seizureSelectors'
+import { getClaimableHoldingOwner } from './landClaimSelectors'
+import { canSeizureSucceed, findActiveClaimForHolding } from './seizureProgressSelectors'
 import { getAttitudeTowardPolity, relationLabelForAffection } from './relationSelectors'
 import { getPolityLeader, getPolityLeaderOrOwnerHouseLeader } from './officeSelectors'
 import { assetOwnerKey } from '../types/realEstateAsset'
@@ -439,16 +441,10 @@ function pickPolityAim(
       let ownCount = 0
       let otherCount = 0
       for (const h of holdings) {
-        const tp = state.holdingTerminalPolityCache[h.id]
-        if (tp && (tp as string) === (polityId as string)) ownCount++
-        // v0.45.2: 同家 polity の holding は奪取対象 (other) に数えない (同家戦争防止ゲート)
-        else if (tp && politiesShareOwnerHouse(state, polityId, tp)) continue
-        // v0.47.3 §6.69: land_claim grace 中の holding は奪取対象に数えない。province の全
-        //   claimable holding が保護中なら otherCount=0 で candidate 非 push → aim 自体が立たず
-        //   年次 AIM_ABANDONED churn を防ぐ (project レベル skip だけでは二次 churn が残る)。
-        else if (h.landClaimProtectedUntilWeek && absoluteWeek < h.landClaimProtectedUntilWeek)
-          continue
-        else otherCount++
+        if (state.holdingTerminalPolityCache[h.id] === polityId) ownCount++
+        // 請求できない holding (同家・共和国・grace 中・移転不能) は奪取対象に数えない。全てが対象外なら
+        //   aim 自体を立てず、年次 AIM_ABANDONED churn を防ぐ。
+        else if (getClaimableHoldingOwner(state, polityId, h)) otherCount++
       }
       if (ownCount > 0 && otherCount > 0) {
         candidates.push({
@@ -467,13 +463,8 @@ function pickPolityAim(
       for (const neighborId of province.neighbors) {
         const holdings = getProvinceHoldings(state, neighborId)
         for (const h of holdings) {
-          const tp = state.holdingTerminalPolityCache[h.id]
-          if (!tp || (tp as string) === (polityId as string)) continue
-          // v0.45.2: 同家 polity は奪取対象にしない (同家戦争防止ゲート)
-          if (politiesShareOwnerHouse(state, polityId, tp)) continue
-          // v0.47.3 §6.69: land_claim grace 中の holding は奪取対象にしない (churn 抑制)
-          if (h.landClaimProtectedUntilWeek && absoluteWeek < h.landClaimProtectedUntilWeek)
-            continue
+          const tp = getClaimableHoldingOwner(state, polityId, h)
+          if (!tp) continue
           const targetPower = calcPolityMilitaryPower(state, config, tp)
           if (ownPower > targetPower * 1.25) {
             candidates.push({
@@ -519,17 +510,20 @@ function pickPolityAim(
             })
           )
             continue
+          // v0.69: 期限内に奪いきれる見込みがない holding は狙わない
+          if (
+            !canSeizureSucceed(state, config, {
+              holdingId: h.id,
+              aggressorPolityId: polityId,
+              defenderPolityId: tp,
+            })
+          )
+            continue
 
           let score = 40
           const targetPower = calcPolityMilitaryPower(state, config, tp)
           if (ownPower > targetPower * 1.1) score += 15
-          const holdingClaims = (state.claimIndex.byHolding[h.id as string] ?? []).filter((cid) => {
-            const c = state.claims[cid]
-            return (
-              c && c.status === 'active' && (c.claimantPolityId as string) === (polityId as string)
-            )
-          })
-          if (holdingClaims.length > 0) score += 25
+          if (findActiveClaimForHolding(state, h.id, polityId)) score += 25
           // 同一 Province 内に既に自国 terminal holding があれば地理的一体化ボーナス
           if (
             holdings.some(
@@ -692,6 +686,11 @@ function pickPolityAim(
           if (!tp || (tp as string) !== (polityId as string)) continue
           if (checkedHoldings.has(h.id)) continue
           checkedHoldings.add(h.id)
+          if (
+            h.realEstateSeizureCooldownUntilWeek !== undefined &&
+            absoluteWeek < h.realEstateSeizureCooldownUntilWeek
+          )
+            continue
           const pick = selectMostVulnerableHouseOwnedAsset(state, config, polityId, h.id)
           if (!pick) continue
           // §8.3: seizer-vs-owner の単純戦力差は使わない。owner House の「絶対」抵抗力 (resistance) が
@@ -741,6 +740,11 @@ function pickPolityAim(
         if (!contract || contract.rootAuthorityId) continue
         if (contract.terms.taxRateToGrantor <= 0) continue
         if (contract.termsProtectedUntilWeek && absoluteWeek < contract.termsProtectedUntilWeek)
+          continue
+        if (
+          contract.taxDefaultCooldownUntilWeek !== undefined &&
+          absoluteWeek < contract.taxDefaultCooldownUntilWeek
+        )
           continue
         // 既に active default がある契約は対象外
         if (state.landContractDefaultIndex.byContract[contract.id as string]) continue

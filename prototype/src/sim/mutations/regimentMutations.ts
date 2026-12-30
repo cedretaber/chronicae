@@ -222,7 +222,7 @@ export function reassignRegimentOwnerMut(
 //
 // Regiment の owner を home holding の terminal Polity に一致させる「付け替え／disband 判定」の
 // 単一の真実 (single source of truth)。呼び出し元は 2 つ:
-//   - regimentMaintenanceSystem: lazy・全 active 連隊を毎週走査 (land transfer / 滅亡 に追従)。
+//   - regimentMaintenanceSystem: lazy・全連隊 (解散済みを除く) を毎週走査 (land transfer / 滅亡 に追従)。
 //   - diplomaticPlayRevolt (奪取): eager・当該 holding のみを開戦前に即同期
 //     (maintenance は warManeuver の後に走り即開戦の叛乱に間に合わないため)。
 // 付け替えルール (条件・disbandAfterWar 分岐) を変えるときは本ヘルパーだけを直せば両経路に効く。
@@ -231,7 +231,9 @@ export function reassignRegimentOwnerMut(
 // owner が home terminal と乖離していれば同期先 PolityId を返す。同期不要なら undefined。
 // state を変更しない純粋判定 (lazy-clone gate / eager 適用前の事前判定に使う)。
 export function regimentOwnerSyncTarget(ws: WorldState, regiment: Regiment): PolityId | undefined {
-  if (regiment.status !== 'active') return undefined
+  // v0.69: 壊滅した連隊も対象にする。再編成は owner と terminal の一致が条件なので、旧所有国のまま
+  //   残すと守備隊が二度と戻らない。
+  if (regiment.status === 'disbanded') return undefined
   const holdingId = getRegimentHoldingId(ws, regiment)
   if (holdingId === undefined) return undefined
   const terminal = ws.holdingTerminalPolityCache[holdingId]

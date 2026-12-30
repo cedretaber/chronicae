@@ -3,7 +3,9 @@ import { createSimEvent } from './context'
 import { clamp } from '../utils/math'
 import type { DiplomaticPlay, DiplomaticOffer } from '../types/diplomaticPlay'
 import { entityRef, nameParam } from '../types/event'
+import { canTransferLandContract } from '../mutations/landContractMutations'
 import {
+  arePartiesOfLandContract,
   getHoldingLandContractChain,
   isContractEliminationRate,
 } from '../selectors/landContractSelectors'
@@ -51,8 +53,9 @@ export function progressLandClaim(ctx: TickContext, play: DiplomaticPlay): TickC
   ) {
     return setPlayStatus(ctx, play.id, 'cancelled', 'voided')
   }
-  const claimChain = getHoldingLandContractChain(state, holdingId)
-  if (!claimChain.some((c) => c.granteePolityId === defenderPolityId)) {
+  // v0.69: 相手が土地を失った場合に加え、請求側が称号だけの国になった場合や格の都合で受け取れなく
+  //   なった場合も打ち切る。続けると、対価だけ払って土地が移らない妥結が起こりうる。
+  if (!canTransferLandContract(state, holdingId, defenderPolityId, initiatorPolityId)) {
     return setPlayStatus(ctx, play.id, 'cancelled', 'voided')
   }
 
@@ -271,7 +274,11 @@ export function progressContractTaxRevision(ctx: TickContext, play: DiplomaticPl
   const landContractId = play.issue.landContractId
   {
     const chain = getHoldingLandContractChain(state, holdingId)
-    if (!chain.some((c) => c.id === landContractId)) {
+    if (
+      !chain.some((c) => c.id === landContractId) ||
+      // v0.69: 契約 ID は持ち主が替わっても残る。当事者でなくなった交渉は打ち切る。
+      !arePartiesOfLandContract(state, landContractId, initiatorPolityId, defenderPolityId)
+    ) {
       return setPlayStatus(ctx, play.id, 'cancelled', 'voided')
     }
   }

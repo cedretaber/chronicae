@@ -467,3 +467,20 @@ describe('handleFactionLeaderVacancy の性別役職適格ゲート (v0.45.3)', 
     expect(result.state.factions[factionId]?.active).toBe(false)
   })
 })
+
+describe('無所属の首領 (v0.69)', () => {
+  it('首領が家を失った派閥は leader_unaffiliated で解散する', () => {
+    const { state, leaderId } = buildBaseState()
+    const factionId = createFactionId(0)
+    const { state: s } = addFaction(state, factionId, leaderId)
+    const { houseId: _omit, ...houselessLeader } = s.persons[leaderId]!
+    void _omit
+    const ctx = makeCtx({ ...s, persons: { ...s.persons, [leaderId]: houselessLeader } })
+
+    const result = runFactionLifecycleSystem(ctx)
+
+    expect(result.state.factions[factionId]?.active).toBe(false)
+    const dissolved = result.events.filter((e) => e.type === 'FACTION_DISSOLVED')
+    expect(dissolved.map((e) => e.messageParams?.['reason'])).toEqual(['leader_unaffiliated'])
+  })
+})

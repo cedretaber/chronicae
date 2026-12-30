@@ -41,7 +41,8 @@ function buildBase(): { state: WorldState; holdingId: HoldingId } {
   let s = makeEmptyV016State()
   const provinceId = 'pr-1' as ProvinceId
   s = withProvince(s, provinceId)
-  s = withPolity(s, AGGRESSOR_ID, { rank: 2, capitalProvinceId: provinceId, adminPower: 10 })
+  // 期限内に奪いきれるだけの戦力差を付ける (v0.69: 見込みがない押領は始めない)
+  s = withPolity(s, AGGRESSOR_ID, { rank: 2, capitalProvinceId: provinceId, adminPower: 100 })
   s = withPolity(s, DEFENDER_ID, { rank: 2, capitalProvinceId: provinceId, adminPower: 10 })
   s = withHouse(s, HOUSE_ID, { active: true })
   s = withPerson(s, PERSON_ID, { houseId: HOUSE_ID })
@@ -160,8 +161,11 @@ describe('handlePreparatoryStageCompletionMut (execute_seizure -> SeizureProcess
     handlePreparatoryStageCompletionMut(ws, defaultConfig, PROJECT_ID, 'success', () => {})
 
     const updatedProject = ws.projects[PROJECT_ID] as ExecuteSeizureProject | undefined
-    // stage still advances (preparatory success), but no new SeizureProcess is created
-    expect(updatedProject?.currentStageKey).toBe('execute_project')
+    // v0.69: 押領の実体を持てない Project は走らせ続けず、その場で失敗させる
+    expect(updatedProject).toMatchObject({
+      status: 'failed',
+      terminalReason: 'target_unavailable',
+    })
     expect(updatedProject?.seizureProcessId).toBeUndefined()
     expect(Object.keys(ws.seizureProcesses)).toHaveLength(1)
   })

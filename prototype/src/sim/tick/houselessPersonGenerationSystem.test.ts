@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createPersonId, createHoldingId } from '../types/ids'
-import type { PersonId, ProvinceId, HoldingId } from '../types/ids'
+import type { PersonId, PolityId, ProvinceId, HoldingId } from '../types/ids'
 import type { Holding } from '../types/landContract'
 import type { WorldState } from '../types/world'
 import type { TickContext } from './context'
@@ -11,6 +11,7 @@ import { defaultConfig } from '../config/defaultConfig'
 import { buildLivingPersonIds } from '../testFixtures'
 import { runHouselessPersonGenerationSystem } from './houselessPersonGenerationSystem'
 import { createEmptyMerchantWorldSlices } from '../mutations/merchantMutations'
+import { appointHoldingBailiff } from '../mutations/provinceOfficeMutations'
 
 function makeBaseState(): WorldState {
   const dummyHoldings: Record<HoldingId, Holding> = {}
@@ -342,5 +343,64 @@ describe('runHouselessPersonGenerationSystem', () => {
     for (const e of fadedEvents) {
       expect(e.entityRefs.find((r) => r.kind === 'person')?.id).not.toBe(protectedId)
     }
+  })
+})
+
+describe('刈り込みの死亡処理 (v0.69)', () => {
+  const ids = [50, 51, 52, 53, 54, 55, 56].map((n) => createPersonId('pe', n))
+
+  function makeCrowdedState(): WorldState {
+    let state = makeBaseState()
+    for (const pid of ids) {
+      state = withHouselessPerson(state, pid, {
+        lastHouseTransferYear: state.currentYear - 10,
+        legacyPrestige: 5,
+        wealth: 5,
+        alive: true,
+      })
+    }
+    return state
+  }
+
+  it('消えた人物の wealth を遺産として清算し、死亡登録する', () => {
+    const state = makeCrowdedState()
+    const heirId = createPersonId('pe', 60)
+    // 全員に同じ相続人 (保護期間内なので消えない) を与える。
+    const withHeir = withHouselessPerson(state, heirId, {
+      lastHouseTransferYear: state.currentYear,
+      legacyPrestige: 5,
+      wealth: 0,
+      alive: true,
+    })
+    withHeir.persons[heirId] = { ...withHeir.persons[heirId]!, birthStatus: 'legitimate' }
+    for (const pid of ids) {
+      withHeir.persons[pid] = { ...withHeir.persons[pid]!, childIds: [heirId] }
+    }
+
+    const result = runHouselessPersonGenerationSystem(makeCtx(withHeir, testConfig))
+
+    const faded = ids.filter((id) => !result.state.persons[id]!.alive)
+    expect(faded.length).toBeGreaterThan(0)
+    expect(faded.map((id) => result.state.persons[id]!.wealth)).toEqual(faded.map(() => 0))
+    expect(result.state.persons[heirId]!.wealth).toBe(faded.length * 5)
+    expect([...result.deathsThisTick].sort()).toEqual([...faded].sort())
+  })
+
+  it('在任中の代官は消えない', () => {
+    let state = makeCrowdedState()
+    ids.forEach((holderPersonId, i) => {
+      if (i >= 6) return
+      state = appointHoldingBailiff(state, {
+        holdingId: createHoldingId(i),
+        holderPersonId,
+        appointingPolityId: 'dp-0' as PolityId,
+        week: state.absoluteWeek,
+      }).state
+    })
+
+    const result = runHouselessPersonGenerationSystem(makeCtx(state, testConfig))
+
+    expect(ids.slice(0, 6).every((id) => result.state.persons[id]!.alive)).toBe(true)
+    expect(result.state.persons[ids[6]!]!.alive).toBe(false)
   })
 })

@@ -163,14 +163,24 @@ export function runPressureSystem(ctx: TickContext): TickContext {
     })
   }
 
-  if (newEvents.length === 0 && ws.nextProjectId === ctx.state.nextProjectId) return ctx
-
   return {
     ...ctx,
     state: ws,
     events: [...ctx.events, ...newEvents],
     nextEventIndex,
   }
+}
+
+// v0.69: 起案済みとみなすのは、参照先の Project が実在して active な間だけ。
+//   参照が残ったまま Project が消えると、強制執行が二度と起案されなくなるため。
+//   terminal (終了直後で ProjectOutcomeSystem の処理待ち) なら、参照を外して再起案の待機に入る。
+function getEnforceLock(
+  ws: WorldState,
+  projectId: ProjectId | undefined,
+): 'active' | 'terminal' | 'none' {
+  const project = projectId !== undefined ? ws.projects[projectId] : undefined
+  if (!project) return 'none'
+  return project.status === 'active' ? 'active' : 'terminal'
 }
 
 // v0.53 §9.2/§10: obligation 系 Pressure から enforce_obligation を起案する。
@@ -191,7 +201,15 @@ function maybeCreateEnforceProjectMut(
     const seizure = ws.realEstateSeizures[obligation.id]
     if (!seizure || seizure.status !== 'active') return
     // 既に active enforce があるなら作らない (B6)
-    if (seizure.activeEnforceProjectId) return
+    const lock = getEnforceLock(ws, seizure.activeEnforceProjectId)
+    if (lock === 'active') return
+    if (lock === 'terminal') {
+      setRealEstateSeizureEnforceMut(ws, seizure.id, {
+        activeEnforceProjectId: null,
+        nextEnforceAllowedWeek: absoluteWeek + config.enforceObligationProjectCooldownWeeks,
+      })
+      return
+    }
     // cooldown 中なら作らない (B6)
     if (
       seizure.nextEnforceAllowedWeek !== undefined &&
@@ -245,7 +263,15 @@ function maybeCreateEnforceProjectMut(
   if (obligation.kind === 'land_contract_default') {
     const d = ws.landContractDefaults[obligation.id]
     if (!d || d.status !== 'active') return
-    if (d.activeEnforceProjectId) return
+    const lock = getEnforceLock(ws, d.activeEnforceProjectId)
+    if (lock === 'active') return
+    if (lock === 'terminal') {
+      setLandContractDefaultEnforceMut(ws, d.id, {
+        activeEnforceProjectId: null,
+        nextEnforceAllowedWeek: absoluteWeek + config.enforceObligationProjectCooldownWeeks,
+      })
+      return
+    }
     if (d.nextEnforceAllowedWeek !== undefined && absoluteWeek < d.nextEnforceAllowedWeek) return
     const claimant = ws.polities[d.claimantPolityId]
     if (!claimant || !claimant.active) return

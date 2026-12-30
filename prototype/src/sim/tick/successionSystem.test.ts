@@ -9,10 +9,14 @@ import { createRng } from '../rng/rng'
 import { defaultConfig } from '../config/defaultConfig'
 import { runSuccessionSystem } from './successionSystem'
 import { applyMinorHeadPenalties } from './successionSystem'
+import { markPersonDead } from '../mutations/personMutations'
+import { getHouseLeader } from '../selectors/officeSelectors'
+import { getAdultSuccessionCandidates } from '../selectors/successionSelectors'
 import {
   bindProvinceToHouseViaPolity,
   makeEmptyV016State,
   withHouse,
+  withHouseLeader,
   withPolity,
   withProvince,
 } from '../testFixtures'
@@ -793,5 +797,78 @@ describe('applyMinorHeadPenalties', () => {
     const polityKey = `polity:${polityId as string}`
     expect(person?.attitudes[houseKey]?.respect).toBe(-100)
     expect(person?.attitudes[polityKey]?.affection).toBe(-100)
+  })
+})
+
+describe('前当主基準の血統継承 (v0.69)', () => {
+  const houseId = 'h-0' as HouseId
+  const headId = 'pe-0' as PersonId
+  const sonId = 'pe-1' as PersonId
+  const rivalId = 'pe-2' as PersonId
+
+  // 当主と rival が死亡処理前に在任している state から、本番と同じ markPersonDead を通す。
+  function ctxAfterHeadDeath(rivalPrestige: number, withSon: boolean): TickContext {
+    const members = [
+      makePerson(
+        headId,
+        'Head',
+        60,
+        true,
+        houseId,
+        0.5,
+        10,
+        'male',
+        'legitimate',
+        undefined,
+        undefined,
+        withSon ? [sonId] : [],
+      ),
+      makePerson(
+        sonId,
+        'Son',
+        30,
+        true,
+        houseId,
+        0.5,
+        0,
+        'male',
+        'legitimate',
+        withSon ? headId : undefined,
+      ),
+      makePerson(rivalId, 'Rival', 40, true, houseId, 0.5, rivalPrestige),
+      makePerson('pe-3' as PersonId, 'Elder', 70, true, houseId, 0.5, 0),
+    ]
+    const ctx = makeCtx(members)
+    let state = withHouseLeader(ctx.state, houseId, headId)
+    // 当主の後に別の家人も死ぬ: deceasedMemberIds の末尾は前当主ではない。
+    for (const id of [headId, 'pe-3' as PersonId]) {
+      const dead = markPersonDead(state, id)
+      if (!dead.ok) throw new Error('unexpected')
+      state = dead.value
+    }
+    return { ...ctx, state }
+  }
+
+  it('威信で勝る遠縁より、死亡した当主の息子が継ぐ', () => {
+    const result = runSuccessionSystem(ctxAfterHeadDeath(60, true))
+    expect(getHouseLeader(result.state, houseId)).toBe(sonId)
+  })
+
+  it('後継者が memberIds の 2 番目でも、大差なら継承危機にしない', () => {
+    // 血縁なしの 2 人。威信差だけで rival (候補列の後ろ) が勝つ。
+    const ctx = ctxAfterHeadDeath(100, false)
+    const config = { ...ctx.config, successionCrisisScoreGap: 5 }
+    const result = runSuccessionSystem({ ...ctx, config })
+    expect(getHouseLeader(result.state, houseId)).toBe(rivalId)
+    expect(result.events.filter((e) => e.type === 'SUCCESSION_CRISIS')).toEqual([])
+  })
+
+  it('前当主が不明でも候補はスコア降順で返る', () => {
+    const ctx = makeCtx([
+      makePerson(sonId, 'Low', 30, true, houseId, 0.5, 0),
+      makePerson(rivalId, 'High', 40, true, houseId, 0.5, 100),
+    ])
+    const ranked = getAdultSuccessionCandidates(ctx.state, ctx.state.houses[houseId]!, ctx.config)
+    expect(ranked.map((c) => c.person.id)).toEqual([rivalId, sonId])
   })
 })

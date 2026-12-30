@@ -21,7 +21,10 @@ import { revokeOfficesByOrganization, createOfficeAssignment } from '../mutation
 import { removeRightsByPolity } from '../mutations/politicalRightMutations'
 import { eliminateContractFromChain } from '../mutations/landContractMutations'
 import { dissolveFactionsAnchoredToPolity } from '../mutations/factionMutations'
-import { selectOrCreateCommonwealthLeader } from '../mutations/worldStructureMutations'
+import {
+  handOverPolityTreasury,
+  selectOrCreateCommonwealthLeader,
+} from '../mutations/worldStructureMutations'
 import { getProvinceDevelopmentFromHoldings } from '../selectors/landContractSelectors'
 
 // v0.15 §10.2: 新 ownerHouse を選定する。
@@ -298,13 +301,42 @@ function deactivatePolityInline(ctx: TickContext, polityId: PolityId): TickConte
   // v0.42c: polity share は全廃済 (旧 removeSharesByOrganization 呼出は不要)
   // v0.42 §6.4: polity inactive で当該 polity の right を全削除 (office revoke と co-locate — §3.4 (b))
   state = removeRightsByPolity(state, polityId)
+  state = handOverPolityTreasury(state, polityId)
+  const emptied = state.polities[polityId] ?? polity
   state = {
     ...state,
-    polities: { ...state.polities, [polityId]: { ...polity, active: false } },
+    polities: {
+      ...state.polities,
+      [polityId]: { ...emptied, active: false, revoltState: undefined },
+    },
   }
   // v0.42 §12.3: anchor された active Faction を即時解散する (F8 を年末 integrity 前に守る)。
   //   factionLifecycleSystem は年次 (weekOfYear 1) 実行のため安全網にしかならない (§3.4)。
   return dissolveFactionsAnchoredToPolity({ ...ctx, state }, polityId)
+}
+
+// 指導者のいない commonwealth に後任を立てる。反乱の首謀者が交代した場合は origin も後任に合わせる
+// (開戦時の WarGoal は origin の首謀者を写す)。
+function ensureCommonwealthLeader(ctx: TickContext, polityId: PolityId): TickContext {
+  if (getPolityLeader(ctx.state, polityId) !== undefined) return ctx
+  const { personId, ctx: leaderCtx } = selectOrCreateCommonwealthLeader(ctx)
+  let state = createOfficeAssignment(
+    leaderCtx.state,
+    { kind: 'polity', id: polityId },
+    'leader',
+    personId,
+  )
+  const polity = state.polities[polityId]
+  if (polity?.revoltState?.kind === 'negotiating' && polity.origin?.kind === 'popular_revolt') {
+    state = {
+      ...state,
+      polities: {
+        ...state.polities,
+        [polityId]: { ...polity, origin: { ...polity.origin, leaderPersonId: personId } },
+      },
+    }
+  }
+  return { ...leaderCtx, state }
 }
 
 export function runPolityOwnerConsistencySystem(ctx: TickContext): TickContext {
@@ -332,7 +364,20 @@ export function runPolityOwnerConsistencySystem(ctx: TickContext): TickContext {
     //   commonwealth → 従来の extinct 経路 (titular 化の対象外・§2.1)。
     const provinceIds = getPolityProvinceIds(currentCtx.state, polityId)
     if (provinceIds.length === 0) {
-      if (polity.kind === 'commonwealth' && polity.revoltState != null) continue
+      // v0.69: 土地なしで待ってよいのは交渉中と反乱中だけ。確立後に土地を失えば、下で廃絶する。
+      if (
+        polity.kind === 'commonwealth' &&
+        polity.revoltState != null &&
+        polity.revoltState.kind !== 'established'
+      ) {
+        // v0.69: 交渉中に首謀者が死んだら後任を立てる。放置すると指導者のいない国が残り、開戦しても
+        //   死者を首謀者とする戦争になって即座に鎮圧される。
+        //   反乱戦争中の死亡は敗北として peaceSettlementSystem が決着させるので、ここでは補充しない。
+        if (polity.revoltState.kind === 'negotiating') {
+          currentCtx = ensureCommonwealthLeader(currentCtx, polityId)
+        }
+        continue
+      }
 
       // v0.47 §6.4: 既に titular の Polity は安定状態。ownerHouse が断絶 (inactive/extinct) した場合のみ
       //   abolish する。fallback owner 補充は行わない (territorial のみ)。leader 補充は successionSystem
@@ -378,22 +423,7 @@ export function runPolityOwnerConsistencySystem(ctx: TickContext): TickContext {
 
     // v0.39 D-2: established commonwealth の emergency leader 補充
     if (polity.kind === 'commonwealth' && polity.revoltState?.kind === 'established') {
-      const leaderId = getPolityLeader(currentCtx.state, polityId)
-      if (leaderId === undefined) {
-        const { personId: newLeaderId, ctx: leaderCtx } =
-          selectOrCreateCommonwealthLeader(currentCtx)
-        currentCtx = leaderCtx
-        let state = currentCtx.state
-        state = createOfficeAssignment(
-          state,
-          { kind: 'polity', id: polityId },
-          'leader',
-          newLeaderId,
-        )
-        // v0.42c §15.1: person-holder polity share (100 固定) は廃止。
-        // commonwealth leader の影響力は influence breakdown の ruler domain で表現される。
-        currentCtx = { ...currentCtx, state }
-      }
+      currentCtx = ensureCommonwealthLeader(currentCtx, polityId)
       continue
     }
 

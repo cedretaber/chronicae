@@ -15,6 +15,7 @@ import {
 } from '../mutations/warMutations'
 import { planSeizureTransfer } from '../selectors/seizureSelectors'
 import { canTransferLandContract } from '../mutations/landContractMutations'
+import { arePartiesOfLandContract } from '../selectors/landContractSelectors'
 import { emitWarDeclared, emitWarAverted, emitWarParticipantJoined } from './warEvents'
 import { estimateAttackerWinChance } from '../selectors/warEstimateSelectors'
 import { calcGeneralDeclareThreshold } from '../selectors/personAbilityEffects'
@@ -115,6 +116,18 @@ function collectWarSupporters(
     result.push({ actor: s.actor })
   }
   return result
+}
+
+// 税率改定の war goal なら、両当事者が今も対象契約の受け手と直接の与え手であること。他の goal は常に true。
+// peaceSettlementSystem の stale 判定と共有する。
+export function areTaxGoalPartiesCurrent(
+  ws: WorldState,
+  goal: WarGoal,
+  attackerPolityId: PolityId,
+  defenderPolityId: PolityId,
+): boolean {
+  if (goal.kind !== 'change_contract_tax_rate') return true
+  return arePartiesOfLandContract(ws, goal.landContractId, attackerPolityId, defenderPolityId)
 }
 
 // §14.5 integrity 前提を満たすか (満たさない WarGoal で War を作ると integrity throw するため事前に弾く)。
@@ -241,7 +254,12 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
               ? config.defaultPopularRevoltWarScore
               : config.defaultChangeContractTaxWarScore
     const goal = createWarGoalFromDiplomaticPlay(ws, play, requiredWarScore)
-    if (!goal || !isWarGoalApplicable(ws, goal)) {
+    if (
+      !goal ||
+      !isWarGoalApplicable(ws, goal) ||
+      // v0.69: 交渉中に契約の持ち主が替わった税率改定は、無関係な国どうしの戦争になる。
+      !areTaxGoalPartiesCurrent(ws, goal, play.initiator.id, play.target.id)
+    ) {
       setPlayStatusMut(ws, play.id, 'cancelled', 'voided')
       continue
     }
@@ -292,6 +310,7 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
       targetWarScore: goal.requiredWarScore,
       startedWeek: absoluteWeek,
       originDiplomaticPlayId: play.id,
+      ...(play.aimId !== undefined ? { aimId: play.aimId } : {}),
       ...(attackerSupporters.length > 0 ? { attackerSupporters } : {}),
       ...(defenderSupporters.length > 0 ? { defenderSupporters } : {}),
     })

@@ -9,4 +9,6 @@ export {
   dissolveNegotiatingCommonwealth,
   establishCommonwealth,
   suppressRevolt,
+  resolveRevoltWithoutVictory,
+  handOverPolityTreasury,
 } from './worldStructureCommonwealth'

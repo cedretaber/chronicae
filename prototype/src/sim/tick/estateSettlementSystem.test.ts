@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { PersonId, HouseId, PolityId, ProvinceId } from '../types/ids'
 import type { WorldState } from '../types/world'
 import type { TickContext } from './context'
+import type { OrganizationRef } from '../types/office'
+import { organizationKey } from '../selectors/organizationSelectors'
 import { createRng } from '../rng/rng'
 import { defaultConfig } from '../config/defaultConfig'
 import { findHeirs, runEstateSettlementSystem } from './estateSettlementSystem'
+import { markPersonDead } from '../mutations/personMutations'
 import { collectIntegrityErrors } from './integritySystem'
 import { createOfficeAssignmentId } from '../types/ids'
 import {
@@ -96,14 +99,24 @@ function makePerson(
   }
 }
 
-// active House には house:leader office が必要 (integritySystem check 3)。
+// active な House と Polity には leader office が必要 (integritySystem)。
 // state を直接 mutate して当主役職を追加する (estate テストは const state を直接更新するため)。
 function addLeaderOffice(state: WorldState, houseId: HouseId, personId: PersonId): void {
+  addLeaderOfficeOf(state, { kind: 'house', id: houseId }, personId)
+  addLeaderOfficeOf(state, { kind: 'polity', id: 'dp-0' as PolityId }, personId)
+}
+
+function addLeaderOfficeOf(
+  state: WorldState,
+  organization: OrganizationRef,
+  personId: PersonId,
+): void {
+  const orgKey = organizationKey(organization)
   const officeId = createOfficeAssignmentId(state.nextOfficeAssignmentId)
   state.nextOfficeAssignmentId++
   state.officeAssignments[officeId] = {
     id: officeId,
-    organization: { kind: 'house', id: houseId },
+    organization,
     role: 'leader',
     holderPersonId: personId,
     active: true,
@@ -111,8 +124,8 @@ function addLeaderOffice(state: WorldState, houseId: HouseId, personId: PersonId
     slotIndex: 0,
     unpaidCount: 0,
   }
-  state.officeIndex.byOrganization['house:' + houseId] = [
-    ...(state.officeIndex.byOrganization['house:' + houseId] ?? []),
+  state.officeIndex.byOrganization[orgKey] = [
+    ...(state.officeIndex.byOrganization[orgKey] ?? []),
     officeId,
   ]
   state.officeIndex.byHolderPerson[personId as string] = [
@@ -521,5 +534,36 @@ describe('estateSettlementSystem 2-generation integration', () => {
     // 2 世代分の ESTATE_SETTLED イベントが発火している
     const settledEvents = result2.events.filter((e) => e.type === 'ESTATE_SETTLED')
     expect(settledEvents.length).toBe(2)
+  })
+})
+
+describe('配偶者の相続 (v0.69)', () => {
+  it('markPersonDead を通った死者でも存命の配偶者が相続する', () => {
+    const { state, houseId } = makeBaseState()
+    const spouseId = 'pe-0' as PersonId
+    const deceasedId = 'pe-1' as PersonId
+    const brotherId = 'pe-2' as PersonId
+    const earlierSpouseId = 'pe-3' as PersonId
+    const fatherId = 'pe-4' as PersonId
+
+    state.persons[spouseId] = makePerson(spouseId, houseId, { spouseId: deceasedId })
+    state.persons[earlierSpouseId] = makePerson(earlierSpouseId, houseId, { alive: false })
+    state.persons[brotherId] = makePerson(brotherId, houseId, { fatherId })
+    state.persons[deceasedId] = makePerson(deceasedId, houseId, {
+      fatherId,
+      spouseId,
+      formerSpouseIds: [earlierSpouseId],
+      wealth: 100,
+    })
+    state.houses[houseId]!.memberIds = [spouseId, deceasedId, brotherId]
+    addLeaderOffice(state, houseId, brotherId)
+
+    const dead = markPersonDead(state, deceasedId)
+    if (!dead.ok) throw new Error('unexpected')
+    expect(findHeirs(dead.value, deceasedId)).toEqual([spouseId])
+
+    const result = runEstateSettlementSystem(makeCtx(dead.value, [deceasedId]))
+    expect(result.state.persons[spouseId]!.wealth).toBeGreaterThan(0)
+    expect(result.state.persons[brotherId]!.wealth).toBe(0)
   })
 })

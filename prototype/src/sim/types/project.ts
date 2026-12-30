@@ -55,6 +55,10 @@ export type ProjectTerminalReason =
   | 'target_repaired'
   // v0.60: 資金集めラウンドが最小回収を満たせず Project が頓挫
   | 'funding_failed'
+  // v0.69: 外交劇の前提が恒久的に崩れた (相手の消滅・同家化・契約当事者の交代・土地の移転不能など)
+  | 'target_unavailable'
+  // v0.69: 運動の推薦対象 (= 監督者) が死亡した
+  | 'beneficiary_dead'
 
 type ProjectOrigin = { kind: 'aim'; aimId: AimId } | { kind: 'system'; reasonKey: string }
 

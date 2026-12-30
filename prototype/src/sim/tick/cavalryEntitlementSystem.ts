@@ -26,6 +26,9 @@ export function runCavalryEntitlementSystem(ctx: TickContext): TickContext {
         byHolding: { ...ctx.state.regimentBarracksIndex.byHolding },
         byRegiment: { ...ctx.state.regimentBarracksIndex.byRegiment },
       },
+      // v0.69: disband は兵舎の POP の雇用も解くので、POP の slice も複製しておく。
+      popGroups: { ...ctx.state.popGroups },
+      popIndex: { byHolding: { ...ctx.state.popIndex.byHolding } },
     }
     cloned = true
   }

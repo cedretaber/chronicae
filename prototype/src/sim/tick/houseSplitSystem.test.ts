@@ -6,6 +6,7 @@ import { createRng } from '../rng/rng'
 import { defaultConfig } from '../config/defaultConfig'
 import { maybeSplitHouseAfterSuccession } from './houseSplitSystem'
 import type { SplitInput } from './houseSplitSystem'
+import { createOfficeAssignment } from '../mutations/officeMutations'
 import {
   bindProvinceToHouseViaPolity,
   makeEmptyV016State,
@@ -377,5 +378,47 @@ describe('maybeSplitHouseAfterSuccession', () => {
     expect(event.entityRefs.some((r) => r.kind === 'polity' && r.id === ('dp-0' as PolityId))).toBe(
       true,
     )
+  })
+})
+
+describe('分家時の本家の扱い (v0.69)', () => {
+  it('本拠地は動かず、分家した者は本家の役職を失う', () => {
+    const config = {
+      ...defaultConfig,
+      houseSplitEnabled: true,
+      baseHouseSplitChance: 1.0,
+      minProvincesForHouseSplit: 3,
+      houseSplitCohesionThreshold: 60,
+    }
+    const base = makeSplitTestCtx(config)
+    const houseId = 'h-0' as HouseId
+    const splitterId = 'pe-1' as PersonId
+    // 分割対象に選ばれる末尾の province を本家の本拠地にする。
+    const seat = 'p-4' as ProvinceId
+    let state = {
+      ...base.state,
+      houses: {
+        ...base.state.houses,
+        [houseId]: { ...base.state.houses[houseId]!, seatProvinceId: seat },
+      },
+    }
+    state = createOfficeAssignment(state, { kind: 'house', id: houseId }, 'advisor', splitterId)
+
+    const result = maybeSplitHouseAfterSuccession(
+      { ...base, state },
+      {
+        houseId,
+        successorId: 'pe-0' as PersonId,
+        splitCandidates: [{ person: state.persons[splitterId]!, score: 50 }],
+      },
+    )
+
+    const newHouseId = result.state.persons[splitterId]!.houseId
+    expect(newHouseId).not.toBe(houseId)
+    expect(result.state.houses[houseId]!.seatProvinceId).toBe(seat)
+    const offices = (result.state.officeIndex.byHolderPerson[splitterId] ?? []).map(
+      (id) => result.state.officeAssignments[id]!.organization.id,
+    )
+    expect(offices).toEqual([newHouseId])
   })
 })

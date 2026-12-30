@@ -5,7 +5,10 @@ import type { Aim } from '../types/goal'
 import type { TaskOutcomeKind } from '../types/task'
 import type { WorldState } from '../types/world'
 import { getOwnerNameKey, getOwnerNameRefForEmit } from '../utils/ownerNames'
-import type { PersonId, HoldingId, PolityId } from '../types/ids'
+import type { PersonId, HoldingId, PolityId, ProvinceId, LandContractId } from '../types/ids'
+import type { LandContract } from '../types/landContract'
+import { getClaimableHoldingOwner } from '../selectors/landClaimSelectors'
+import { canSeizureSucceed, findActiveClaimForHolding } from '../selectors/seizureProgressSelectors'
 import type { SimulationConfig } from '../config/defaultConfig'
 import type { ProjectId, HouseId } from '../types/ids'
 import type {
@@ -75,7 +78,6 @@ import { getInitialProjectStageKey, getNextProjectStageKey } from '../config/pro
 import { resolveImmediateStages } from './projectStageSystem'
 import { createSeizureProcessMut, updateSeizureProgressMut } from '../mutations/seizureMutations'
 import { getRoleScore, abilityOutputFactor } from '../selectors/abilitySelectors'
-import type { ClaimId } from '../types/ids'
 import { buildSeizureStartedInput } from './seizureClaimEvents'
 import { recordHostileActMut } from '../mutations/hostilityMutations'
 import { buildRelationTransitionInput } from './relationEvents'
@@ -792,6 +794,9 @@ function buildProjectFieldsForAim(
       if (aim.owner.kind !== 'polity') return undefined
       const holdingId = aim.target?.kind === 'holding' ? aim.target.id : undefined
       if (!holdingId) return undefined
+      // v0.69: 直前の押領 Project が終わったばかりの holding では起案しない (候補化と同じ条件)
+      const cooldownUntil = ws.holdings[holdingId]?.realEstateSeizureCooldownUntilWeek
+      if (cooldownUntil !== undefined && ws.absoluteWeek < cooldownUntil) return undefined
       const pick = selectMostVulnerableHouseOwnedAsset(ws, config, aim.owner.id, holdingId)
       if (!pick) return undefined
       return {
@@ -812,6 +817,11 @@ function buildProjectFieldsForAim(
         const contract = ws.landContracts[cid]
         if (!contract || contract.rootAuthorityId) continue
         if (contract.terms.taxRateToGrantor <= 0) continue
+        if (
+          contract.taxDefaultCooldownUntilWeek !== undefined &&
+          ws.absoluteWeek < contract.taxDefaultCooldownUntilWeek
+        )
+          continue
         if (ws.landContractDefaultIndex.byContract[contract.id as string]) continue
         if (holdingId && (contract.holdingId as string) !== (holdingId as string)) continue
         targetContractId = contract.id
@@ -840,6 +850,19 @@ function buildProjectFieldsForAim(
       }
       if (
         !planSeizureTransfer(ws, { holdingId, aggressorPolityId: aim.owner.id, defenderPolityId })
+      ) {
+        return undefined
+      }
+      // v0.69: 押領が決着していない・決着したばかり・期限内に奪いきれる見込みがない holding では起案しない
+      if (ws.seizureProcessIndex.byHolding[holdingId as string]) return undefined
+      const protectedUntil = ws.holdings[holdingId]?.landClaimProtectedUntilWeek
+      if (protectedUntil !== undefined && ws.absoluteWeek < protectedUntil) return undefined
+      if (
+        !canSeizureSucceed(ws, config, {
+          holdingId,
+          aggressorPolityId: aim.owner.id,
+          defenderPolityId,
+        })
       ) {
         return undefined
       }
@@ -884,54 +907,68 @@ function buildProjectFieldsForAim(
 function findAcquireTargetForProject(
   ws: WorldState,
   aim: Aim,
-): { targetPolityId: string; provinceId: string; holdingId: string } | undefined {
-  if (aim.owner.kind !== 'polity') return undefined
-  const polityId = aim.owner.id
-  if (aim.target && aim.target.kind === 'province') {
-    const holdings = getProvinceHoldings(ws, aim.target.id)
-    for (const h of holdings) {
-      // v0.47.3 §6.69: land_claim grace 中の holding は acquire 対象から除外 (churn 抑制)
-      if (h.landClaimProtectedUntilWeek && ws.absoluteWeek < h.landClaimProtectedUntilWeek) continue
-      const tp = ws.holdingTerminalPolityCache[h.id]
-      if (tp && (tp as string) !== (polityId as string)) {
-        // v0.45.2: 同家 polity は対象にしない (同家戦争防止ゲート) — 次の holding 候補へ
-        if (politiesShareOwnerHouse(ws, polityId, tp)) continue
-        const targetPolity = ws.polities[tp]
-        if (targetPolity && targetPolity.active) {
-          return { targetPolityId: tp, provinceId: aim.target.id, holdingId: h.id }
-        }
-      }
-    }
+): { targetPolityId: PolityId; provinceId: ProvinceId; holdingId: HoldingId } | undefined {
+  if (aim.owner.kind !== 'polity' || aim.target?.kind !== 'province') return undefined
+  for (const h of getProvinceHoldings(ws, aim.target.id)) {
+    const targetPolityId = getClaimableHoldingOwner(ws, aim.owner.id, h)
+    if (targetPolityId) return { targetPolityId, provinceId: aim.target.id, holdingId: h.id }
   }
   return undefined
 }
 
+// v0.69: 目標が狙った契約か。目標は契約の holding (無ければ province) を target に持つ。
+function contractMatchesAimTarget(contract: LandContract, aim: Aim): boolean {
+  if (!aim.target) return true
+  if (aim.target.kind === 'holding') return contract.holdingId === aim.target.id
+  if (aim.target.kind === 'province') return contract.provinceId === aim.target.id
+  return false
+}
+
+type ContractRevisionTarget = {
+  targetPolityId: PolityId
+  holdingId: HoldingId
+  contractId: LandContractId
+}
+
+function toContractRevisionTarget(
+  ws: WorldState,
+  contract: LandContract,
+  targetPolityId: PolityId,
+): ContractRevisionTarget | undefined {
+  const holdingId = contract.holdingId ?? getProvinceHoldings(ws, contract.provinceId)[0]?.id
+  return holdingId ? { targetPolityId, holdingId, contractId: contract.id } : undefined
+}
+
+// v0.69: 以前は目標の target を見ずに最初の契約を選び、税率が下限以下の契約を常に除外していたため、
+//   別の土地の減税を求めたり、宗主契約の解除 (税率が下限の契約が対象) が起案できなかったりした。
 function findImproveTargetForProject(
   ws: WorldState,
-  _config: SimulationConfig,
+  config: SimulationConfig,
   aim: Aim,
-): { targetPolityId: string; holdingId?: string; contractId?: string } | undefined {
+): ContractRevisionTarget | undefined {
   if (aim.owner.kind !== 'polity') return undefined
   const polityId = aim.owner.id
-  const contractIds = ws.landContractIndex.byGranteePolity[polityId] ?? []
-  for (const cid of contractIds) {
+  for (const cid of ws.landContractIndex.byGranteePolity[polityId] ?? []) {
     const contract = ws.landContracts[cid]
-    if (!contract) continue
+    if (!contract || !contractMatchesAimTarget(contract, aim)) continue
     if (contract.termsProtectedUntilWeek && ws.absoluteWeek < contract.termsProtectedUntilWeek)
       continue
-    if (contract.terms.taxRateToGrantor <= 0.15) continue
+    if (contract.terms.taxRateToGrantor <= config.taxRevisionMinRateForReduction) {
+      // 下限まで下がった契約は、宗主を外す目標のときだけ対象になる (候補化の条件と同じ)。
+      if (aim.kind !== 'eliminate_overlord_contract') continue
+      const parent = contract.parentContractId
+        ? ws.landContracts[contract.parentContractId]
+        : undefined
+      if (!parent || parent.rootAuthorityId) continue
+      if (ws.landContractDefaultIndex.byContract[contract.id as string]) continue
+    }
     const grantor = getLandContractGrantor(ws, cid)
     if (!grantor || grantor.kind !== 'polity') continue
     // v0.45.2: 同家の宗主には減税要求を起こさない (同家戦争防止ゲート)
     if (politiesShareOwnerHouse(ws, polityId, grantor.id)) continue
-    const grantorPolity = ws.polities[grantor.id]
-    if (grantorPolity && grantorPolity.active) {
-      const holdings = getProvinceHoldings(ws, contract.provinceId)
-      const firstHolding = holdings[0]
-      const base = { targetPolityId: grantor.id as string, contractId: cid as string }
-      if (firstHolding) return { ...base, holdingId: firstHolding.id }
-      return base
-    }
+    if (!ws.polities[grantor.id]?.active) continue
+    const target = toContractRevisionTarget(ws, contract, grantor.id)
+    if (target) return target
   }
   return undefined
 }
@@ -940,32 +977,25 @@ function findDemandTaxIncreaseTargetForProject(
   ws: WorldState,
   config: SimulationConfig,
   aim: Aim,
-): { targetPolityId: string; holdingId?: string; contractId?: string } | undefined {
+): ContractRevisionTarget | undefined {
   if (aim.owner.kind !== 'polity') return undefined
   const polityId = aim.owner.id
-  const contractIds = ws.landContractIndex.byGranteePolity[polityId] ?? []
-  for (const cid of contractIds) {
-    const contract = ws.landContracts[cid]
-    if (!contract) continue
-    const childContractId = ws.landContractIndex.byParent[contract.id]
-    if (childContractId === undefined) continue
-    const child = ws.landContracts[childContractId]
-    if (!child) continue
+  for (const cid of ws.landContractIndex.byGranteePolity[polityId] ?? []) {
+    const childContractId = ws.landContractIndex.byParent[cid]
+    const child = childContractId ? ws.landContracts[childContractId] : undefined
+    if (!child || !contractMatchesAimTarget(child, aim)) continue
     if (child.termsProtectedUntilWeek && ws.absoluteWeek < child.termsProtectedUntilWeek) continue
-    if (child.terms.taxRateToGrantor >= config.taxRevisionMaxRateForIncrease) continue
+    // 上限に達した契約は、臣下を外す目標のときだけ対象になる。
+    if (
+      child.terms.taxRateToGrantor >= config.taxRevisionMaxRateForIncrease &&
+      aim.kind !== 'eliminate_vassal_contract'
+    )
+      continue
     // v0.45.2: 同家の臣下には増税要求を起こさない (同家戦争防止ゲート)
     if (politiesShareOwnerHouse(ws, polityId, child.granteePolityId)) continue
-    const vassalPolity = ws.polities[child.granteePolityId]
-    if (vassalPolity && vassalPolity.active) {
-      const holdings = getProvinceHoldings(ws, child.provinceId)
-      const firstHolding = holdings[0]
-      const base = {
-        targetPolityId: child.granteePolityId as string,
-        contractId: child.id as string,
-      }
-      if (firstHolding) return { ...base, holdingId: firstHolding.id }
-      return base
-    }
+    if (!ws.polities[child.granteePolityId]?.active) continue
+    const target = toContractRevisionTarget(ws, child, child.granteePolityId)
+    if (target) return target
   }
   return undefined
 }
@@ -1095,27 +1125,6 @@ export function handlePreparatoryStageCompletionMut(
   }
 }
 
-// v0.65 Task 8: aggressor が対象 holding に対して既に保持する active Claim (§goalSelectors の
-//   seize_holding 候補スコアと同じ着眼点) を探す。createSeizureProcessMut の claimId ボーナス用。
-function findActiveClaimForHolding(
-  ws: WorldState,
-  holdingId: HoldingId,
-  claimantPolityId: PolityId,
-): ClaimId | undefined {
-  const claimIds = ws.claimIndex.byHolding[holdingId as string] ?? []
-  for (const cid of claimIds) {
-    const claim = ws.claims[cid]
-    if (
-      claim &&
-      claim.status === 'active' &&
-      (claim.claimantPolityId as string) === (claimantPolityId as string)
-    ) {
-      return cid
-    }
-  }
-  return undefined
-}
-
 // v0.65 Task 8: execute_seizure Project が prepare_argument を終え execute_project に入った
 //   瞬間に SeizureProcess を生成し、Project へ seizureProcessId を書き戻す。origin.kind が
 //   'aim' でない (システム起源の execute_seizure が将来増える) 場合は aimId を確定できないため
@@ -1129,18 +1138,39 @@ function createSeizureProcessForExecuteSeizureMut(
 ): void {
   if (project.seizureProcessId) return
   if (project.origin.kind !== 'aim') return
-  if (ws.seizureProcessIndex.byHolding[project.holdingId as string]) return
 
   const aggressorPolityId = project.owner.id
-  // 準備中に土地の持ち主や格が変わり、もう奪えない場合は押領を始めない。
+  const seizureInput = {
+    holdingId: project.holdingId,
+    aggressorPolityId,
+    defenderPolityId: project.defenderPolityId,
+  }
+  // 準備中に土地の持ち主や格が変わってもう奪えない、別の押領が先に始まった、力関係が変わって
+  // 期限内に奪いきれない、のいずれかなら押領を始めない。
+  // v0.69: 押領の実体がない Project を走らせ続けないよう、その場で失敗させる。
   if (
-    !planSeizureTransfer(ws, {
-      holdingId: project.holdingId,
-      aggressorPolityId,
-      defenderPolityId: project.defenderPolityId,
+    ws.seizureProcessIndex.byHolding[project.holdingId as string] ||
+    !planSeizureTransfer(ws, seizureInput) ||
+    !canSeizureSucceed(ws, config, seizureInput)
+  ) {
+    ws.projects[project.id] = {
+      ...project,
+      status: 'failed',
+      terminalReason: 'target_unavailable',
+    }
+    const ownerNameKey = getOwnerNameKey(ws, project.owner)
+    emitEvent({
+      type: 'PROJECT_FAILED',
+      importance: 'minor',
+      messageKey: 'project.failed.target_unavailable',
+      messageParams: {
+        owner: nameParam(getOwnerNameRefForEmit(ws, project.owner).category, ownerNameKey),
+        kind: project.kind,
+      },
+      entityRefs: [entityRef(project.owner.kind, project.owner.id, 'owner', ownerNameKey)],
     })
-  )
     return
+  }
   const claimId = findActiveClaimForHolding(ws, project.holdingId, aggressorPolityId)
 
   const seizureProcessId = createSeizureProcessMut(

@@ -20,6 +20,7 @@ import type {
   RespondToPressureProject,
 } from '../types/project'
 import { VALID_ABILITY_KEYS, VALID_HOLDING_IMPROVEMENT_KINDS } from './integrityConstants'
+import { isInRange } from './integrityIndexHelpers'
 
 export function checkGoalsAimsProjects(
   state: WorldState,
@@ -63,7 +64,7 @@ export function checkGoalsAimsProjects(
     }
 
     // Progress in range
-    if (goal.progress < 0 || goal.progress > goal.targetProgress) {
+    if (!isInRange(goal.progress, 0, goal.targetProgress)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Goal ${goalIdStr}: progress ${goal.progress} outside [0, ${goal.targetProgress}]`,
@@ -167,7 +168,7 @@ export function checkGoalsAimsProjects(
     }
 
     // Progress in range
-    if (aim.progress < 0 || aim.progress > aim.targetProgress) {
+    if (!isInRange(aim.progress, 0, aim.targetProgress)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Aim ${aimIdStr}: progress ${aim.progress} outside [0, ${aim.targetProgress}]`,
@@ -280,7 +281,7 @@ export function checkGoalsAimsProjects(
         message: `Task ${taskIdStr}: assignee ${task.assigneePersonId} is placeholder`,
       })
     }
-    if (task.difficulty < 0 || task.difficulty > 100) {
+    if (!isInRange(task.difficulty, 0, 100)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Task ${taskIdStr}: difficulty ${task.difficulty} out of range [0,100]`,
@@ -372,10 +373,7 @@ export function checkGoalsAimsProjects(
         hoaId,
         recentTaskStatus,
       )
-      if (
-        collectionEfficiency < config.minBailiffCollectionEfficiency ||
-        collectionEfficiency > 1.0
-      ) {
+      if (!isInRange(collectionEfficiency, config.minBailiffCollectionEfficiency, 1.0)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `HoldingOfficeAssignment ${hoaIdStr}: collectionEfficiency=${collectionEfficiency.toFixed(3)} outside [${config.minBailiffCollectionEfficiency}, 1.0] (§17.3)`,
@@ -383,7 +381,7 @@ export function checkGoalsAimsProjects(
       }
 
       const bailiffFeeRate = getBailiffFeeRate(state, config, hoaId)
-      if (bailiffFeeRate < 0 || bailiffFeeRate > config.maxBailiffFeeRate) {
+      if (!isInRange(bailiffFeeRate, 0, config.maxBailiffFeeRate)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `HoldingOfficeAssignment ${hoaIdStr}: bailiffFeeRate=${bailiffFeeRate.toFixed(3)} outside [0, ${config.maxBailiffFeeRate}] (§17.3)`,
@@ -394,7 +392,7 @@ export function checkGoalsAimsProjects(
         collectionEfficiency,
         config.collectionFrictionFactor,
       )
-      if (burdenRate < 0 || burdenRate > 1) {
+      if (!isInRange(burdenRate, 0, 1)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `HoldingOfficeAssignment ${hoaIdStr}: burdenRate=${burdenRate.toFixed(3)} outside [0, 1] (§17.3)`,
@@ -498,7 +496,7 @@ export function checkGoalsAimsProjects(
   for (const [goalIdStr, goal] of Object.entries(state.goals)) {
     if (!goal) continue
     if (goal.owner.kind === 'person') {
-      if (goal.progress < 0 || goal.progress > 100) {
+      if (!isInRange(goal.progress, 0, 100)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Person Goal ${goalIdStr}: progress ${goal.progress} outside range [0, 100]`,
@@ -669,25 +667,25 @@ export function checkGoalsAimsProjects(
       if (project.status !== 'active') continue
 
       // §19.3: ProjectBudget non-negative
-      if (project.budget.required < 0) {
+      if (!isInRange(project.budget.required, 0)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Project ${idStr}: budget.required=${project.budget.required} must be >= 0 (§19.3)`,
         })
       }
-      if (project.budget.allocated < 0) {
+      if (!isInRange(project.budget.allocated, 0)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Project ${idStr}: budget.allocated=${project.budget.allocated} must be >= 0 (§19.3)`,
         })
       }
-      if (project.budget.remaining < 0) {
+      if (!isInRange(project.budget.remaining, 0)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Project ${idStr}: budget.remaining=${project.budget.remaining} must be >= 0 (§19.3)`,
         })
       }
-      if (project.budget.spent < 0) {
+      if (!isInRange(project.budget.spent, 0)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Project ${idStr}: budget.spent=${project.budget.spent} must be >= 0 (§19.3)`,
@@ -776,7 +774,7 @@ export function checkGoalsAimsProjects(
     for (const [idStr, project] of Object.entries(state.projects)) {
       if (!project || project.kind !== 'handle_crisis' || project.status !== 'active') continue
       const b = project.budget
-      if (b.required < 0 || b.allocated < 0 || b.remaining < 0 || b.spent < 0) {
+      if (![b.required, b.allocated, b.remaining, b.spent].every((v) => isInRange(v, 0))) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Project ${idStr} (handle_crisis): budget has negative field (§6 C4)`,
@@ -818,7 +816,7 @@ export function checkGoalsAimsProjects(
         })
       }
       // C5: range
-      if (crisis.severity < 0 || crisis.severity > 100) {
+      if (!isInRange(crisis.severity, 0, 100)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Crisis ${cidStr}: severity=${crisis.severity} out of [0,100] (§6 C5)`,

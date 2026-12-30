@@ -12,6 +12,7 @@ import {
   withHouseLeader,
   withPerson,
   withPolity,
+  withPolityLeader,
   withProvince,
 } from '../testFixtures'
 
@@ -67,6 +68,7 @@ function makeFixture(): {
     legacyPrestige: 10,
   })
   state = withHouseLeader(state, house1Id, person1Id)
+  state = withPolityLeader(state, polity1Id, person1Id)
   return { state, person1Id, person2Id, house1Id }
 }
 

@@ -27,10 +27,14 @@ export function findHeirs(state: WorldState, deceased: PersonId): PersonId[] {
   if (candidates.length > 0) return sortHeirs(state, candidates)
 
   // 2. Spouse (alive)
-  if (person.spouseId) {
-    const spouse = state.persons[person.spouseId]
-    if (spouse && spouse.alive) return [person.spouseId]
-  }
+  // v0.69: 死亡時に spouseId は消えて formerSpouseIds へ移る。離婚はなく、死別した旧配偶者は
+  //   死亡済みなので、formerSpouseIds のうち存命の者 = 死亡時の配偶者。
+  const spouseIds = [
+    ...(person.spouseId !== undefined ? [person.spouseId] : []),
+    ...(person.formerSpouseIds ?? []),
+  ]
+  const livingSpouseId = spouseIds.find((id) => state.persons[id]?.alive === true)
+  if (livingSpouseId !== undefined) return [livingSpouseId]
 
   // 3. Siblings (alive, same houseId, same parents)
   if (!person.houseId) return []

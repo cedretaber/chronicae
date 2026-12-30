@@ -68,14 +68,7 @@ export function progressRevoltNegotiation(ctx: TickContext, play: DiplomaticPlay
   if (play.primaryDemand?.kind === 'secession') {
     const holding = state.holdings[play.primaryDemand.holdingId]
     if (!holding) return setPlayStatus(ctx, play.id, 'cancelled', 'voided')
-    return applyRevoltEscalation(
-      ctx,
-      play,
-      play.primaryDemand,
-      commonwealthId,
-      targetPolityId,
-      holding.provinceId,
-    )
+    return applyRevoltEscalation(ctx, play, play.primaryDemand, commonwealthId, holding.provinceId)
   }
 
   return ctx
@@ -341,7 +334,7 @@ function applyBailiffDismissalFailure(
     ctx.config.revoltBailiffDismissalFailHouseAffectionPenalty,
   )
   const nextCtx: TickContext = { ...ctx, state }
-  return applyRevoltEscalation(nextCtx, play, demand, commonwealthId, targetPolityId, provinceId)
+  return applyRevoltEscalation(nextCtx, play, demand, commonwealthId, provinceId)
 }
 
 function progressPopularTaxRelief(
@@ -611,6 +604,14 @@ function applyPopularTaxReliefSettlement(
   return { ...ctxEv, events: [...ctxEv.events, event] }
 }
 
+// v0.69: 減税後の税率。下限より低い契約を引き上げてしまわないよう、現行の税率を超えさせない。
+export function calcReliefTaxRate(config: SimulationConfig, currentTaxRate: number): number {
+  return Math.min(
+    currentTaxRate,
+    Math.max(config.minPopularDemandTaxRate, currentTaxRate - config.popularTaxReliefDemandDelta),
+  )
+}
+
 // v0.48 Phase C: unrest Crisis 解決時の譲歩適用 (commonwealth/play なし版, §5.3 / Decision 1)。
 //   tax_relief → 減税 + terms 保護、bailiff_dismissal → 代官罷免 (staleness ガード付き) + 悪評。
 //   いずれも反乱 class の unrest を下げて grievance を実際に解消する (放置すると無限再発するため)。
@@ -633,10 +634,7 @@ export function applyUnrestConcession(ctx: TickContext, crisis: Crisis): TickCon
       const contract = state.landContracts[terminalContractId]
       if (contract) {
         const currentTaxRate = contract.terms.taxRateToGrantor
-        const demandedTaxRate = Math.max(
-          config.minPopularDemandTaxRate,
-          currentTaxRate - config.popularTaxReliefDemandDelta,
-        )
+        const demandedTaxRate = calcReliefTaxRate(config, currentTaxRate)
         state = adjustLandContractTaxRate(state, terminalContractId, demandedTaxRate)
         const c2 = state.landContracts[terminalContractId]
         if (c2) {
@@ -771,7 +769,6 @@ export function applyRevoltEscalation(
   play: DiplomaticPlay,
   demand: RevoltEscalationDemand,
   commonwealthId: PolityId,
-  targetPolityId: PolityId,
   provinceId: ProvinceId,
 ): TickContext {
   const config = ctx.config
@@ -801,7 +798,33 @@ export function applyRevoltEscalation(
   }
 
   // rank 2-4: nominal occupation contract + revolt_independence default + Local Levy + escalated
+  const targetPolityId = terminalHolderId
   let state = ctx.state
+
+  // v0.69: 交渉中に土地の持ち主が替わっていたら、相手国も替える。play.target をそのままにすると、
+  //   争う土地と関係のない元の持ち主が戦争の相手になる。
+  const currentPlay = state.diplomaticPlays[play.id]
+  if (currentPlay?.target.kind === 'polity' && currentPlay.target.id !== terminalHolderId) {
+    const retargeted: DiplomaticPlay = {
+      ...currentPlay,
+      target: { kind: 'polity', id: terminalHolderId },
+      targetSupporters: [],
+    }
+    delete retargeted.targetDelegatePersonId
+    state = { ...state, diplomaticPlays: { ...state.diplomaticPlays, [play.id]: retargeted } }
+    if (commonwealthPolity?.origin?.kind === 'popular_revolt') {
+      state = {
+        ...state,
+        polities: {
+          ...state.polities,
+          [commonwealthId]: {
+            ...commonwealthPolity,
+            origin: { ...commonwealthPolity.origin, originalPolityId: terminalHolderId },
+          },
+        },
+      }
+    }
+  }
 
   // 1. v0.53 (§14.3): nominal occupation contract (正税率, specialStatus なし) を現 terminalContractId 上に作る。
   //   commonwealth を terminal holder にする占拠契約。tax-0 / revolt_seizure specialStatus は使わない。
@@ -866,6 +889,9 @@ export function applyRevoltEscalation(
         byHolding: { ...state.regimentBarracksIndex.byHolding },
         byRegiment: { ...state.regimentBarracksIndex.byRegiment },
       },
+      // v0.69: 連隊の解散は兵舎の POP の雇用も解くので、POP の slice も複製しておく。
+      popGroups: { ...state.popGroups },
+      popIndex: { byHolding: { ...state.popIndex.byHolding } },
     }
     createRegimentWithBarracksMut(state, {
       owner: { kind: 'polity', id: commonwealthId },
@@ -1136,11 +1162,13 @@ function resolveInternalRevolt(
   }
 
   let nextCtx: TickContext = { ...ctx, state }
-  const leaderOutcome: 'executed' | 'pardoned' =
-    roll < successChance * 0.5 ? 'pardoned' : 'executed'
+  // v0.69: 失敗時の roll は必ず successChance 以上なので、残りの区間に直してから半々に分ける。
+  const failureRoll = (roll - successChance) / (1 - successChance)
+  const leaderOutcome: 'executed' | 'pardoned' = failureRoll < 0.5 ? 'pardoned' : 'executed'
   const dissolveResult = dissolveNegotiatingCommonwealth(nextCtx, {
     commonwealthPolityId: commonwealthId,
     leaderOutcome,
+    beneficiaryPolityId: targetPolityId,
   })
   if (dissolveResult.ok) nextCtx = dissolveResult.value.ctx
 

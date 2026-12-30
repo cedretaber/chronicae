@@ -266,7 +266,10 @@ export function checkLandContractsAndPersons(state: WorldState, errors: SimError
     // v0.47 §19.1: titular Polity は active landless が正常 (称号のみ・契約 0)。
     const isTitular = getPolityTerritorialStatus(p) === 'titular'
     if (granteed.length === 0 && p.active) {
-      if (!(p.kind === 'commonwealth' && p.revoltState != null) && !isTitular) {
+      // v0.69: 土地なしで存続してよい共和国は、交渉中か反乱中のものだけ (確立後は廃絶される)。
+      const isUnsettledRevolt =
+        p.kind === 'commonwealth' && p.revoltState != null && p.revoltState.kind !== 'established'
+      if (!isUnsettledRevolt && !isTitular) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Polity ${polityId} is active but has 0 LandContract grantee (§25 #17)`,
@@ -315,12 +318,7 @@ export function checkLandContractsAndPersons(state: WorldState, errors: SimError
           message: `land_grant Polity ${polityId} origin parentHouseId ${o.parentHouseId} does not exist (v0.47 §19.5)`,
         })
       }
-      if (p.rank !== 5) {
-        errors.push({
-          code: 'INTEGRITY_VIOLATION',
-          message: `land_grant Polity ${polityId} must be rank 5 but is rank ${p.rank} (v0.47 §19.5)`,
-        })
-      }
+      // v0.69: 分封国も陞爵できるので rank は検査しない (創設時の rank 5 は由来でしかない)。
       if (p.nameSource.kind !== 'holding') {
         errors.push({
           code: 'INTEGRITY_VIOLATION',

@@ -7,7 +7,8 @@ import type { Project } from '../types/project'
 import type { OrganizationRef } from '../types/office'
 import { personReputationOrganizationKey } from '../types/personReputation'
 import type { PersonActivityLog } from '../types/task'
-import type { HoldingImprovementId } from '../types/ids'
+import type { HoldingId, HoldingImprovementId, LandContractId } from '../types/ids'
+import { getProjectCompletionBlocker } from '../selectors/projectSelectors'
 import { createHoldingImprovementId, createPersonActivityLogId } from '../types/ids'
 import {
   createRealEstateAssetMut,
@@ -88,6 +89,7 @@ export function runProjectOutcomeSystem(ctx: TickContext): TickContext {
     polities: { ...ctx.state.polities },
     houses: { ...ctx.state.houses },
     holdings: { ...ctx.state.holdings },
+    landContracts: { ...ctx.state.landContracts },
     houseShares: { ...ctx.state.houseShares },
     houseShareIndex: {
       byHouse: { ...ctx.state.houseShareIndex.byHouse },
@@ -199,7 +201,16 @@ export function runProjectOutcomeSystem(ctx: TickContext): TickContext {
   }
 
   const log = createLogger(config.debug)
-  for (const project of terminalProjects) {
+  for (const terminalProject of terminalProjects) {
+    // v0.69: 完了から反映までの間に支払えなくなった・対象が失われた場合の保険。
+    //   通常は ProjectMaintenanceSystem が完了させる時点で失敗に振り分ける。
+    const blocker =
+      terminalProject.status === 'completed'
+        ? getProjectCompletionBlocker(ws, config, terminalProject)
+        : undefined
+    const project: Project = blocker
+      ? { ...terminalProject, status: 'failed', terminalReason: blocker }
+      : terminalProject
     log.log('PROJECT_OUTCOME', {
       projectId: project.id,
       kind: project.kind,
@@ -248,7 +259,7 @@ export function runProjectOutcomeSystem(ctx: TickContext): TickContext {
           project.kind === 'acquire_real_estate' ||
           project.kind === 'upgrade_owned_real_estate' ||
           project.kind === 'handle_crisis') &&
-        project.budget.remaining > 0
+        getRefundableBudget(project) > 0
       ) {
         // v0.60.4: 失敗/中断時の残予算も担当者 (supervisor) 総取り (旧: owner 還付)。acquire 失敗を含む。
         creditResidualBudgetToSupervisorMut(ws, project)
@@ -302,6 +313,9 @@ export function runProjectOutcomeSystem(ctx: TickContext): TickContext {
     // v0.53 (B6): 義務強制 Project が解消せず terminal 化した場合、対象 obligation の
     //   activeEnforceProjectId を解除し cooldown を設定する (cooldown 後に再起案可能にする)。
     reconcileEnforceTerminalMut(ws, config, project)
+
+    // v0.69: 押領・上納拒否の再起案待機。
+    recordObligationProjectCooldownMut(ws, config, project)
 
     removeProjectFromIndexMut(ws, project)
     delete ws.projects[project.id]
@@ -473,6 +487,16 @@ function deriveProjectTargetPolity(ws: WorldState, project: Project): Organizati
 //   フォールバックし保存則 (money は移動のみで生成/消滅しない) を守る。
 //   acquire_real_estate の成功は budget=購入代金で売り手へ全額支払い済みのため呼ばない (二重払い=貨幣
 //   創造防止)。acquire の失敗 (売り手未払い) は呼んでよい。
+function getRefundableBudget(
+  project: Extract<Project, { budget: import('../types/project').ProjectBudget }>,
+): number {
+  // v0.69: 不動産取得の「消費」は工程の目安にすぎず、集めた代金は成立時にはじめて売り手へ渡る。
+  //   不成立なら誰にも支払われていないため、集めた全額を戻す (残額だけだと差額が消える)。
+  return project.kind === 'acquire_real_estate'
+    ? project.budget.allocated
+    : project.budget.remaining
+}
+
 function creditResidualBudgetToSupervisorMut(ws: WorldState, project: Project): void {
   // budget を持つ funded kind のみ対象 (union 絞り込み)。それ以外は no-op。
   if (
@@ -484,7 +508,7 @@ function creditResidualBudgetToSupervisorMut(ws: WorldState, project: Project): 
   ) {
     return
   }
-  const remaining = project.budget.remaining
+  const remaining = getRefundableBudget(project)
   if (remaining <= 0) return
   const supervisor = ws.persons[project.supervisorPersonId]
   if (supervisor && supervisor.alive) {
@@ -584,7 +608,7 @@ function applyNonDiplomaticEffectMut(
       break
     // v0.53 義務強制 (Phase 1-2 簡易版): 対象 seizure/default を resolved 化
     case 'enforce_obligation':
-      applyEnforceObligationMut(ws, project, emitEvent)
+      applyEnforceObligationMut(ws, config, project, emitEvent)
       break
     // v0.61 商会 (§18): 完了時に route/branch を生成・level up。生成 guard は §24.1 invariant と同型。
     case 'open_trade_route':
@@ -597,7 +621,7 @@ function applyNonDiplomaticEffectMut(
       applyBuildCompanyBranchMut(ws, project, emitEvent)
       break
     case 'upgrade_company_headquarters':
-      applyUpgradeCompanyHeadquartersMut(ws, project, emitEvent)
+      applyUpgradeCompanyHeadquartersMut(ws, config, project, emitEvent)
       break
   }
 }
@@ -707,6 +731,7 @@ function applyBuildCompanyBranchMut(
 
 function applyUpgradeCompanyHeadquartersMut(
   ws: WorldState,
+  config: SimulationConfig,
   project: Project,
   emitEvent: (input: CreateSimEventInput) => void,
 ): void {
@@ -715,6 +740,7 @@ function applyUpgradeCompanyHeadquartersMut(
   if (!company || company.status !== 'active') return
   const hq = getCompanyHeadquarters(ws, project.companyId)
   if (!hq) return
+  if (hq.level >= config.merchantHeadquartersMaxLevel) return
   setMerchantEstablishmentLevelMut(ws, hq.id, hq.level + 1)
   emitEvent({
     type: 'MERCHANT_HQ_UPGRADED',
@@ -818,6 +844,58 @@ function reconcileEnforceTerminalMut(
   }
 }
 
+// v0.69: 不動産収益の押領・上納拒否の Project が成否を問わず終わったら、同じ holding / 契約への
+//   次の起案を一定期間止める (goalSelectors が候補化で参照する)。中止 (cancelled) は対象外。
+function recordObligationProjectCooldownMut(
+  ws: WorldState,
+  config: SimulationConfig,
+  project: Project,
+): void {
+  if (project.status === 'cancelled') return
+  if (project.kind === 'seize_real_estate_income') {
+    setRealEstateSeizureCooldownMut(ws, config, project.holdingId)
+  } else if (project.kind === 'withhold_land_contract_tax') {
+    setTaxDefaultCooldownMut(ws, config, project.targetLandContractId)
+  } else {
+    return
+  }
+  // 待機中に準備作業だけを繰り返さないよう、目標側の次回起案も同じ週まで止める。
+  const aim = project.origin.kind === 'aim' ? ws.aims[project.origin.aimId] : undefined
+  if (aim?.status === 'active') {
+    const cooldownWeeks =
+      project.kind === 'seize_real_estate_income'
+        ? config.seizureProjectCooldownWeeks
+        : config.landContractDefaultProjectCooldownWeeks
+    ws.aims[aim.id] = { ...aim, nextProjectAllowedWeek: ws.absoluteWeek + cooldownWeeks }
+  }
+}
+
+function setRealEstateSeizureCooldownMut(
+  ws: WorldState,
+  config: SimulationConfig,
+  holdingId: HoldingId,
+): void {
+  const holding = ws.holdings[holdingId]
+  if (!holding) return
+  ws.holdings[holdingId] = {
+    ...holding,
+    realEstateSeizureCooldownUntilWeek: ws.absoluteWeek + config.seizureProjectCooldownWeeks,
+  }
+}
+
+function setTaxDefaultCooldownMut(
+  ws: WorldState,
+  config: SimulationConfig,
+  contractId: LandContractId,
+): void {
+  const contract = ws.landContracts[contractId]
+  if (!contract) return
+  ws.landContracts[contractId] = {
+    ...contract,
+    taxDefaultCooldownUntilWeek: ws.absoluteWeek + config.landContractDefaultProjectCooldownWeeks,
+  }
+}
+
 // v0.53 押領 outcome (§7.2/§11.1)。owner Polity が holding 内の脆弱 House-owned asset を押領。
 //   RealEstateSeizure を作成し、rightfulOwner House へ real_estate_seizure Pressure を立てる。
 //   asset.owner は保持したまま (LandRevenue 上だけ owner income を止める, §25)。
@@ -884,6 +962,7 @@ function applySeizeRealEstateIncomeMut(
 //   resolved にし、関連 Pressure を削除する。
 function applyEnforceObligationMut(
   ws: WorldState,
+  config: SimulationConfig,
   project: Project,
   emitEvent: (input: CreateSimEventInput) => void,
 ): void {
@@ -893,6 +972,8 @@ function applyEnforceObligationMut(
     const d = ws.landContractDefaults[project.target.id]
     if (!d || d.status !== 'active') return
     changeLandContractDefaultStatusMut(ws, d.id, 'resolved')
+    // v0.69: 取り立てに屈した直後に、また上納を拒まない。
+    setTaxDefaultCooldownMut(ws, config, d.targetLandContractId)
     removeObligationPressuresMut(ws, { kind: 'land_contract_default', id: d.id })
     const claimantRef = getPolityNameRefForEmit(ws, d.claimantPolityId)
     const occupierRef = getPolityNameRefForEmit(ws, d.occupiedByPolityId)
@@ -924,6 +1005,8 @@ function applyEnforceObligationMut(
   if (!seizure || seizure.status !== 'active') return
 
   changeRealEstateSeizureStatusMut(ws, seizure.id, 'resolved')
+  // v0.69: 取り返された直後に、また同じ土地で押領を始めない。
+  setRealEstateSeizureCooldownMut(ws, config, seizure.holdingId)
 
   // この seizure に紐づく Pressure (relatedObligation 一致) を削除する
   removeObligationPressuresMut(ws, { kind: 'real_estate_seizure', id: seizure.id })
@@ -1649,11 +1732,19 @@ function addAimProgressForCompletedProjectMut(
   project: Project,
 ): void {
   if (project.origin.kind !== 'aim') return
+  // v0.69: 押領の目標は、Project の完了ではなく SeizureProcess の成立で進む (seizureResolution)。
+  if (project.kind === 'execute_seizure') return
   const aim = ws.aims[project.origin.aimId]
   if (!aim || aim.status !== 'active') return
 
   let progressGain: number
   switch (aim.kind) {
+    // v0.69: 1 件の押領・上納拒否で目標を達成とする。終了後は同じ対象への再起案を待たせるため、
+    //   複数回の完了を求めると達成できない。
+    case 'seize_vulnerable_real_estate_income':
+    case 'withhold_overlord_tax':
+      progressGain = aim.targetProgress
+      break
     case 'develop_owned_holding':
       progressGain = config.aimProgressGainDevelopmentProject
       break

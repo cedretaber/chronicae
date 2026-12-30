@@ -11,6 +11,9 @@ import { addHouselessPerson } from '../mutations/houseMutations'
 import { markPersonDeadWithInheritance } from '../mutations/politicalRightInheritance'
 import { getHouselessPersons } from '../selectors/availabilitySelectors'
 import { getActiveFactionMembership } from '../selectors/factionSelectors'
+import { hasActiveHoldingOffice } from '../selectors/officeSelectors'
+import { runDeadPersonLogPurgeSystem } from './deadPersonLogPurgeSystem'
+import { runEstateSettlementSystem } from './estateSettlementSystem'
 
 // v0.17 §5.4: HouselessPersonGenerationSystem
 // Every January, maintain houseless Person count via birth and fading.
@@ -192,6 +195,7 @@ function pruneHouseless(ctx: TickContext, targetReduction: number): TickContext 
       }
     }
     if (hasActiveOffice) continue
+    if (hasActiveHoldingOffice(ctx.state, pid)) continue
     if (getActiveFactionMembership(ctx.state, pid)) continue
 
     // Qualification checks
@@ -207,6 +211,7 @@ function pruneHouseless(ctx: TickContext, targetReduction: number): TickContext 
   const toPrune = candidates.slice(0, targetReduction)
 
   let currentCtx = ctx
+  const fadedIds: PersonId[] = []
   for (const { personId } of toPrune) {
     const person = currentCtx.state.persons[personId]
     if (!person || !person.alive) continue
@@ -215,6 +220,7 @@ function pruneHouseless(ctx: TickContext, targetReduction: number): TickContext 
     })
     if (!deadResult.ok) continue
     currentCtx = { ...currentCtx, state: deadResult.value }
+    fadedIds.push(personId)
 
     const { event, ctx: ec } = createSimEvent(currentCtx, {
       type: 'PERSON_FADED_FROM_HISTORY',
@@ -227,6 +233,12 @@ function pruneHouseless(ctx: TickContext, targetReduction: number): TickContext 
     })
     currentCtx = { ...ec, events: [...ec.events, event] }
   }
+  if (fadedIds.length === 0) return currentCtx
 
-  return currentCtx
+  // v0.69: 死亡ログの purge と遺産処理は本 system より前に走り終えているため、消えた人物だけを
+  //   対象にここで通す (wealth が残ると年末 integrity の「死者の wealth は 0」に違反する)。
+  const deathsBefore = currentCtx.deathsThisTick
+  currentCtx = runDeadPersonLogPurgeSystem({ ...currentCtx, deathsThisTick: fadedIds })
+  currentCtx = runEstateSettlementSystem(currentCtx)
+  return { ...currentCtx, deathsThisTick: [...deathsBefore, ...fadedIds] }
 }

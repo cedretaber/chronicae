@@ -5,6 +5,7 @@ import type { SimError } from '../mutations/errors'
 import type { WorldState } from '../types/world'
 import { getPolityTerritorialStatus } from '../types/polity'
 import type { SimulationConfig } from '../config/defaultConfig'
+import { isInRange } from './integrityIndexHelpers'
 
 export function checkDiplomacyWarRegiment(
   state: WorldState,
@@ -118,13 +119,13 @@ export function checkDiplomacyWarRegiment(
       }
     }
     // progress / tension は 0..100
-    if (play.progress < 0 || play.progress > 100) {
+    if (!isInRange(play.progress, 0, 100)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `DiplomaticPlay ${idStr} progress=${play.progress} outside [0, 100] (§20)`,
       })
     }
-    if (play.tension < 0 || play.tension > 100) {
+    if (!isInRange(play.tension, 0, 100)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `DiplomaticPlay ${idStr} tension=${play.tension} outside [0, 100] (§20)`,
@@ -307,7 +308,7 @@ export function checkDiplomacyWarRegiment(
       'targetCommitment',
     ] as const) {
       const val = play[field]
-      if (val < 0 || val > 100) {
+      if (!isInRange(val, 0, 100)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `DiplomaticPlay ${idStr} ${field}=${val} outside [0, 100] (§10)`,
@@ -534,7 +535,7 @@ export function checkDiplomacyWarRegiment(
         code: 'INTEGRITY_VIOLATION',
         message: `War ${idStr} warScore is not finite (§14.2)`,
       })
-    } else if (war.warScore < -100 || war.warScore > 100) {
+    } else if (!isInRange(war.warScore, -100, 100)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `War ${idStr} warScore=${war.warScore} out of range -100..100 (§14.2)`,
@@ -1126,7 +1127,7 @@ export function checkDiplomacyWarRegiment(
     }
 
     // §18 (v0.37): Battle summary invariants (set されたフィールドのみ検査)。
-    if (battle.frontage !== undefined && battle.frontage <= 0) {
+    if (battle.frontage !== undefined && !(battle.frontage > 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Battle ${idStr} frontage=${battle.frontage} must be > 0 (§18)`,
@@ -1227,7 +1228,7 @@ function checkBattleLog(
         message: `BattleLog ${idStr}: log.id=${log.id as string} does not match record key (§21.B)`,
       })
     }
-    if (log.effectiveFrontage <= 0) {
+    if (!(log.effectiveFrontage > 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `BattleLog ${idStr} effectiveFrontage=${log.effectiveFrontage} must be > 0 (§21.B)`,

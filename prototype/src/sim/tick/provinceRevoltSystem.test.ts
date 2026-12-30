@@ -155,6 +155,32 @@ describe('runProvinceRevoltSystem (Stage B)', () => {
     expect(foundPlay).toBe(true)
   })
 
+  it('減税の余地がない契約では、実在の代官の罷免を要求する (v0.69)', () => {
+    const demands = new Set<string>()
+    for (let i = 0; i < 40; i++) {
+      const { state } = buildWorld({
+        popUnrest: 99,
+        popSize: 2000,
+        development: 0,
+        polityControl: 5,
+        treasury: 0,
+      })
+      for (const a of Object.values(state.holdingOfficeAssignments)) {
+        state.holdingOfficeAssignments[a.id] = { ...a, holderPersonId: 'p-leader' as PersonId }
+      }
+      const next = runProvinceRevoltSystem(
+        makeCtx(state, `root-${i}`, {
+          provinceRevoltChanceDivisor: 30,
+          provinceRevoltMaxChance: 1,
+        }),
+      )
+      for (const c of Object.values(next.state.crises)) {
+        if (c.kind === 'unrest' && c.demand) demands.add(c.demand.kind)
+      }
+    }
+    expect([...demands]).toEqual(['bailiff_dismissal'])
+  })
+
   it('low-unrest conditions: no revolt triggered', () => {
     const { state } = buildWorld({
       popUnrest: 5,

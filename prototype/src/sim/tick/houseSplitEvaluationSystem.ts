@@ -56,7 +56,7 @@ export function runHouseSplitEvaluationSystem(ctx: TickContext): TickContext {
     const leaderId = getHouseLeader(currentCtx.state, houseId)
     const leader = leaderId ? currentCtx.state.persons[leaderId] : undefined
     // 跡継ぎ（現当主基準の継承順位上位 N 人）は分家を興さない。getAdultSuccessionCandidates の
-    //   血統スコアは「house 内の死亡メンバー」基準で生存当主のケースでは heir 順にならないため、
+    //   血統スコアは「直近に死亡した前当主」基準で生存当主のケースでは heir 順にならないため、
     //   現当主 leader を基準に getTopHeirIds で再計算して除外する。
     const heirIds =
       leader !== undefined

@@ -2,13 +2,13 @@ import type { TickContext } from '../tick/context'
 import { makeHouseId, createSimEvent } from '../tick/context'
 import { nameParam, entityRef } from '../types/event'
 import { randomFloat } from '../rng/rng'
-import type { HouseId, PersonId, ProvinceId } from '../types/ids'
+import type { HouseId, PersonId } from '../types/ids'
 import type { House } from '../types/house'
 import type { WorldState } from '../types/world'
 import type { CtxResult } from './result'
 import { ok, err } from './result'
 import { createOfficeAssignment } from './officeMutations'
-import { movePersonToHouse } from './personMutations'
+import { movePersonToHouse, revokeHouseOfficesOfPerson } from './personMutations'
 import { getHouseLeader } from '../selectors/officeSelectors'
 import { getHousePrimaryPolityId } from '../selectors/polityRelations'
 import { getHouseControlledProvinceIds } from '../selectors/landContractSelectors'
@@ -147,18 +147,13 @@ export function splitHouse(
       message: `splitHouse: parent house ${input.houseId} not found after update`,
     })
 
-  const splitProvincesSet = new Set<string>(splitProvinces.map((id) => id as string))
-  const parentControlled = getHouseControlledProvinceIds(resultCtx.state, input.houseId)
-  const newParentSeatProvinceId: ProvinceId = splitProvincesSet.has(parentHouse.seatProvinceId)
-    ? (parentControlled.find((pid) => !splitProvincesSet.has(pid as string)) ??
-      parentHouse.seatProvinceId)
-    : parentHouse.seatProvinceId
   const newParentMemberIds = parentHouse.memberIds.filter((pid) => !familyPersonIds.has(pid))
   const newParentWealth = parentHouse.wealth - newHouseWealth
 
+  // v0.69: Province の移管は未実装なので、親 House の seatProvinceId は変えない
+  //   (seat は primary polity の判定に使われ、土地が動かないのに所属が変わってしまう)。
   const newParentHouseObj = {
     ...parentHouse,
-    seatProvinceId: newParentSeatProvinceId,
     memberIds: newParentMemberIds,
     wealth: newParentWealth,
     cadetHouseIds: [...parentHouse.cadetHouseIds, newHouseId],
@@ -186,7 +181,14 @@ export function splitHouse(
       ...splitterPersonCurrent,
       houseId: newHouseId,
     }
-    resultCtx = { ...resultCtx, state: { ...resultCtx.state, persons: newPersons } }
+    resultCtx = {
+      ...resultCtx,
+      state: revokeHouseOfficesOfPerson(
+        { ...resultCtx.state, persons: newPersons },
+        splitterPerson.id,
+        input.houseId,
+      ),
+    }
   }
 
   for (const personId of newMemberIds) {

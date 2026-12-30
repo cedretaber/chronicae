@@ -317,7 +317,9 @@ function generateFounderFamily(
   if (!founderCurrent) return currentCtx
 
   const minChildAge = 0
-  const maxChildAge = founderAge - 16
+  // v0.69: 配偶者は founder より若いことがあるため、両親の若い方を基準に子の年齢上限を決める。
+  const spouseAge = spouseId !== undefined ? currentCtx.state.persons[spouseId]?.age : undefined
+  const maxChildAge = Math.min(founderAge, spouseAge ?? founderAge) - 16
   if (maxChildAge < minChildAge) return currentCtx
 
   const fatherId = founder.sex === 'male' ? founderId : spouseId

@@ -2,6 +2,7 @@ import type { SimError } from '../mutations/errors'
 import type { WorldState } from '../types/world'
 import type { SimulationConfig } from '../config/defaultConfig'
 import type { MerchantCompanyId } from '../types/ids'
+import { isInRange } from './integrityIndexHelpers'
 import { getCompanyHeadquarters, getAdjacentStateRegionIds } from '../selectors/merchantSelectors'
 
 // v0.61 商会・交易システムの整合性検査。
@@ -192,7 +193,7 @@ export function checkMerchant(
     if (!state.merchantCompanies[route.companyId]) {
       err(`TradeRoute ${route.id} references missing company ${route.companyId}`)
     }
-    if (route.level < 1) {
+    if (!isInRange(route.level, 1)) {
       err(`TradeRoute ${route.id} level ${route.level} must be >= 1`)
     }
     if (route.status !== 'active') continue

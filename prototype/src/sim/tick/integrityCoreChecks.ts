@@ -11,6 +11,7 @@ import { POP_TYPES, getPopStratum } from '../types/popGroup'
 import { WEEKS_PER_YEAR } from '../utils/timeUtils'
 import type { WorkplaceRef } from '../types/workplaceRef'
 import { workplaceRefKey } from '../types/workplaceRef'
+import { isInRange } from './integrityIndexHelpers'
 
 // v0.63: employerId が指す entity の holdingId を返す。entity が存在しなければ null。
 function resolveEmployerHoldingId(state: WorldState, ref: WorkplaceRef): HoldingId | null {
@@ -36,13 +37,13 @@ function resolveEmployerHoldingId(state: WorldState, ref: WorkplaceRef): Holding
 
 export function checkCoreEntities(state: WorldState, errors: SimError[], debug: boolean): void {
   // §17.1 Time invariants (v0.19)
-  if (state.currentWeekOfYear < 1 || state.currentWeekOfYear > WEEKS_PER_YEAR) {
+  if (!isInRange(state.currentWeekOfYear, 1, WEEKS_PER_YEAR)) {
     errors.push({
       code: 'INTEGRITY_VIOLATION',
       message: `currentWeekOfYear=${state.currentWeekOfYear} outside valid range [1, ${WEEKS_PER_YEAR}]`,
     })
   }
-  if (state.absoluteWeek < 0) {
+  if (!isInRange(state.absoluteWeek, 0)) {
     errors.push({
       code: 'INTEGRITY_VIOLATION',
       message: `absoluteWeek=${state.absoluteWeek} is negative`,
@@ -61,7 +62,7 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
   for (const shareId of Object.keys(state.houseShares)) {
     const share = state.houseShares[shareId as import('../types/ids').HouseShareId]
     if (!share) continue
-    if (share.rawPower < 0) {
+    if (!isInRange(share.rawPower, 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `HouseShare ${shareId} has negative rawPower: ${share.rawPower}`,
@@ -110,7 +111,7 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
       })
     }
 
-    if (office.unpaidCount < 0) {
+    if (!isInRange(office.unpaidCount, 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `OfficeAssignment ${officeId} has negative unpaidCount`,
@@ -195,7 +196,7 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
   for (const personId of Object.keys(state.persons)) {
     const person = state.persons[personId as import('../types/ids').PersonId]
     if (!person) continue
-    if (person.wealth < 0) {
+    if (!isInRange(person.wealth, 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Person ${personId} has negative wealth: ${person.wealth}`,
@@ -207,7 +208,7 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
   for (const polityId of Object.keys(state.polities)) {
     const polity = state.polities[polityId as PolityId]
     if (!polity) continue
-    if (polity.treasury < 0) {
+    if (!isInRange(polity.treasury, 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Polity ${polityId} has negative treasury: ${polity.treasury}`,
@@ -219,7 +220,7 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
   for (const houseId of Object.keys(state.houses)) {
     const house = state.houses[houseId as HouseId]
     if (!house) continue
-    if (house.wealth < 0) {
+    if (!isInRange(house.wealth, 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `House ${houseId} has negative wealth: ${house.wealth}`,
@@ -286,13 +287,13 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
     for (const k of ABILITY_KEYS) {
       const ability = person.abilities[k]
       const aptitude = person.aptitudes[k]
-      if (ability < 0 || ability > ABILITY_HARD_CAP) {
+      if (!isInRange(ability, 0, ABILITY_HARD_CAP)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Person ${personId} ability.${k}=${ability} is outside [0, ${ABILITY_HARD_CAP}]`,
         })
       }
-      if (aptitude < 0 || aptitude > ABILITY_HARD_CAP) {
+      if (!isInRange(aptitude, 0, ABILITY_HARD_CAP)) {
         errors.push({
           code: 'INTEGRITY_VIOLATION',
           message: `Person ${personId} aptitude.${k}=${aptitude} is outside [0, ${ABILITY_HARD_CAP}]`,
@@ -311,7 +312,7 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
   for (const personId of Object.keys(state.persons)) {
     const person = state.persons[personId as import('../types/ids').PersonId]
     if (!person) continue
-    if (!person.alive && person.wealth > 0) {
+    if (!person.alive && !(person.wealth <= 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `Dead person ${personId} still has wealth=${person.wealth}`,
@@ -496,7 +497,7 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
     }
 
     // 4. size >= 0
-    if (pop.size < 0) {
+    if (!isInRange(pop.size, 0)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `PopGroup ${popGroupId} has negative size ${pop.size}`,
@@ -504,7 +505,7 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
     }
 
     // 5. v0.58: needSatisfaction in [0, 100]（wealth 指数は退役）
-    if (pop.needSatisfaction < 0 || pop.needSatisfaction > 100) {
+    if (!isInRange(pop.needSatisfaction, 0, 100)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `PopGroup ${popGroupId} has needSatisfaction ${pop.needSatisfaction} outside [0, 100]`,
@@ -520,7 +521,7 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
     }
 
     // 6. unrest in [0, 100]
-    if (pop.unrest < 0 || pop.unrest > 100) {
+    if (!isInRange(pop.unrest, 0, 100)) {
       errors.push({
         code: 'INTEGRITY_VIOLATION',
         message: `PopGroup ${popGroupId} has unrest ${pop.unrest} outside [0, 100]`,
@@ -542,48 +543,8 @@ export function checkCoreEntities(state: WorldState, errors: SimError[], debug: 
     // TODO: capacity over-exceed warning (§17.2 item 8) — requires selector import, deferred
   }
 
-  // 18. Active Polity has active polity:leader Office (WARN)
-  for (const polityId of Object.keys(state.polities)) {
-    const polity = state.polities[polityId as PolityId]
-    if (!polity || !polity.active) continue
-    const leader = getHouseLeader(state, polity.ownerHouseId as HouseId)
-    if (leader) {
-      const officeKey = Object.keys(state.officeAssignments).find(
-        (k) =>
-          state.officeAssignments[k as import('../types/ids').OfficeAssignmentId]
-            ?.holderPersonId === leader,
-      )
-      const office = officeKey
-        ? state.officeAssignments[officeKey as import('../types/ids').OfficeAssignmentId]
-        : undefined
-      if (debug && office && office.active) {
-        console.warn(
-          `Active Polity ${polityId} has active polity:leader Office via House ${polity.ownerHouseId}`,
-        )
-      }
-    }
-  }
-
-  // 19. Active House has active house:leader Office (WARN)
-  for (const houseId of Object.keys(state.houses)) {
-    const house = state.houses[houseId as HouseId]
-    if (!house || !house.active) continue
-    if (house.kind === 'system') continue
-    const leader = getHouseLeader(state, houseId as HouseId)
-    if (leader) {
-      const officeKey = Object.keys(state.officeAssignments).find(
-        (k) =>
-          state.officeAssignments[k as import('../types/ids').OfficeAssignmentId]
-            ?.holderPersonId === leader,
-      )
-      const office = officeKey
-        ? state.officeAssignments[officeKey as import('../types/ids').OfficeAssignmentId]
-        : undefined
-      if (debug && office && office.active) {
-        console.warn(`Active House ${houseId} has active house:leader Office`)
-      }
-    }
-  }
+  // 18. (v0.69) active Polity の leader 不在は integrityLifecycleChecks が検査する
+  // 19. active House の leader 不在は上の 3. が検査する
 
   // v0.16: 旧 Province.ownerHouseId / polityId 系の不変条件は廃止 (§8)。
   // 対応する v0.16 不変条件 (§25 の grantee active Polity / chain consistency など) は後続コミットで追加。

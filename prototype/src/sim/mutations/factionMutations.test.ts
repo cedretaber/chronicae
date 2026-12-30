@@ -610,9 +610,24 @@ describe('reassignProjectsOfDeadSupervisor (executed leader cascade)', () => {
     return { ctx: { ...ctx, state }, leaderId, projectId }
   }
 
-  it('再選定候補がいなければ project を failed にし PROJECT_FAILED を emit する', () => {
-    // owner 家は creator のみ (supervisor 選定は creator を除外) → 再選定不能
+  it('候補が creator しかいなければ creator 本人が引き継ぐ (v0.69)', () => {
+    const { ctx, projectId } = setupExecutedLeaderWithProject([])
+    const result = dissolveNegotiatingCommonwealth(ctx, {
+      commonwealthPolityId: createPolityId('c', 0),
+      leaderOutcome: 'executed',
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.ctx.state.projects[projectId]).toMatchObject({
+      status: 'active',
+      supervisorPersonId: createPersonId('pe', 9),
+    })
+  })
+
+  it('creator も死亡していて候補がいなければ project を failed にし PROJECT_FAILED を emit する', () => {
     const { ctx, leaderId, projectId } = setupExecutedLeaderWithProject([])
+    const creatorId = createPersonId('pe', 9)
+    ctx.state.persons[creatorId] = { ...ctx.state.persons[creatorId]!, alive: false }
 
     const result = dissolveNegotiatingCommonwealth(ctx, {
       commonwealthPolityId: createPolityId('c', 0),

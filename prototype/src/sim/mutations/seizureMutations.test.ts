@@ -376,10 +376,10 @@ describe('seizure transfer by truncating the contract chain', () => {
   })
 })
 
-describe('grace period on failure (v0.68)', () => {
+describe('grace period on failure (v0.68 / v0.69)', () => {
   it.each([
     ['contested', 50 + defaultConfig.landClaimGracePeriodYears * 48],
-    ['active', undefined],
+    ['active', 50 + defaultConfig.landClaimGracePeriodYears * 48],
   ] as const)('%s seizure', (status, expected) => {
     const { state, aggressorPolityId, defenderPolityId, holdingId } = buildWorld()
     const projectId = 'proj-1' as ProjectId

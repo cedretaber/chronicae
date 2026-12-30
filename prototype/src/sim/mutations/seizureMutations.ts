@@ -3,10 +3,7 @@ import type { SimulationConfig } from '../config/defaultConfig'
 import type { PolityId, HoldingId, AimId, ProjectId, ClaimId, SeizureProcessId } from '../types/ids'
 import { createSeizureProcessId } from '../types/ids'
 import type { SeizureProcess, SeizureProcessStatus } from '../types/seizureProcess'
-import { calcPolityMilitaryPower } from '../selectors/militarySelectors'
-import { getPolityLeader } from '../selectors/officeSelectors'
-import { getRoleScore, abilityOutputFactor } from '../selectors/abilitySelectors'
-import { getProvinceHoldings } from '../selectors/landContractSelectors'
+import { computeSeizureProgressRates } from '../selectors/seizureProgressSelectors'
 import { planSeizureTransfer, getSeizureDisplacedPolityIds } from '../selectors/seizureSelectors'
 import { applyLandContractTransferPlan, eliminateContractFromChain } from './landContractMutations'
 import { createClaimFromLostTerritoryMut } from './claimMutations'
@@ -58,21 +55,6 @@ function removeFromSeizureIndex(draft: WorldState, process: SeizureProcess): voi
   removeFromArrayIdx(idx.byDefender, process.defenderPolityId, process.id)
 }
 
-// aggressor が押領対象 Holding と同一 Province 内に、別の terminal Holding を既に保有しているか
-// (地理的一体化・補給線ボーナス。goalSelectors の seize_holding 候補スコアと同じ着眼点)。
-function hasAggressorAdjacentHolding(
-  state: WorldState,
-  holdingId: HoldingId,
-  aggressorPolityId: PolityId,
-): boolean {
-  const holding = state.holdings[holdingId]
-  if (!holding) return false
-  const siblings = getProvinceHoldings(state, holding.provinceId)
-  return siblings.some(
-    (h) => h.id !== holdingId && state.holdingTerminalPolityCache[h.id] === aggressorPolityId,
-  )
-}
-
 // SeizureProcess を生成する。aggressorProgress/defenderProgress は 0 始まり、progressRate は
 // 生成時点の軍事力比・指導者の統治能力・請求権 (Claim) の有無・隣接 Holding の有無から決定する
 // (§2.7)。以後の週次進行は seizureProcessSystem (後続タスク) が rate を積み上げる。
@@ -89,40 +71,11 @@ export function createSeizureProcessMut(
 ): SeizureProcessId {
   const id = createSeizureProcessId(draft.nextSeizureProcessId++)
 
-  const aggressorPower = calcPolityMilitaryPower(draft, config, aggressorPolityId)
-  const defenderPower = calcPolityMilitaryPower(draft, config, defenderPolityId)
-  const totalPower = aggressorPower + defenderPower
-  // -1 (defender 圧倒) .. +1 (aggressor 圧倒) の軍事力優位度。
-  const powerEdge = totalPower > 0 ? (aggressorPower - defenderPower) / totalPower : 0
-
-  const aggressorLeaderId = getPolityLeader(draft, aggressorPolityId)
-  const aggressorAbilityFactor = aggressorLeaderId
-    ? abilityOutputFactor(getRoleScore(draft, aggressorLeaderId, 'governance'), config)
-    : 1
-  const defenderLeaderId = getPolityLeader(draft, defenderPolityId)
-  const defenderAbilityFactor = defenderLeaderId
-    ? abilityOutputFactor(getRoleScore(draft, defenderLeaderId, 'governance'), config)
-    : 1
-
-  let aggressorProgressRate =
-    config.seizureBaseProgressPerTask *
-    (1 + powerEdge * config.seizureMilitaryPowerWeight) *
-    (1 + (aggressorAbilityFactor - 1) * config.seizureAbilityWeight)
-  let defenderProgressRate =
-    config.seizureBaseProgressPerTask *
-    (1 - powerEdge * config.seizureMilitaryPowerWeight) *
-    (1 + (defenderAbilityFactor - 1) * config.seizureAbilityWeight)
-
-  // Claim 保有 (過去にこの Holding を失った請求権) は aggressor の押領を正当化し勢いを増す。
-  if (claimId) aggressorProgressRate *= config.seizureClaimBonus
-  // 同一 Province 内に既存拠点があれば補給線ボーナス。
-  if (hasAggressorAdjacentHolding(draft, holdingId, aggressorPolityId)) {
-    aggressorProgressRate *= config.seizureAdjacentHoldingBonus
-  }
-
-  // 軍事的に絶望的な側でも最低限の進行は保証する (rate 0 化による永久膠着を避ける)。
-  aggressorProgressRate = Math.max(0.5, aggressorProgressRate)
-  defenderProgressRate = Math.max(0.5, defenderProgressRate)
+  const { aggressorProgressRate, defenderProgressRate } = computeSeizureProgressRates(
+    draft,
+    config,
+    { holdingId, aggressorPolityId, defenderPolityId, hasClaim: claimId !== undefined },
+  )
 
   const process: SeizureProcess = {
     id,
@@ -269,7 +222,7 @@ export function resolveSeizureSuccessMut(
 }
 
 // 押領失敗: 両 Project を終了して SeizureProcess を failed 化する (領地移転・Claim発行なし)。
-// 係争化していた場合だけ grace period を付け、最後通牒と断念の繰り返しを防ぐ。
+// v0.69: 係争化の有無によらず grace period を付け、同じ土地で押領と断念を繰り返すのを防ぐ。
 export function resolveSeizureFailureMut(
   draft: WorldState,
   config: SimulationConfig,
@@ -278,8 +231,6 @@ export function resolveSeizureFailureMut(
 ): void {
   const process = draft.seizureProcesses[seizureProcessId]
   if (!process || isTerminalSeizureStatus(process.status)) return
-  if (process.status === 'contested') {
-    protectHoldingMut(draft, config, process.holdingId, absoluteWeek)
-  }
+  protectHoldingMut(draft, config, process.holdingId, absoluteWeek)
   finishSeizureMut(draft, process, 'failed')
 }

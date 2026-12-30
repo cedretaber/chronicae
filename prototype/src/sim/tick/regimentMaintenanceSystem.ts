@@ -12,7 +12,8 @@ import { isOrganizationActive } from '../selectors/organizationSelectors'
 
 // v0.36 §14 RegimentMaintenanceSystem
 //
-// active Regiment の owner / home / war 参照を lazy に整理する。consistency 系 system の後・
+// 解散済みでない Regiment の owner / home / war 参照を lazy に整理する (v0.69 で壊滅した連隊も含めた)。
+// consistency 系 system の後・
 // cleanupWarSystem の前に interval 1 で走る (§14.2 / §14.7)。
 // soft reference (currentWarId / owner active / homeHolding 存在) は IntegrityCheck の hard invariant
 // ではなく (§18.4)、本 system が遅延処理する。
@@ -24,7 +25,7 @@ import { isOrganizationActive } from '../selectors/organizationSelectors'
 //   4. currentWarId が live(active) war を指していない → demobilize (§14.3)
 // disband は war 参照解除を兼ねるため demobilize と二重処理しない。
 //
-// perf: active 以外は skip。変更が出るまで draft を clone しない (lazy clone)。
+// perf: 解散済みは skip。変更が出るまで draft を clone しない (lazy clone)。
 // 多くの週は land transfer / 滅亡 / 終戦が無く no-op で素通りする。
 
 export function runRegimentMaintenanceSystem(ctx: TickContext): TickContext {
@@ -47,6 +48,9 @@ export function runRegimentMaintenanceSystem(ctx: TickContext): TickContext {
         byHolding: { ...ctx.state.regimentBarracksIndex.byHolding },
         byRegiment: { ...ctx.state.regimentBarracksIndex.byRegiment },
       },
+      // v0.69: disband は兵舎の POP の雇用も解くので、POP の slice も複製しておく。
+      popGroups: { ...ctx.state.popGroups },
+      popIndex: { byHolding: { ...ctx.state.popIndex.byHolding } },
     }
     cloned = true
   }
@@ -54,7 +58,7 @@ export function runRegimentMaintenanceSystem(ctx: TickContext): TickContext {
   for (const idStr of regimentIds) {
     const rid = idStr as RegimentId
     const r0 = ws.regiments[rid]
-    if (!r0 || r0.status !== 'active') continue
+    if (!r0 || r0.status === 'disbanded') continue
 
     // 1. homeHolding 消失 → disband (§14.5)
     const homeHoldingId = getRegimentHoldingId(ws, r0)
@@ -75,7 +79,7 @@ export function runRegimentMaintenanceSystem(ctx: TickContext): TickContext {
 
     // 付け替えで owner が変わった可能性があるため再 read。
     const r = ws.regiments[rid]
-    if (!r || r.status !== 'active') continue
+    if (!r || r.status === 'disbanded') continue
 
     // 3. owner inactive → disband (§14.4)
     if (!isOrganizationActive(ws, r.owner)) {

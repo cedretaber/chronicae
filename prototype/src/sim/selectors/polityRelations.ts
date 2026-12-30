@@ -166,29 +166,24 @@ export function getHousePrimaryPolityId(state: WorldState, houseId: HouseId): Po
   // 2) terminal Province 数の合計が最大の Polity
   // 3) 同数なら development 合計が最大
   // 4) それも同じなら PolityId 昇順
-  const stats = new Map<
-    string,
-    { polityId: PolityId; provinceCount: number; development: number }
-  >()
-  for (const polityId of owned) {
-    let count = 0
-    let dev = 0
-    for (const provinceId of getPolityTerminalProvinceIds(state, polityId)) {
-      const province = state.provinces[provinceId]
-      if (!province) continue
-      count += 1
-      dev += getProvinceDevelopmentFromHoldings(state, provinceId)
+  const entries = owned.map((polityId) => ({
+    polityId,
+    provinceIds: getPolityTerminalProvinceIds(state, polityId),
+  }))
+  const maxCount = Math.max(...entries.map((e) => e.provinceIds.length))
+  const largest = entries.filter((e) => e.provinceIds.length === maxCount)
+  // v0.69: development の合計は同数のときだけ要る。呼び出しが多いので、決着済みなら計算しない。
+  if (largest.length === 1) return largest[0]?.polityId
+  let best: { polityId: PolityId; development: number } | undefined
+  // owned は PolityId 昇順なので、厳密に大きいときだけ差し替えれば同値は ID 昇順で決まる。
+  for (const { polityId, provinceIds } of largest) {
+    let development = 0
+    for (const provinceId of provinceIds) {
+      development += getProvinceDevelopmentFromHoldings(state, provinceId)
     }
-    stats.set(polityId, { polityId, provinceCount: count, development: dev })
+    if (!best || development > best.development) best = { polityId, development }
   }
-  const entries = [...stats.values()]
-  if (entries.length === 0) return owned[0]
-  entries.sort((a, b) => {
-    if (b.provinceCount !== a.provinceCount) return b.provinceCount - a.provinceCount
-    if (b.development !== a.development) return b.development - a.development
-    return a.polityId.localeCompare(b.polityId)
-  })
-  return entries[0]?.polityId
+  return best?.polityId
 }
 
 // v0.47 §12.5 — House 一円支配集約の sink (集約先) Polity。
