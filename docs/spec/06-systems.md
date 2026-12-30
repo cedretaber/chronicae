@@ -2056,11 +2056,11 @@ v0.69: 敵軍の総大将・指揮官・参謀・兵站官は候補から外す�
 **supply ループ**: 各 active War、各 side について:
 1. staff refresh → 2. province 解決（getWarGoalProvince。undefined なら decay-only skip）→ 3. regiment 集計（supplyDemand ≤ 0 なら decay-only skip）→ 4. supplyAccess / forageEfficiency 再計算 → 5. supplyPressure 蓄積更新（前週 localHostility を参照）→ 6. localHostility 蓄積更新（今週 supplyPressure を参照）→ 7. plunderPressure 蓄積更新（今週両方を参照）→ 8. shortage band 判定 → 9. regiment attrition（band 別 org/morale/strength damage。cavalry は `cavalrySupplyAttritionMultiplier` 倍）→ 10. collapse risk（catastrophic のみ、RNG ロール → `destroyRegimentMut`）→ 11. 通常徴発 condition damage（primary holding の storage_infrastructure。silent）→ 12. harsh requisition（threshold + RNG → condition/wealth/unrest damage + event）→ 13. plunder（threshold + RNG → condition/wealth/unrest damage + war_damage Crisis + event）→ 14. retroactive adjustment（supplyRelief / hostilityGain / plunderRelief を最終値に反映）→ 15. supplyState 書き戻し
 
-**war_damage Crisis**: plunder 時に `createCrisisMut` で直接生成（`spawnWarDamageCrisis` は呼ばない。理由: 全 improvement 一律 condition -40 + POP size -2% が二重計上・POP casualties 不導入と矛盾）。既存 active war_damage があれば severity 加算 + deadline 延長。新規生成時は `resolveCrisisHandlers` + `createHandleCrisisProjectMut` + `CRISIS_CREATED` event。
-
 **需要と供給の単位（v0.70）**: `supplyDemand` は兵力 100 を 1 とする値、`supplyAccess × forageEfficiency` は 0〜200 程度の指数なので、後者に `warSupplyCapacityPerAccess`（0.2）を掛けて養える兵力に換算してから比べる。`pressureGain = max(0, supplyDemand − 換算後の供給) × warSupplyPressureGainFactor`。v0.69 まではこの換算が無く、補給不足が一度も起きていなかった。係数は「小〜中規模の軍は養え、大軍や補給の届かない土地での戦いでは不足する」強さに合わせている。
 
 **徴発・略奪の対象（v0.70）**: 係争 Province の holding のうち、略奪は敵陣営の Polity が terminal の土地だけを対象とし、無ければ起きない。徴発と通常の現地調達は敵陣営の土地を優先し、無ければ自陣営の土地で行う。どちらも WarGoal の holding を先頭、残りを ID 順とし、波及先も同じ一覧から選ぶ。戦争に関係の無い Polity の土地には及ばない。
+
+**war_damage Crisis**: plunder 時に `createCrisisMut` で直接生成（`spawnWarDamageCrisis` は呼ばない。理由: 全 improvement 一律 condition -40 + POP size -2% が二重計上・POP casualties 不導入と矛盾）。既存 active war_damage があれば severity 加算 + deadline 延長。新規生成時は `resolveCrisisHandlers` + `createHandleCrisisProjectMut` + `CRISIS_CREATED` event。
 
 **新 Event**: `SUPPLY_ATTRITION`（normal/major）、`SUPPLY_HARSH_REQUISITION`（normal）、`SUPPLY_PLUNDER`（major）。いずれも warId を messageParams に含み、entityRefs に war ref を含むため `chronicleIndex.byWar` に載る。
 
@@ -2412,6 +2412,12 @@ Goal の生成・レビュー・abandon を管理する。tick 登録は 4w だ�
 GoalKind のスコアリングは `goalSelectors.ts` の `scorePolityGoalKind` / `scoreHouseGoalKind` で実装。system House は除外。
 
 差し替え判断の keepScore は `progress*0.5 + (active Aim が 1 つでもあれば 10) + clamp(goalAge年, 0, 10)*5`。「進行中の Aim があるか」のボーナスは並列 Aim 数（§6.57）で増やさない（`Math.min(activeAims.length, 1)` でクランプ）。多数の並列 Aim が keepScore を吊り上げて Goal が永久固定されるのを防ぐため。
+
+**停滞による見直し（v0.70）**: 年齢の加点があるため、上式だけでは 5 年を過ぎた Goal が永久に残る。そこで Goal に `lastProgressWeek`（最後に配下の Aim が成功した週。未設定なら `createdWeek` から数える）を持たせ、成果の無い年が `goalStagnationGraceYears`（5）を超えた分について 1 年あたり `goalStagnationPenaltyPerYear`（5）を keepScore から引く。進捗 0 の Goal はおよそ 13〜15 年で見直しに入る。
+
+- 減点によって `goalSwitchThreshold` 以下になった場合は、今の kind を候補から外して選び直す。スコアが正の別候補が無ければ今の Goal を続け、翌年また判定する。
+- 差し替え時は旧 Goal の active Aim も放棄され、それを起点とする Project は ProjectMaintenanceSystem が `aim_terminal` で中止する。進行中の外交劇・戦争・押領は続く。
+- PersonGoal は対象外。
 
 イベント: `GOAL_CREATED` / `GOAL_REVIEWED` / `GOAL_ABANDONED`
 

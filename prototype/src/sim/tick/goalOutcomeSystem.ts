@@ -55,7 +55,11 @@ export function runGoalOutcomeSystem(ctx: TickContext): TickContext {
     const isPersonGoal = goal.owner.kind === 'person'
     const progressCeil = isPersonGoal ? 100 : goal.targetProgress
     const newProgress = clamp(goal.progress + progressDelta, 0, progressCeil)
-    let updatedGoal: Goal = { ...goal, progress: newProgress }
+    let updatedGoal: Goal = {
+      ...goal,
+      progress: newProgress,
+      ...(aim.status === 'succeeded' && { lastProgressWeek: currentCtx.state.absoluteWeek }),
+    }
 
     // Person Goal は fulfillment であり succeeded にならない
     if (!isPersonGoal && updatedGoal.progress >= updatedGoal.targetProgress) {

@@ -768,6 +768,9 @@ export type SimulationConfig = {
   goalReviewIntervalWeeks: number
   goalMinimumDurationWeeks: number
   goalSwitchThreshold: number
+  // v0.70: 成果 (Aim の成功) が無い年がこれを超えると、超過 1 年ごとに維持点を減らす
+  goalStagnationGraceYears: number
+  goalStagnationPenaltyPerYear: number
   goalProgressOnAimSucceeded: number
   goalProgressOnAimFailed: number
   goalProgressOnAimAbandoned: number
@@ -1416,11 +1419,11 @@ export type SimulationConfig = {
   warSupplyPressureCatastrophicThreshold: number
   warSupplyPressureDecayPerWeek: number
   warSupplyPressureGainFactor: number
+  // v0.70: supplyAccess × forageEfficiency (0..200 程度の指数) を、養える兵力 (100 人単位) に換算する係数
+  warSupplyCapacityPerAccess: number
   warSupplyLocalHostilityToPressureFactor: number
   warSupplyLocalHostilityDecayPerWeek: number
   warSupplyPlunderPressureDecayPerWeek: number
-  // v0.70: supplyAccess × forageEfficiency (0..200 程度の指数) を、養える兵力 (100 人単位) に換算する係数
-  warSupplyCapacityPerAccess: number
   warSupplyPressureToPlunderFactor: number
   warSupplyHostilityToPlunderFactor: number
   warSupplyPressureToHostilityFactor: number
@@ -2445,6 +2448,8 @@ export const defaultConfig: SimulationConfig = {
   goalReviewIntervalWeeks: 48,
   goalMinimumDurationWeeks: 144,
   goalSwitchThreshold: 20,
+  goalStagnationGraceYears: 5,
+  goalStagnationPenaltyPerYear: 5,
   goalProgressOnAimSucceeded: 25,
   goalProgressOnAimFailed: -10,
   goalProgressOnAimAbandoned: -5,
