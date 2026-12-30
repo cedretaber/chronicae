@@ -29,10 +29,14 @@ function tick(input: TickInput): TickResult
 
 ```bash
 cd prototype
-npm run cli -- --seed <seed> --years <n> [--weeks <n>] [--integrity-per-system] [--json]
+npm run cli -- --seed <seed> [--years <n> | --weeks <n>] [--integrity-per-system] [--json]
 ```
 
 その他に以下のフラグも利用できる（完全な一覧は `--help` を参照）：`--config <json>`（`defaultConfig` のキーを上書き）、`--dump-world`、`--digest`、`--report`、`--report-snapshot`、`--preset`、`--locale`、`--perf`、`--debug`、`--help`。
+
+v0.69: 未知のフラグ、値の欠落、整数でない回数はエラー（exit 1）にする。打ち間違えたゲートのコマンドが成功に見えるのを防ぐためである。`--json`・`--digest`・`--report -` はどれも stdout を専有するので、同時に指定できない。
+
+`--json` は 1 行 1 オブジェクトの NDJSON を出力する。行の種類は `kind` で見分ける。`tick` は全 tick を 1 行ずつ（イベントの無い週も含む。第 48 週だけ `decisions` が付く）、`perf` は `--perf` 指定時のみ、`summary` は最終行で合計だけを持ち、イベントは繰り返さない。
 
 コーディングエージェントがバグ検出・動作確認に利用することを想定している。
 

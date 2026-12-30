@@ -13,7 +13,7 @@
 | HOUSE_LEADER_CHANGED | normal | 家長交代 |
 | SHARE_SHIFTED | minor | Share 分布の有意な変化 |
 | PERSON_DIED | normal | 人物死亡 |
-| IMPORTANT_PERSON_DIED | major | 重要人物死亡（`mortalitySystem` が notable death＝house / polity leader 相当を `PERSON_DIED` から type 昇格して emit。単一イベント・重複なし。Chronicle の life カテゴリを成立させる。§6.62） |
+| IMPORTANT_PERSON_DIED | major | 重要人物死亡（`mortalitySystem` が notable death＝house / polity leader 相当を `PERSON_DIED` から type 昇格して emit。単一イベント・重複なし。v0.69: 反乱の首謀者の処刑でも messageKey `person.executed` で emit する。Chronicle の life カテゴリを成立させる。§6.62） |
 | PERSON_CAME_OF_AGE | minor / normal | adolescence→young_adulthood 遷移時に `lifeStageProgressionSystem` が emit（messageKey `person.came_of_age`）。一般人物=minor / 主要人物=normal。importance で entityRefs を出し分け（一般=`[person]` / 主要=`[person, house, polity]`）。主要人物のみメイン EventLog に表示（§11）。全人物が個人 Chronicle に残る（§6） |
 | PERSON_ENTERED_OLD_AGE | minor / normal | mature_adulthood→old_age 遷移時に emit（messageKey `person.entered_old_age`）。importance / entityRefs 方針は PERSON_CAME_OF_AGE と同じ |
 | PERSON_BORN_IN_OBSCURITY | minor | 無家人物が在野に出現（houselessPersonGenerationSystem） |
@@ -85,7 +85,7 @@
 | LAND_CONTRACT_DEFAULT_STARTED | major | v0.53: LandContract chain の上納義務不履行が発生（origin=tax_default は withhold_land_contract_tax Project 成功、revolt_independence は反乱独立。LandContractDefault 作成）。Chronicle category=land。entityRefs: holding / province / occupiedByPolity / claimantPolity |
 | LAND_CONTRACT_DEFAULT_RESOLVED | normal | v0.53: 上納不履行が enforce 成功で解消（LandContractDefault → resolved。self-executed enforce 経路の専用 event。play/war 経由は settlement event で narrate）。Chronicle category=land |
 | LAND_CONTRACT_DEFAULT_LEGALIZED | major | v0.53: 20年時効で不履行が既成事実化（prescriptionSystem。`spliceOutClaimantContract` で直近 grantor 1 段を splice、LandContractDefault → legalized）。Chronicle category=land |
-| LAND_CONTRACT_DEFAULT_CANCELLED | minor | v0.53: 前提崩壊・dangling / 反乱鎮圧で不履行を取消（obligationConsistencySystem / suppressRevolt。occupiedBy・claimant 非 active / 契約消滅 / holding 消滅等。LandContractDefault → cancelled）。Chronicle category=land |
+| LAND_CONTRACT_DEFAULT_CANCELLED | minor | v0.53: 前提崩壊・dangling / 反乱鎮圧で不履行を取消（obligationConsistencySystem / suppressRevolt。occupiedBy・claimant 非 active / 契約消滅 / 当事者の交代 / holding 消滅等。LandContractDefault → cancelled）。Chronicle category=land |
 | PROJECT_STARTED | minor | Project 開始 |
 | PROJECT_COMPLETED | normal | Project 完了 |
 | PROJECT_FAILED | minor | Project 失敗 |

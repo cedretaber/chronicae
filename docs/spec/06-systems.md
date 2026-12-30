@@ -4,6 +4,8 @@
 
 Polity ごとに首都から BFS、House ごとに本拠地から BFS を行い、各 Province の支配力を更新する。
 
+v0.69: 複数の国が分け持つ province では、holding ごとに持ち主の首都からの距離と能力を使う。
+
 **支配力上限（二段階 clamp）**:
 
 ```ts
@@ -58,7 +60,8 @@ const delta = pop.size * baseGrowth * growthFactor * wealthFactor * unrestFactor
 **6.2.1a carrying capacity（食料扶養力）の導出（v0.60.3）**
 
 `pressure = state 人口 / carrying capacity`、`carrying capacity = foodSupply / 人口加重 per-capita 食料需要`。
-食料供給 `foodSupply` は state 食料市場の直近 clearing の `Σ food資源 sellOrders × FOOD_RESOURCE_VALUE`（`getStateFoodSupply`）。
+食料供給 `foodSupply` は state 食料市場の直近 clearing の `Σ food資源 max(0, sellOrders − nonFinalUse) × FOOD_RESOURCE_VALUE`（`getStateFoodSupply`）。
+`nonFinalUse` は加工原料としての実消費と他市場への輸出の合計で、価格履歴の各点に記録する（v0.69）。v0.68 までは差し引いておらず、原料の穀物と製品、輸出元と輸入先で同じ食料を二重に数えていた。
 
 - **v0.55–v0.60**: per-capita 食料需要は config 定数 `perCapitaFoodNeed`（固定 1.0）だった。
 - **v0.60.3**: この固定値を廃止し、**需要側（needSatisfaction）と同一の導出値**へ統一した（`getPerCapitaFoodNeed`）。
@@ -142,7 +145,7 @@ pop.wealth = clamp(pop.wealth, 0, 100)
 pop.unrest = clamp(pop.unrest, 0, 100)
 ```
 
-**normalizePopSizes**（IntegrityCheck 直前）: 就業（`employed: true`）POP は `minPopSizeByClass` で下限保証。未就業（`employed: false`）POP は size が `popSizeEpsilon` 以下で削除する。
+**normalizePopSizes**（IntegrityCheck 直前）: 就業・未就業を問わず size が `popSizeEpsilon` 以下の POP を畳む（v0.55 で `minPopSizeByClass` への底上げは撤廃）。**v0.69**: 削除ではなく、同じ holding の同じ PopType で最大の POP へ合流させる（人口・money を保存）。合流先が無いときだけ削除する。満員の職場の自然増は毎月ごく小さな失業 POP として切り出されるため、削除していると人口と money が漏れ続けていた。合流で定員を超えた分は翌月の EmploymentRebalanceSystem が再び切り出し、epsilon を超えた時点で失業 POP として残る。
 
 ### 6.3 EmploymentRebalanceSystem（4週ごと）
 
@@ -254,7 +257,7 @@ EmploymentRebalanceSystem の後・LandRevenueSystem の直前に実行する月
 > **v0.55 拡張**: v0.54 の 3 資源（food/raw_materials/processed_goods）を **21 ResourceKind の商品経済**へ拡張した。market-clearing の基本骨格（imbalance ベース価格・全量 revenue/cost・§6.3c.1）は不変だが、(1) 資源を 21 種化、(2) POP 需要を NeedCategory 化、(3) recipe 投入を InputCategory 化、(4) 2 段清算を **DAG 依存順 1-pass** へ一般化、(5) PopType 別の理想労働構成（laborTypeFulfillmentModifier）、(6) recipeSlots 自動入れ替え（§6.3d）、(7) 建設 Project の建築資材需要を市場へ注入、を追加した。詳細は §6.3c.2、ドラフト spec `docs/drafts/spec-v055-update.md`（§4–§25、正本）参照。
 
 - **資源（v0.55）**: `ResourceKind` 21 種（§3.2c）。食料・飲料 6 / 原料 8 / 加工品 7。dual-use（grain は staple_food かつ beer の input、fabric は basic_clothing かつ clothes の input、等）を扱う。
-- **生産（v0.55 / v0.57 で改訂）**: RealEstateAsset は `recipeSlots`（20 slot = 100%、slot は労働配分比率で生産量乗数ではない）で 23 種 recipe（§3.2c）を採用する。holding の employed POP を **各 PopStratum** ごとに per-asset の capacity×stratum weight 比で按分（`computeAllocatedLaborByAsset`、RealEstateAsset は複数 stratum を同時雇用、§13.4。upper は雇用しない）。`recipeLabor = allocatedLabor × (slot/totalSlots)`。**v0.57**: `basePotential = recipeLabor × effectiveLaborMult × baseOutputPerLabor × recipeScaleMultiplier × productionFacilityModifier × polityControlModifier`、**産出 = basePotential × throughputMult**（熟練 directOutputPower と書記 throughput、§6.3c.2）。v0.55 の `laborTypeFulfillmentModifier` は撤去。**asset.level は雇用枠（`capacityPerLevel × level` = 施設サイズ）にのみ効き、労働あたり生産性には掛けない**。development modifier は production path から撤去。
+- **生産（v0.55 / v0.57 で改訂）**: RealEstateAsset は `recipeSlots`（20 slot = 100%、slot は労働配分比率で生産量乗数ではない）で 23 種 recipe（§3.2c）を採用する。**v0.69**: 各 asset の投入労働は、その asset を `employerId` に持つ POP の size 合計（`computeAllocatedLaborByAsset`）。隣の asset・improvement・商会・兵舎の労働者は混ざらず、労働者 0 の asset は産出しない（旧: holding の employed POP を stratum ごとに per-asset 容量比で按分しており、v0.63 の雇用主別 POP と食い違っていた）。upper は雇用しない（§13.4）。`recipeLabor = allocatedLabor × (slot/totalSlots)`。**v0.57**: `basePotential = recipeLabor × effectiveLaborMult × baseOutputPerLabor × recipeScaleMultiplier × productionFacilityModifier × polityControlModifier`、**産出 = basePotential × throughputMult**（熟練 directOutputPower と書記 throughput、§6.3c.2）。v0.55 の `laborTypeFulfillmentModifier` は撤去。**asset.level は雇用枠（`capacityPerLevel × level` = 施設サイズ）にのみ効き、労働あたり生産性には掛けない**。development modifier は production path から撤去。
 - **地形と生産（v0.55 の効き方 ＋ v0.59 地形特性）**: terrain / feature は **asset の雇用容量（capacity）の乗数**として生産に効く（`realEstateTerrainCapacityMultiplier` / `realEstateFeatureCapacityMultiplier` を assetTerm に乗算、§4.1 / §9）。容量が増えれば雇用できる POP が増え総産出が増える。**v0.59: `landQuality` は廃止**（容量乗数から除去、実質 1.0・平均不変。holding 単位の変動表現は「広闊な地形」trait の不動産スロット数に移譲）。
   - **v0.59 地形特性 (TerrainTrait) による産出ブースト**: terrain/feature に相関した名前付き特性を Province 単位で持ち（`Province.traits`、§3）、`output` 効果を持つ特性は該当 raw 資源の **per-output 産出倍率**として効く。`resourceProductionSelectors` の output 確定点（`potentialOutputs[resource] += potential × amount × traitMult`）で乗算し、`getProvinceOutputTraitMultiplier(state, config, holdingId, resource)` が holding→province の traits から倍率を返す（複数 trait は乗算・該当無し 1.0）。**input（`basePotential` 基準）には掛けない**ため、同じ労働・入力で産出だけ増える純生産性ボーナスになる。これが v0.55 で「未実装の将来枠」とされた地形→per-labor 産出チャネルの実装（recipe 単位ではなく Province trait 単位で実現）。
   - **対象は input を持たない raw/採掘産出に限る**（grain/fish/iron_ore/gems/stone/timber/fur/fruit 等）。加工品に output trait を掛けると input 据え置きのまま output が増え「無償財」になるため、config 定義側で raw 資源のみを対象にする。
@@ -262,7 +265,7 @@ EmploymentRebalanceSystem の後・LandRevenueSystem の直前に実行する月
   - 初期 4+1 特性（balance-defer の default、§9）: fertile_land（plains/hills→grain×1.3,fruit×1.2）/ rich_fishery（水辺 feature→fish×1.4）/ rich_lode（mountains/hills→iron_ore/gems/stone×1.3）/ dense_forest（forest/hills→timber×1.4,fur×1.2）/ open_terrain（plains/wetlands→slot+1）。付与は worldgen で地形/feature 相関・複数可・確率付与（決定的、`assignTerrainTraits`）。密度は `terrainTraitDensityMultiplier` で一括調整可。
   - なお RealEstateKind 単位の `allowedTerrains`（§3.2c）は asset の建設可否ゲートで産出量には効かない。fishing_hut は farm recipe の一つで水辺 feature を要求しないため内陸 farm でも採用でき魚を産する（漁場の高効率化は rich_fishery trait で表現）。
 - **市場（v0.55 DAG 化）**: 市場単位は StateRegion（`marketKey = stateRegionId`）。在庫なし。**Victoria 3 型の抽象市場清算（§6.3c.1）**は不変。v0.55 では清算順を「raw を先・processed を後」の固定 2 段から、**resource dependency graph の topological order（level 昇順）1-pass** へ一般化（§6.3c.2）。価格は平滑化して履歴保存（`marketResourcePriceHistoryLimit`=120 = 10年分）。新 21 資源は初月 history が無いため `smoothedPrice` 不在時は `basePrice` を fallback（§4.3a）。
-- **snapshot**: asset / holding 単位の月次 `RealEstateProductionResult` / `HoldingResourceRevenueSnapshot`（per-month。owner 会計は持たず生の per-asset netRevenue のみ）。asset の `grossRevenue = Σ sellOrders × marketPrice`、`inputCost = Σ actualInputConsumed × marketPrice`、`netRevenue = grossRevenue − inputCost`。**netRevenue は負になり得る**（input 不足の workshop は input 代を払いつつ floor 倍しか産出できない）。`totalNetRevenue = Σ max(0, asset netRevenue)`（赤字資産は 0 床留め）。**v0.58 賃金 carve**: `RealEstateProductionResult.wageShare`（= `max(0, netRevenue) × wageShareOfNetRevenue`、暫定 0.3）を持つ。ResourceEconomySystem の**最終 pass**（全 market 清算・snapshot 確定後）で、各 asset の `wageShare` を雇用 PopType の PopGroup へ `computeAssetPopTypeShares × wageRoleWeightByRole`（役割重み: skilled 1.4 / primary 1.0 / throughput 0.6）の正規化比で `PopGroup.money` に mint する（§6.3c.5）。`wageShare` は**実際に mint された合計**を記録し、雇用 PopType が不在なら 0（owner から carve しない＝carve==mint を構造保証）。LandRevenue はこの `wageShare` を控除する（後述）。**v0.56 read-model 追加**: `RealEstateProductionResult.recipeBreakdown`（recipe 別の `outputs`/`inputs`/`grossRevenue`/`inputCost`/`netRevenue`/`inputFulfillment`/`laborTypeFulfillment`）を保持。システムは元々 recipe 単位で計算してから asset へ集約していたため新規計算は無く、UI で「原材料 → ⚙ → 産出」と充足率をレシピ別に提示するための内訳保存のみ（integrity・分配・生産計算は非参照、月次上書き、`market.recipes` 出現順で決定的）。**充足率の見せ方**: asset 集約値（`inputFulfillment`/`laborTypeFulfillment` の slotCount 加重平均）は一次生産レシピ=1 が混ざりボトルネックが鈍るため UI 要約には使わず、施設要約・Holding カードは **min（最低レシピ＝ボトルネック）**、不動産詳細は **レシピ別**に提示する（入力充足は原材料を持つレシピのみ）。
+- **snapshot**: asset / holding 単位の月次 `RealEstateProductionResult` / `HoldingResourceRevenueSnapshot`（per-month。owner 会計は持たず生の per-asset netRevenue のみ）。asset の `grossRevenue = Σ sellOrders × marketPrice`、`inputCost = Σ actualInputConsumed × marketPrice`、`netRevenue = grossRevenue − inputCost`。**netRevenue は負になり得る**（input 不足の workshop は input 代を払いつつ floor 倍しか産出できない）。`totalNetRevenue = Σ max(0, asset netRevenue)`（赤字資産は 0 床留め）。**v0.58 賃金 carve**: `RealEstateProductionResult.wageShare`（= `max(0, netRevenue) × wageShareOfNetRevenue`、暫定 0.3）を持つ。ResourceEconomySystem の**最終 pass**（全 market 清算・snapshot 確定後）で、各 asset の `wageShare` をその asset に雇われた PopGroup へ `computeAssetPopTypeShares × wageStratumMultiplier`（階層別重み: lower 1.0 / middle 1.5、v0.63 で旧 `wageRoleWeightByRole` を置換）の正規化比で `PopGroup.money` に mint する（§6.3c.5）。`wageShare` は**実際に mint された合計**を記録し、雇用 PopType が不在なら 0（owner から carve しない＝carve==mint を構造保証）。LandRevenue はこの `wageShare` を控除する（後述）。**v0.56 read-model 追加**: `RealEstateProductionResult.recipeBreakdown`（recipe 別の `outputs`/`inputs`/`grossRevenue`/`inputCost`/`netRevenue`/`inputFulfillment`/`laborTypeFulfillment`）を保持。システムは元々 recipe 単位で計算してから asset へ集約していたため新規計算は無く、UI で「原材料 → ⚙ → 産出」と充足率をレシピ別に提示するための内訳保存のみ（integrity・分配・生産計算は非参照、月次上書き、`market.recipes` 出現順で決定的）。**充足率の見せ方**: asset 集約値（`inputFulfillment`/`laborTypeFulfillment` の slotCount 加重平均）は一次生産レシピ=1 が混ざりボトルネックが鈍るため UI 要約には使わず、施設要約・Holding カードは **min（最低レシピ＝ボトルネック）**、不動産詳細は **レシピ別**に提示する（入力充足は原材料を持つレシピのみ）。
 - **POP needSatisfaction（v0.58 で wealth から置換、§6.3c.5）**: v0.55 の「shortage → wealth/unrest delta」を退役し、**予算制約消費の結果**で `needSatisfaction`(0..100) を決める。per-tier 充足 = `affordByTier[tier] × marketFill[tier]`（買えた割合 × 市場で満たせた割合の**積**）、これを `needSatisfactionTierWeight`（essential 0.6 / ordinary 0.3 / luxury 0.1）で加重平均 ×100 → `needSatisfactionSmoothing`(0.5) で平滑化。afford×fill の積にすることで「金が無い（貧困）」も「市場に無い（欠乏）」も両方シグナルに乗る。unrest はここでは即時更新せず、popSystem が needSatisfaction を介して駆動する（poverty/prosperity/growth）。旧 v0.55 の wealth/unrest 即時 delta（`needShortageWealthPenaltyByTier` 等）は撤去。
 - **POP money（v0.58 貨幣経済、§6.3c.5）**: `PopGroup.money`（≥0）は **extensive な財産 stock**。労働所得（賃金 mint）で増え、消費（v0.58 Phase 2 予算制約消費の burn）で減る source/sink モデル（抽象市場は非保存のまま流用）。**worldgen seed** = essential N ヶ月分相当（`worldgenPopMoneyMonthsOfEssential`=4）× stratum 倍率（lower 1.0 / middle 1.5 / upper 3.0）× size。**人口変動での保存**: 移動/転職/雇用変更/merge は **per-capita 保存**（`movePopSizeToKeyMut` / `movePopEmploymentMut` は size 比で money を比例移送、`addToOrCreatePopGroupMut` の merge は money を **sum**＝extensive、wealth/needSatisfaction は size 加重平均＝intensive）。死亡（size 減）は money を `finalSize/oldSize` で比例 burn、出生（size 増）は据え置き（per-capita 希釈・相続なし）。global の money は非保存（賃金 mint・消費 burn・死亡 burn・sub-epsilon POP 除去）だが「移動/merge で保存」は単体テストで担保（narrow conservation）。**v0.58 Phase 1 段階**では money は蓄積するのみで消費は旧 wealth 経路（Phase 2 で予算制約消費へ移行し wealth 指数を退役、§6.3c.5）。
 - **needSatisfaction（v0.58、§6.3c.5）**: `PopGroup.needSatisfaction`（0..100 intensive）。Phase 2 で need 充足度（afford × market-fill）として unrest を駆動する。Phase 1 では worldgen で seed するのみ（未使用）。
@@ -314,7 +317,7 @@ EmploymentRebalanceSystem の後・LandRevenueSystem の直前に実行する月
 
 POP の財産を 0..100 wealth 指数から具体的な **money 残高(stock)** へ移行した。source/sink モデル（賃金=mint・消費=burn、抽象市場は非保存のまま流用）。`PopGroup` は `money`(extensive) ＋ `needSatisfaction`(intensive 0..100) の 2 本立てで、0..100 `wealth` を退役。
 
-- **賃金 mint（労働所得チャネル）**: resourceEconomySystem の**最終 pass**（全 market 清算・snapshot 確定後）で、各 asset の `wageShare = max(0, netRevenue) × wageShareOfNetRevenue`(v0.58 balance=**0.5**＝粗利の半分を労働者へ) を雇用 PopType の PopGroup へ mint する。配分比 = `computeAssetPopTypeShares(state, asset) × wageRoleWeightByRole[role]` を正規化（役割: skilled 1.4 / primary 1.0 / throughput 0.6、`popWageDefinitions.ts`）。`wageShare` は**実際に mint された合計**を記録し、雇用 PopType 不在なら 0（owner から carve しない＝**carve==mint** を構造保証）。LandRevenue は `positiveNet = max(0, netRevenue − wageShare)` で控除するため owner/税/国庫が wageRate 分縮む（労使ゼロサムの山分け）。
+- **賃金 mint（労働所得チャネル）**: resourceEconomySystem の**最終 pass**（全 market 清算・snapshot 確定後）で、各 asset の `wageShare = max(0, netRevenue) × wageShareOfNetRevenue`(v0.58 balance=**0.5**＝粗利の半分を労働者へ) を雇用 PopType の PopGroup へ mint する。配分比 = `computeAssetPopTypeShares(state, asset) × wageStratumMultiplier[stratum]` を正規化（lower 1.0 / middle 1.5。v0.63 で `wageRoleWeightByRole` は廃止）。**v0.69**: `computeAssetPopTypeShares` はその asset に雇われた POP の size 比なので、労働者がいる asset では賃金予算の全額が支払われる（旧: holding 全体の職種比を使っており、その asset にいない職種の取り分 = 予算の約 1/4 が未払いのまま所有者側に残っていた）。`wageShare` は**実際に mint された合計**を記録し、雇用 PopType 不在なら 0（owner から carve しない＝**carve==mint** を構造保証）。LandRevenue は `positiveNet = max(0, netRevenue − wageShare)` で控除するため owner/税/国庫が wageRate 分縮む（労使ゼロサムの山分け）。
 - **upper 配当 mint（現地貴族・支配者の取り分）**: 上流(nobles/patricians)は「給料」でなく**配当**を受ける。landRevenueSystem で holding 単位に `collected × upperDividendShareOfNetRevenue`(**0.20**) を、**雇用枠に就いている upper POP にのみ** size 比例で mint する。雇用 upper 不在なら carve しない（carve==mint）。**失業 upper は受け取らない**＝没落（money 枯渇→既存の降格機構で下位転落、`popJobChangeSystem`）。背景: 現地貴族（豪族）が holding 収入の相当部分を取り、Polity は完全な支配を確立していない前近代の構造を再現する。将来的にこの配当率を Polity 政策/代官方針で可変にし、中央集権 vs 地方分権のトレードオフを表現する構想がある。
 - **施設(improvement)労働者の俸給（holding 収入から、施設労働者本人へ）**: 施設(manor_house/town_hall/storage)は収益を生まないので、施設に雇用される POP の給料は holding 収入(owner 取り分)から確保する。給与水準は同 stratum の生産 per-capita 相当にする。実装は **2 段**: (1) stratum 単位で施設人件費総額 `supplementByStratum_s = (同 stratum 生産者の生産賃金総額) × facCap_s/prodCap_s` を求める(`facCap_s`=施設雇用枠容量 / `prodCap_s`=生産 asset 雇用枠容量、level 込み。この総額は従来式と同一で owner 影響を変えない)。`prodCap_s=0` の stratum(upper)は生産賃金ゼロ→対象外(別途配当)。(2) `supplementByStratum_s` を各 stratum の**施設 slot を持つ popType** へ施設 facCap 比で按分し、**その popType の雇用 PopGroup 本人**へ mint する。該当 popType の雇用 POP が不在(slot 未充足)なら carve しない(`carve==mint`)。mint 総額を asset へ `max(0,netRevenue)` 比で按分し `wageShare` に合算して LandRevenue が控除する(施設俸給も労働コスト=owner 収入から)。**v0.58 で受取人を是正**: 旧実装は施設人件費を**生産者 POP** に上乗せ mint しており、生産 asset に登場しない**施設専用 popType(soldiers / bureaucrats / merchants 等。soldiers は `realEstateDefinitions` に無く improvement 専用)は収入経路ゼロ→money 枯渇→needSat 0** に張り付いていた。これを「施設人件費は施設労働者本人へ」に付け替え、soldiers 等が同 stratum 生産者と同 per-capita 相当の収入を得るようにした(生産者には上乗せしない)。総額・stratum カバレッジは従来どおりで owner 影響はほぼ不変(実測 seed1/40年: wageShare 62.7%→63.6%、+0.9pp=trajectory 差の範囲)。soldiers pcMoney(emp) 3.5→16.6 等、施設専用 popType の購買力が改善。determinism: byHolding/slot/popType 固定順・RNG 非消費。
 - **POP 資産課税（lower/middle の死蔵 sink、land 税と合流）**: POP.money の唯一の sink は消費(marketFill 律速)のため、mint > goods だと lower/middle に money が死蔵する。これを削るため `popWealthTaxRate`(0.03 月次) で **per-capita floor(`popWealthTaxFloorPerCapita`=2.0)超過分**に課税する。**land 税と同じ holding 収入(holdingTaxable)へ合流**させ、代官の collectionEfficiency・手数料・契約 chain で treasury へ流す共通経路に乗せる（landRevenueSystem）。**納税額(POP burn)= nominal 全額**、**徴税額(treasury 到達)= holdingTaxable × collectionEfficiency** の一部。差分(徴税効率ロス=不正・賄賂)は**世界から消滅**する意図的 sink。**floor 以下の貧困層は非課税**(累進)・**upper は除外**(死蔵は将来 Project 出資で使う、§13)。史実の間接税/賦課が持つ「持てる者により多く」の累進 intent を stock 課税で抽象化したもの。国別の課税方式多様化(人頭税/資産税・対象層)は将来の「国の制度」で対応(§13)。
@@ -325,7 +328,7 @@ POP の財産を 0..100 wealth 指数から具体的な **money 残高(stock)** 
 - **money の人口保存（narrow conservation）**: money は extensive。移動/転職/雇用変更（`movePopSizeToKeyMut` / `movePopEmploymentMut`）は size 比で比例移送、merge（`addToOrCreatePopGroupMut` / 重複統合）は **sum**。死亡（size 減）は比例 burn、出生（size 増）は据え置き（per-capita 希釈・相続なし）。昇格コストは `moneyCostPerCapita` で移送 money から burn（sink）。global の money は非保存（mint/burn/死亡 burn/sub-epsilon 除去）だが「移動/merge で保存」は単体テストで担保。
 - **unrest/mobility の駆動**: unrest は popSystem が needSatisfaction（poverty/prosperity）で駆動。昇格/降格 gate は **per-capita money**（`computePopTypeMoneyQuantiles`、money/size の size 加重分位）。移住 pressure は needSatisfaction 低下、opportunity は移住先 needSatisfaction。revolt/warSupply の welfare 読み取りも needSatisfaction（`getProvinceAveragePopNeedSatisfaction` / `getPopNeedSatisfactionByClass`）。
 - **worldgen seed**: 初期 money = essential N ヶ月分（`worldgenPopMoneyMonthsOfEssential`=4）× stratum 倍率（lower 1.0 / middle 1.5 / upper 3.0）× size。
-- **config**: `wageShareOfNetRevenue`(0.5) / `upperDividendShareOfNetRevenue`(0.03) / `popEssentialNeedScale`(**0.9**, v0.60.3・§6.2.1a) / `wageRoleWeightByRole` / `needSatisfactionTierWeight` / `needSatisfactionSmoothing` / `worldgenPopMoney*`。制約: `wageShareOfNetRevenue + upperDividendShareOfNetRevenue < 1`。
+- **config**: `wageShareOfNetRevenue`(0.5) / `upperDividendShareOfNetRevenue`(**0.20**) / `popEssentialNeedScale`(**0.9**, v0.60.3・§6.2.1a) / `wageStratumMultiplier` / `needSatisfactionTierWeight` / `needSatisfactionSmoothing` / `worldgenPopMoney*`。制約: `wageShareOfNetRevenue + upperDividendShareOfNetRevenue < 1`。
 - **v0.58 balance 校正（過少消費の是正）**: 初版（wageRate 0.3・essentialScale 1.0）は **賃金が essential 消費 desire の ~15% しか賄えず全 POP が貧困床（needSatisfaction 中央値 ~5）に貼り付く過少消費**になっていた。構造原因は (1) 賃金=粗利の30%と労働分配率が低い (2) 粗利総額ですら essential desire の ~57% で賃金率単独では原理的に届かない、の 2 点。**essential 消費 desire を半減（`popEssentialNeedScale` 0.5）＋ 賃金率を 0.3→0.5（労働者が粗利の半分）** の併用で afford_essential を ~0.15→~0.6 に引上げ、needSatisfaction 中央値 ~5→~45（旧 wealth が想定していた ~50 域に着地、下流の rescaling 不整合も自然解消）、人口・雇用率が回復、不穏度は calm（high>50: 0/15）。150年×4seed integrity green・determinism bit-identical 維持。**upper 配当の追加（過少消費是正の続き）**: 上記の賃金是正後も upper(nobles/patricians) POP は production asset の雇用枠外で賃金ゼロ・needSatisfaction 0 だったため、**雇用 upper への配当チャネル**（`upperDividendShareOfNetRevenue`=0.03、上記 bullet）を追加。雇用 upper の needSatisfaction が 0→~45、明確な富の勾配（employed upper の money が庶民の数十倍）が出現。失業 upper は没落して降格。150年×4seed integrity green・determinism bit-identical 維持。**残課題（balance-defer）**: lower/middle の蓄財は依然 modest（中央値 subsistence ~0.2）。配当率は将来 Project 資金集め（死蔵 money の現地開発還流）が入れば引上げ余地あり（§13）。seed によっては生産・marketFill 不足で needSatisfaction が低い世界もある（high money/low needSat、配当非起因の pre-existing・seed 固有）。
 - **将来**: 労働需給に応じた動的賃金率、施設別の富格差可視化、Project 資金集めフェーズ（upper POP の死蔵 money を現地開発へ還流＋配当率引上げ）、完全保存市場（§13 将来課題）。
 
@@ -348,7 +351,7 @@ POP の財産を 0..100 wealth 指数から具体的な **money 残高(stock)** 
 
 **6.4.2 holding taxable / owner income / holding due（per-asset、v0.54 §17）**
 
-snapshot の `assetResults` を **資産ごとに反復**し、bailiff / chain の課税基盤となる `holdingTaxableRevenueBeforeBailiff` を組み立てる。**v0.58**: `positiveNet = max(0, asset.netRevenue − asset.wageShare − asset.ownerDividendShare)`（賃金 carve ＋ upper 配当 carve 後が owner/税/国庫の原資。`positiveNet` を 1 箇所変えるだけで owner income / holdingDue / taxable / 代官 / treasury すべてが `wageShare + ownerDividendShare` 分縮む。労使ゼロサムの山分け）。赤字資産は 0 寄与で床留め。read-model の owner income 推定（`estimateMonthlyOwnerIncome`、obligation accrual / 不動産売値 / house finance / UI が参照）も同じ carve 後 `positiveNet` を base にする（snapshot 経路）。
+snapshot の `assetResults` を **資産ごとに反復**し、bailiff / chain の課税基盤となる `holdingTaxableRevenueBeforeBailiff` を組み立てる。**v0.58**: `positiveNet = max(0, asset.netRevenue − asset.wageShare)`（v0.63 で upper 配当は下流の holding 収入からの carve に移設。`ownerDividendShare` は常に 0 の残置フィールド。賃金 carve 後が owner/税/国庫の原資。`positiveNet` を 1 箇所変えるだけで owner income / holdingDue / taxable / 代官 / treasury すべてが `wageShare` 分縮む。労使ゼロサムの山分け）。赤字資産は 0 寄与で床留め。read-model の owner income 推定（`estimateMonthlyOwnerIncome`、obligation accrual / 不動産売値 / house finance / UI が参照）も同じ carve 後 `positiveNet` を base にする（snapshot 経路）。
 
 ```text
 所有なし asset:        holdingTaxable += positiveNet              （全額）
@@ -481,6 +484,8 @@ polity.treasury -= distributedTotal
 
 1 サイクルの `distributable = max(0, treasury - reserveTarget) × distributionRate` の計算は `getPolityDistributablePerCycle`（landContractSelectors）に集約され、本 system と House の投影年間収入 `getHouseProjectedAnnualIncome`（§6.19 支払能力ゲート）の両方から呼ぶ単一の正本となっている（式の二重定義による drift 防止）。
 
+holding 数（`getPolityHoldingCount`）は、その国が実際に治める holding（子契約のない契約）の数である。v0.69 までは province の全 holding を契約の数だけ足しており、複数の holding を持つ国で実数の数倍になっていた。province を返す selector（`getPolityTerminalProvinceIds` 等）も同じ版で重複を除いた。
+
 **commonwealth の扱い (v0.42)**: House entry が存在しない（leader Person entry のみの）commonwealth では surplus は treasury に残る。旧 person-holder share への分配は廃止。
 
 ### 6.6 CrisisSystem（毎週。年次発生ロールを内包）
@@ -530,7 +535,7 @@ const droughtChance = config.droughtBaseChancePerYear
 - **severity 比例デバフ**: 対象 class の POP に wealth −（`crisisWeeklyWealthPenaltyPerSeverity * severity`）/ unrest +（`crisisWeeklyUnrestPerSeverity * severity`）。対象 class は plague/famine=全 class、unrest=反乱 class（`demand.claimantPopClass`）、drought/war_damage=lower。飢饉では食料生産者保護（`famineFoodProducerProtection`）が適用される。放置 Crisis も severity 据え置きでデバフ継続。
 - **放置時の attitude 低下**（対処 Project 無し or secure_budget 停滞中）: その holding の POP の **代官 affection ↓ + Polity affection ↓** を毎週わずかに（`crisisNeglectAffectionDropPerWeek*`）。**owner house は対象外**（災害放置では secession を焚き付けない）。
 - **owner live 解決**: owner polity が inactive / holding terminal 喪失なら expired+purge（EC2/EC5）。所有移転で Project.owner がずれたら旧 Project を cancel し、新 owner で `resolveCrisisHandlers` 経由で対処 Project を張り直す（EC1 自己修復。担当者が立たなければ放置）。
-- **放置リトライ（EC6）**: 対処 Project がない active crisis に毎週 `resolveCrisisHandlers` を再試行する。commonwealth 成立直後など人材不足で spawn 時に Project を立てられなかった crisis が、行政官配置後に回復できるようにする。担当者が見つかれば即座に `createHandleCrisisProjectMut` で Project を生成する。
+- **放置リトライ（EC6）**: 対処 Project がない active crisis に毎週 `resolveCrisisHandlers` を再試行する。commonwealth 成立直後など人材不足で spawn 時に Project を立てられなかった crisis が、行政官配置後に回復できるようにする。担当者が見つかれば即座に `createHandleCrisisProjectMut` で Project を生成する。**v0.69**: 対処 Project が失敗・中止・消滅していて参照だけが残っている場合も「対処 Project がない」とみなし、参照を外して起案し直す。
 - **期限処理**: `absoluteWeek >= deadlineWeek` で未解決 → expired。追加 affection 低下（`crisisExpiredAffectionDrop*`）。unrest 以外は `CRISIS_EXPIRED` を emit して即 purge。**unrest は expired を mark するだけで purge せず**、UnrestCrisisSystem（§6.29a）が同 tick で武装蜂起を適用してから purge する。
 
 **完了（resolved）**: handle_crisis Project が completed すると ProjectOutcomeSystem（§6.41）が Crisis を resolved にして即 purge（`flushTerminalEntities` は Project 専用・年末のみなので Crisis を残せない）。`CRISIS_RESOLVED` を emit。**unrest だけは purge せず resolved を mark** し、UnrestCrisisSystem が譲歩/鎮圧を適用してから purge する。
@@ -637,7 +642,7 @@ toHeirsPool = wealth - toHouse
 
 **相続人決定（`findHeirs`）**: 最初にマッチした集合で確定:
 1. 嫡出子のうち alive な者 全員
-2. 配偶者（alive）
+2. 配偶者（alive）。死亡処理で `spouseId` は `formerSpouseIds` へ移るため、`formerSpouseIds` のうち存命の者を死亡時の配偶者とみなす（v0.69）
 3. 同 fatherId の兄弟姉妹（alive / 同 house、嫡出非嫡出を問わない）
 4. 家長（自分自身が家長だった場合は除外）
 5. なし → wealth は全額家に回収（家もなければ消滅）
@@ -667,6 +672,7 @@ toHeirsPool = wealth - toHouse
 - 片方が無家: 無家側が有家側の House に `movePersonToHouse` で移動
 - `spouseId` を双方向に設定（`setSpouse`）
 - `house.memberIds` に移動者を追加
+- 移動者が持つ旧家の house 役職を失効させる（v0.69、`movePersonToHouse`。polity 役職・代官職は維持）
 
 イベント: `MARRIAGE_FORMED`（importance: `normal`）
 
@@ -716,6 +722,8 @@ high 帯（上限ダンパー）は v0.45.1 の死亡率 U 字化（§6.7）で�
 
 **後継者選出（成人候補あり）**:
 - `getAdultSuccessionCandidates` で成人（age >= `adultAge`）かつ生存の家メンバーを列挙
+- 血統スコアは死亡した前当主（`House.lastDeceasedLeaderId`）を基準に算出する。`markPersonDead` が当主の死亡時に記録する（v0.69。旧実装は死者が残らない `memberIds` から前当主を探しており、全候補の血統点が一律 50 になっていた）。記録がない家は従来どおり一律 50
+- 候補は常にスコア降順（同点は PersonId 昇順）で返る（v0.69）
 - スコアが最高の候補を後継者に選ぶ
 - スコア 1 位と 2 位の差が `successionCrisisScoreGap` 以下（接戦）の場合、`SUCCESSION_CRISIS` イベントを発火
 - 継承後に `maybeSplitHouseAfterSuccession` を呼び出す（§6.12 参照）
@@ -754,7 +762,7 @@ high 帯（上限ダンパー）は v0.45.1 の死亡率 U 字化（§6.7）で�
 
 **splitter（分家 founder）候補の制約**:
 - 当主（succession path では新当主 successor）を候補から除外する。
-- さらに **継承順位上位 `houseSplitExcludeTopSuccessionRanks` 人（default 1）を除外**する。跡継ぎ（次期当主の最有力候補）が自ら分家を興すのは不自然なため。`getAdultSuccessionCandidates` の血統スコアは「house 内の死亡メンバー」基準で算出されるため、当主が生存している evaluation path（§6.13）では継承順位順にならない。そこで現当主（succession path では新当主）を基準に `getTopHeirIds(candidates, head, count, …)` で継承順位を再計算し、上位 `count` 人を除外する（候補プールは `getAdultSuccessionCandidates` と同一に保ち、sex gate の不一致で「除外したい跡継ぎが splitter プールに居ない」ズレを防ぐ）。
+- さらに **継承順位上位 `houseSplitExcludeTopSuccessionRanks` 人（default 1）を除外**する。跡継ぎ（次期当主の最有力候補）が自ら分家を興すのは不自然なため。`getAdultSuccessionCandidates` の血統スコアは「直近に死亡した前当主」基準（v0.69、§6.11）で算出されるため、当主が生存している evaluation path（§6.13）では継承順位順にならない。そこで現当主（succession path では新当主）を基準に `getTopHeirIds(candidates, head, count, …)` で継承順位を再計算し、上位 `count` 人を除外する（候補プールは `getAdultSuccessionCandidates` と同一に保ち、sex gate の不一致で「除外したい跡継ぎが splitter プールに居ない」ズレを防ぐ）。
 - evaluation path（§6.13）では加えて splitter を `young_adulthood` 以降に限る（§6.25）。
 
 **分裂確率**:
@@ -770,7 +778,8 @@ splitChance = baseHouseSplitChance
 分裂実行時の処理：
 - 新 House を生成（`id: h-{parentId}-{year}`）
 - 分裂者・その配偶者・子を新 House の `memberIds` に設定
-- Province の一部（`houseSplitControlMin`〜`houseSplitControlMax` の割合）を新 House に移管
+- Province の移管は未実装。`houseSplitControlMin`〜`houseSplitControlMax` の割合で選んだ Province は新 House の `seatProvinceId` の決定にだけ使い、元 House の `seatProvinceId` は変えない（v0.69）
+- 新 House へ移る人物は元 House の役職を失う（v0.69）
 - 元 House の `cadetHouseIds` に追加、新 House の `parentHouseId` を設定
 - 国の `houseIds` に新 House を追加
 
@@ -843,7 +852,7 @@ type HouseExtinctionInput = {
 
 **Polity 継承（分割継承、two-phase decide → apply）**:
 
-断絶家が ownerHouse である Polity は **Polity 単位で個別に**継承先を選ぶ。これにより、
+断絶家が ownerHouse である **active な** Polity は **Polity 単位で個別に**継承先を選ぶ（v0.69: 廃止済み Polity は `polityIndex.byOwnerHouse` に請求権の材料として残るが、継承対象と財産按分には含めない）。これにより、
 「領土数が最大の House が空いた Polity 群を丸ごと総取りする」rich-get-richer ラチェット
 （複数世代で全 Polity が単一 House に集中する退化）を防ぐ。
 
@@ -866,14 +875,15 @@ type HouseExtinctionInput = {
   - `polity:leader` Office を receiver House の leader に差し替え
   - `POLITY_OWNER_CHANGED` event を Polity ごとに発火
 - LandContracts は変更しない（Polity と Province の関係は不変、王朝のみ交代）
-- 生存メンバーは `moveLivingMembersToHouse` で **主継承先**（先頭 Polity の継承先。Polity を持たない
-  断絶は従来スコープ `affectedPolityIds` で 1 House を選定）へ移動する（narrative のみ。土地は Polity
+- 生存メンバーは `moveLivingMembersToHouse` で **主継承先**（先頭 Polity の継承先。active な Polity を
+  持たない断絶は、分家 → 本家 → 従来スコープ `affectedPolityIds` で選んだ 1 House の順。v0.69）へ移動する（narrative のみ。土地は Polity
   単位で個別に動く）
 - **財産（wealth）継承**: 断絶家の `wealth` を Polity 継承先へ按分する。継承先（`polityReceivers`）を
   normative source とし、受領 Polity 数で比例配分する（端数は主継承先へ）。分家優先で分家が receiver に
-  なっていれば wealth も自動的に分家へ流れる。Polity を持たない没落（`polityReceivers` 空で継承先が
-  定まらない）は据え置き（断絶家に残る）。
+  なっていれば wealth も自動的に分家へ流れる。active な Polity を持たない没落（`polityReceivers` 空）では
+  主継承先が全額を継ぐ（v0.69。v0.68 までは断絶家に残り、誰も使えなかった）。
 - 断絶家を `active: false`、`memberIds: []` に設定（wealth を継承した場合は `wealth: 0`）
+- 断絶家の house 役職はすべて失効する（v0.69）
 
 **Polity の inactive 化は HouseExtinctionSystem で行わない**:
 Polity の active 制御は §6.31 PolityOwnerConsistencySystem に一本化する。
@@ -899,7 +909,7 @@ Polity の active 制御は §6.31 PolityOwnerConsistencySystem に一本化す�
 5. founder の wealth の `houseFoundingWealthTransferRate`（default 0.5）を新 House に移転
 6. `legacyPrestige` を `floor(founder.legacyPrestige * 0.5)` で設定
 7. founder を `house:leader` Office に任命
-8. `founderFamilyGenerationEnabled` が true なら家族を後付け生成（配偶者・子供、年齢に応じた確率）
+8. `founderFamilyGenerationEnabled` が true なら家族を後付け生成（配偶者・子供、年齢に応じた確率）。子の年齢上限は両親の若い方の年齢 − 16（v0.69）
 9. `initializeHouseShares` で HouseShare を即時初期化
 10. `HOUSE_FOUNDED` event を発火
 
@@ -936,7 +946,9 @@ House 絶滅時の即時 `syncClanActive` は `handleNormalHouseExtinction`（`w
 
 無家人物は `houseId === undefined` の normal Person として `state.persons` に直接追加される。House の `memberIds` には含まれない。
 
-**刈り込み（fading）の除外条件**: プールが softMax を超えた場合、dwell の長い低 prestige 人物から `faded_from_history` で除去する。ただし以下は除外: 保護期間内（`houselessProtectionYears`）/ prestige・wealth が閾値以上 / active office 保有 / active faction 所属 / **`geniusType` 持ち（v0.45.1 — notable 人物の無言消滅を防ぐ。自然死は §6.7 で在野にも適用されるため不死にはならない）**。
+**刈り込み（fading）の除外条件**: プールが softMax を超えた場合、dwell の長い低 prestige 人物から `faded_from_history` で除去する。ただし以下は除外: 保護期間内（`houselessProtectionYears`）/ prestige・wealth が閾値以上 / active office 保有 / 代官職（HoldingOffice）保有（v0.69）/ active faction 所属 / **`geniusType` 持ち（v0.45.1 — notable 人物の無言消滅を防ぐ。自然死は §6.7 で在野にも適用されるため不死にはならない）**。
+
+消えた人物も死亡として扱い、活動ログの purge と遺産処理（§6.8）を本 system 内で通したうえで `deathsThisTick` に登録する（v0.69）。
 
 ### 6.19 AppointmentSystem（12週ごと = 3ヶ月ごと）
 
@@ -1001,6 +1013,7 @@ cap = clamp(
 **募集の引力勾配 (派閥拡大 WI-0)**: FactionRecruitmentSystem に「優秀な patron がより強く人材を引く / 各 picker が才能を評価する」を明示 merit 項で注入する。cap（WI-1）を上げても、募集スコアが attitude 支配で faction-id 先着消費だと「権力者が友人を集める」一様膨張になり、北極星（優秀な個人に集中）が創発しないため。
 - **(a) talent 比重**: `computeRecruitmentScore` の `getBestRoleScore(candidate)` 係数を 0.3 固定 → `recruitmentTalentWeight`（既定 1.0）。見知らぬ相手では attitude≈0 で才能が効くが、既知相手では attitude（affection×1.5 等）が才能を swamp していた。引上げで各 picker が才能を評価する。
 - **(b) 引力順序**: `runFactionRecruitmentSystem` の faction 処理順を faction-id（≒設立順）先着 → **patron attractiveness 降順**に。shared base pool は先着消費（二重所属は §4.4 invariant が弾く）なので、強く優秀で prestige の高い patron が才能 pool から先に選ぶ。`attractiveness = w_power·(patronPower/10) + w_merit·(leaderBestRoleScore/100) + w_prestige·(leaderPrestige/100)`（0–1 正規化後に重み付け、tiebreak は faction-id 昇順）。`patronPower` = `getFactionLeaderPatronPower` = officeSlots + appointmentSeats（meritSeats は含まない）。M1≈0（power は才能の代理でない）ゆえ **meritWeight を最大（2.0）** にして merit を load-bearing にする。順序はループ前に 1 回 snapshot（patronPower/merit は recruit 中に動かない）。**RNG 非消費**なので並べ替えは他 system の RNG ストリームを壊さない（非 bit-identical だが決定的）。
+- **支払い（v0.69）**: 勧誘費と契約金は加入が成立してから支払う。先の派閥に加入済みの候補に、後の派閥が支払うことはない
 - **wealth は順序に混ぜない**: `recruitForFaction` は `leader.wealth < cost` で break。wealth を attractiveness に入れず**意図的 friction として残す**（貧しい patron は強くても sponsor しきれない自然な天井。集積が wealth 追従になるのを避ける）。
 - **(c) candidate-centric assignment**（才能人材が魅力的な patron を選ぶ）は ripple 大のため後段保留。
 
@@ -1015,6 +1028,7 @@ WI-0 を残す理由（測定上は小さくとも構造的に必要）: attract
 
 **無役待機トラッカーと housed 募集 (派閥拡大 WI-2)**: 従来の募集 base pool は houseless または landless（無領家のメンバー）のみ。これに **家持ち・有領だが無役で長く待機している成人** を野望連動で解禁し、「家の中で役に就けず燻る人材が他家の派閥に流れる」流動を作る。`Person.idleSinceWeek?`（optional）に「成人で active office を失った／持たない週」を記録する。
 - **lazy sweep**: 設計の「office assign/revoke の mutation サイトで set/clear」案ではなく、`runFactionRecruitmentSystem` が既に 12 週ごとに行う `livingPersonIds` 全走査の 1 パスに idle 追跡を畳み込む（`maintainIdleAndBuildPool`）。無役で clock 未設定なら `idleSinceWeek = absoluteWeek` を set、有役なら clear。never-employed（一度も着任しない housed 成人）も自然に clock 開始でき、revoke が 1 職ずつである「最後の 1 職を失ったか」判定を持ち込まずに済む。12 週粒度の誤差は多年閾値に対し無視できる。idleSinceWeek は変化した person のみ immutable に書き換える（mutable-draft）。
+- **在職判定（v0.69）**: polity / house 役職に加えて代官職（HoldingOffice）も在職とみなし、勧誘プールと待機時計の対象から外す
 - **解禁条件**: houseless/landless は従来どおり無条件。housed+landed 無役は `idleWeeks >= thresholdYears × 48` のときのみ解禁。`thresholdYears = factionCrossHouseBaseIdleYears × (1 − factionCrossHouseAmbitionReduction × ambition)`（野望 1.0 で半減）。応募先選択は WI-0 の attractiveness 順を流用（才能人材が魅力的な patron を選ぶ）。
 - 実測（tiny 100年）: 供給律速だった派閥が housed 無役の流入で cap を埋める（seed1 供給律速 15→0、seed42 17→11）。eligible pool は最終 snapshot で吸い切られ 0（集積が供給を吸収）。
 
@@ -1061,7 +1075,7 @@ score = relevantStat(role) * 1.0
 - 死亡者の役職は自動的に revoke される
 
 **House 役職の支払能力ゲート**: House 役職（有給 = administrator/treasurer/military/advisor）は、家が定常的に得る年間収入で既存役職＋新規役職の年間給与を賄えない場合は任命しない（leader は `baseSalary=0` なので常に対象外。Polity 役職は財庫から支払われ実測上ほぼ未払いにならないため不問）。
-- 投影年間収入 `getHouseProjectedAnnualIncome` = 家が定常的に得る収入の投影。定常収入は **PolitySurplusDistribution（§6.5、v0.42: influence 比例）のみ**で、estate settlement や外交移転など不定期な収入は含めない。`Σ_polity（家の influence% × getPolityDistributablePerCycle）× 12`（走査対象は家が土地で関与する polity。office/right のみの取り分は投影に含めず過小評価側に倒す）。
+- 投影年間収入 `getHouseProjectedAnnualIncome` = 家が定常的に得る収入の投影。定常収入は **PolitySurplusDistribution（§6.5、v0.42: influence 比例）と所有不動産の owner income（`estimateMonthlyOwnerIncome × 12`）**で、estate settlement や外交移転など不定期な収入は含めない。**v0.69**: 押領中（`realEstateSeizureIndex.byAsset` に載る）の不動産は所有者へ支払われないため投影から除く。全収入を押領された家は「収入なし」となり、家長は代官候補に戻る（`hasGainfulOffice`）。`Σ_polity（家の influence% × getPolityDistributablePerCycle）× 12`（剰余金分配の走査対象は家が土地で関与する polity。office/right のみの取り分は投影に含めず過小評価側に倒す）。
 - 任命可否: `getHouseAnnualOfficeSalary（既存 active house 役職の baseSalary 合計）+ 新役職 baseSalary ≤ 投影年間収入` のときのみ任命。
 - 動機: 収入の無い landless 小家系が役職を抱え、`OFFICE_SALARY_UNPAID` を量産する不自然さを解消（実測で家由来の未払いイベントが 100 年あたり 22〜27 万件 → 0 に）。有力 landed 大家系は投影収入が十分で全役職を維持する（landless→有給役職 0、landed→従来どおり、という二分が観測される）。
 - UI: House DetailPanel に「想定年収 / 役職給与 / 役職収支」を表示（`getHouseProjectedAnnualBalance`）。
@@ -1330,6 +1344,8 @@ drive を 0 にして抑止する。primary polity / house leader 不在は driv
 
 土地保有者 Polity が LandContract の税率を引き上げる。provinceRevoltSystem より前に実行し、税率↑ → unrest↑ → 叛乱の循環を形成する。
 
+v0.69: `termsProtectedUntilWeek` による保護期間中の契約は増税の対象にしない。
+
 対象: active Polity の terminal holding（commonwealth・nominal occupation 契約〔v0.53 で revolt_seizure 契約から置換。active revolt_independence default 紐付け〕・cooldown 中・active revolt_negotiation 対象を除外）。
 
 判断: increaseScore（treasury 不足・低 unrest・leader ambition・戦争中）vs avoidScore（高 unrest・recent revolt・高税率・leader caution/insight）で判定。上昇幅 +0.02〜0.05、`taxRevisionSystemMaxRate` でキャップ。`taxIncreaseCooldownUntilWeek` で連続増税を防止。
@@ -1374,6 +1390,8 @@ taxBurden = `max(0, currentTaxRate - defaultTaxRateByRank(rank))`。
 2. POP→現 bailiff person affection ≤ `revoltBailiffDismissalAffectionThreshold`（既定 -20）かつ bailiff が非placeholder → **代官罷免**（`bailiff_dismissal` demand）
 3. それ以外 → **税率改定**（`popular_tax_relief` demand、従来挙動）
 
+v0.69: 上納先のない（root）契約や、既に `minPopularDemandTaxRate` 以下の契約では減税しても何も変わらない。この場合、実在の代官がいれば恨みの深さによらず 2 の代官罷免を選ぶ（いなければ 3 のまま）。減税後の税率は `calcReliefTaxRate` が求め、現行の税率を超えない。
+
 狙う創発フロー: 代官の悪政が問題なら ①まず代官罷免を求め、②代官交代直後（閾値超だが代官への恨みは浅い）は税率改定にフォールバックし、③悪政が繰り返され領主家への悪感情が蓄積すると独立反乱に進む。
 
 **POP→ownerHouse 悪感情の生成（v0.48）**: 従来 POP→house attitude を負に書くコードは存在せず、noble disloyalty 項は実質定数だった。v0.48 は `worsenPopAttitudeTowardOwnerHouse`（反乱 class の pop のみ対象、ownerHouse 不在なら no-op）で負の affection を付与する。設計上は 3 サイトを用意したが、**unrest Crisis 化（案 A）で実際に発火するのは site①のみ**:
@@ -1389,6 +1407,7 @@ attitude は自然減衰しないため累積し、閾値 -30 到達で次回反
   - secession（`applySecessionSuppression`）: 譲歩を伴わず反乱 class の unrest を下げ holding に `lastRevoltSuppressedWeek` を記録（鎮圧）+ `CRISIS_RESOLVED`。house 悪感情（根本不満）は解消しないため cooldown 明けに再蜂起しうる
 - **expired（期限内に severity を削りきれず武装蜂起）**: `escalateUnrestCrisis` が `createNegotiatingCommonwealth`（landless、rank 5、treasury 0、leader は在野優先→不在時新規生成）+ vestigial `revolt_negotiation` play を生成し、`REVOLT_POLITY_FOUNDED` + `REVOLT_NEGOTIATION_STARTED` の後 **即座に `applyRevoltEscalation`** で既存 War 配管へ直行する（48 週交渉窓の進行部分は廃止、play エンティティは war 化のために残置）。secession は妥結経路を持たないので必ずこの蜂起へ進む。
 - escalation 時の rank 判定基準（v0.47.x 修正、demand 種別に依らず共通）: 分岐は **escalation 時点の「現」terminal holder の rank** で決める。play.target は play 生成時の terminal holder で固定されるため、交渉期間中に当該 holding が land_grant / 契約移管で再分封されると stale になる（例: 交渉中に rank 3 領主が新設の rank 5 land_grant Polity へ holding を分封すると、play.target=rank 3 のままだが現 terminal holder は rank 5）。そこで `applyRevoltEscalation` は `landContractIndex.byHolding` 末尾の terminal contract から現 grantee を取得し、その rank と commonwealth rank（5）を比較する。terminal holder が消失していれば play を fail（stale 縮退）。
+  - v0.69: 持ち主が替わっていたときは、play の相手国と commonwealth の `originalPolityId` も現在の持ち主に替えてから War 化する。
 - escalation (現 terminal holder rank 2-4): **nominal occupation 子契約追加（v0.53）** → Local Levy 生成 → **奪取 holding の既存常設連隊（worldgen 由来 levy/noble_retinue 等）の owner を commonwealth へ即同期** → `escalated` → warCreationSystem が War 化。**v0.53 で revolt_seizure 子契約を廃止**: 旧実装は `taxRateToGrantor=0` の tax-0 子契約 + `revolt_seizure` specialStatus を作っていたが、これを `taxRateToGrantor=revoltOccupationNominalTaxRate`（=0.5）の **nominal occupation contract** + `LandContractDefault.origin='revolt_independence'`（claimant=旧 terminal holder、occupier=commonwealth、targetLandContractId=nominal contract）へ置換した。nominal tax 0.5 は terminal-holder 意味論維持と非 root tax-0 invariant 回避のための構造値で、active default 中は LandRevenue 上で実効 0（§6.4 / §6.70）。`Polity.revoltState.revoltSeizureContractIds` も default ids へ置換
   - 奪取で holding の terminal Polity は commonwealth に変わるが、owner 付け替えを担う RegimentMaintenanceSystem（§6.49）は warManeuverSystem の**後**に走るため、奪取→即開戦の叛乱には間に合わない（放置すると当該常設連隊が領主=defender 側として動員され、叛乱側は Local Levy 1 個のみで戦う）。そこで escalation 時点で当該 holding の Regiment 群（`regimentIndex.byHomeHolding[holdingId]`）に `syncRegimentOwnerToHomeTerminalMut`（§6.49 と同一ヘルパー＝同一ルール）を eager 適用し、開戦前に叛乱側へ移管する。直前に生成した Local Levy（owner=commonwealth）は no-op、動員済の連隊は owner だけ移り当該 War では `currentWarId` 判定でスキップされる。叛乱敗北で holding が領主へ revert すれば §6.49 が owner を領主へ戻す（active 連隊プールは枯渇しない）。
 - escalation (現 terminal holder rank 5 = commonwealth と同 rank): internal revolt 即時解決（§6.30）。rank 5 terminal holder の下に occupation 子契約（grantee=rank 5 commonwealth）を作ると grantor rank ≥ grantee rank となり LandContract 不変条件 §25 #7 を破るため、子契約を作らず現 terminal holder の regime change に分岐する（v0.53 でも同様。子契約 origin は問わない）。
@@ -1418,6 +1437,8 @@ rank 5 Polity 内の叛乱は War 化せず、diplomaticPlaySystem 内で即時�
 
 - **鎮圧（war 敗北 / suppress）**: nominal occupation contract を `eliminateContractFromChain` で eliminate（子を親に再接続）し、紐づく LandContractDefault を `cancelled` にする。
 - **確立（war 勝利 / establish）または時効（prescription）**: `spliceOutClaimantContract`（§6.70）で直近 grantor 1 段を chain から除去し occupation contract を祖父へ旧条件で昇格（claimant が root なら occupation contract を root 化）し、default を `legalized` にする。
+- **勝敗のつかない終結（v0.69、`resolveRevoltWithoutVictory`）**: 白紙和平、当事国の消滅による War の中止、開戦の見送りで終わった反乱は、commonwealth が占拠地を保っていれば確立、失っていれば鎮圧とする。`cancelOrphanedWarsSystem` が毎週、War も play も残っていない `revolting` の commonwealth を拾う。時効で占拠が合法化された `revolting` の commonwealth も確立する。
+- 確立時に default の当事者が替わっていれば、契約には触れず default を `cancelled` にする。鎮圧時に取り除く契約は commonwealth 自身のものに限る（v0.69）。
 
 旧実装の「specialStatus を剥がして tax-0 contract を残す」（establishCommonwealth）は v0.53 で廃止した。
 
@@ -1425,9 +1446,13 @@ rank 5 Polity 内の叛乱は War 化せず、diplomaticPlaySystem 内で即時�
 
 さらに leader executed の場合、処刑された leader の assign 済み active Task と supervisor を務める active Project を即時 cascade する — Task は `cancelTasksOfDeadAssignee`（task 削除 + DiplomaticPlay activeTaskIds 参照解除 + owner Aim の activeTaskId 解除。taskSystem の週次 cancel と同じ整合面）、Project は `reassignProjectsOfDeadSupervisor`（§6.40 と同じ規則で再選定し、不能なら failed + `PROJECT_FAILED`）。本関数は war 系 system（tick 順で taskSystem / ProjectMaintenanceSystem より後）から呼ばれるため、通常の週次/4週ごとの回収では年末 integrity（「Task assignee is dead」/「active project but supervisor is dead」）より先に回収できないことがある（supervisor 候補に派閥メンバー＝食客が入ったことで「revolt 指導者が他組織の supervisor を兼ねる」重なりが現実化し、Project 側は 300年 seed 123 で実発生した）。
 
+v0.69: 処刑された leader は `deathCircumstance = 'executed'` とし、`IMPORTANT_PERSON_DIED`（messageKey `person.executed`）を出し、行動記録と評判を片付ける。leader の財産と commonwealth の国庫は鎮圧した国へ移す。首謀者に選ばれるのは成人（`young_adulthood` 以上）に限る。交渉中（`negotiating`）に首謀者が死亡した場合は、`polityOwnerConsistencySystem` が同じ週に後任を立て、`origin.leaderPersonId` も後任に改める。反乱戦争中の死亡は敗北として扱う（`peaceSettlementSystem`）。
+
 ### 6.31 PolityOwnerConsistencySystem（毎週）
 
 War / Rebellion / ProvinceRevolt 等の所領変動 system の直後に走り、`Polity.ownerHouseId` の整合性を補正する。
+
+v0.69: 廃絶する Polity の国庫は `handOverPolityTreasury` で、分封元または反乱を起こされた国、首都のある土地の現在の持ち主、支配家の順に、最初に見つかった相手へ移す。
 
 **intervalWeeks=1（v0.47.3）**: 旧 interval 4 では年末 IntegrityCheck tick（`absoluteWeek ≡ 47 mod 48`）に実行週が当たらず、週 45〜47 で landless 化した Polity（granted polity が holding を失う等。`getPolityProvinceIds` は estate/peace settlement で `byGranteePolity` が空になると 0 を返す）が titular 化 / abolish されないまま §25 #17（landless active Polity = 違反）に捕まる窓があった。`cancelOrphanedWarsSystem`（§6.35）/ `rightConsistencySystem` を weekly 化したのと同一の理由（interval 4 系は年末 tick をカバーしない §3.4）で本 system も weekly 化し、landless 検出 → titular 化 / abolish を年末 tick でも実行する。発覚契機: land_claim grace（§6.69）導入で granted polity が holding 喪失後に再取得できず landless が年末まで持続したため顕在化した（grace 自体は正しく、これは露出した既存の timing gap）。
 
@@ -1438,7 +1463,8 @@ for each polity in active polities:
   provinceIds = getPolityProvinceIds(state, polity.id)
 
   // Step 1: provinceIds = 0 なら Polity 自体を消滅させる
-  // ただし negotiating/established commonwealth (kind === 'commonwealth' && revoltState != null) は除外する
+  // ただし negotiating/revolting の commonwealth は除外する
+  // (v0.69: established は除外せず、土地を失えば extinct 経路で廃絶する)
   if provinceIds.length === 0 and not (polity.kind === 'commonwealth' and polity.revoltState != null):
     emit POLITY_LANDLESS   // importance: major。deactivate 前に発火
     deactivate polity
@@ -1628,6 +1654,15 @@ Polity / House:
 15. landless Polity (terminal Province 0) は active=false
 16. active Polity は active `polity:leader` Office を持つ (placeholder leader を許容)
 17. active 通常 House は active `house:leader` Office を持つ
+
+生存期間（v0.69、`integrityLifecycleChecks.ts`）— 参照は正しいのに、進みも終わりもしなくなった entity を検出する:
+- L1: 全 Holding が 1 つ以上の LandContract を持つ（所有者のいない土地を禁止）
+- L2: active な OfficeAssignment の組織は active。`house:*` の役職者はその家の成員
+- L3: #16 を実際に検査する（v0.68 までは検査されていなかった）。世界生成直後の 1 年 1 週だけは、君主が未任命のため対象外
+- L4: `revoltState.kind='revolting'` の Polity は、active な War（`popular_revolt_independence`）か継続中の `revolt_negotiation` を持つ
+- L5: active な `LandContractDefault` は契約の現当事者と一致し、`activeEnforceProjectId` は active な Project を指す（`RealEstateSeizure` も同じ）
+- L6: active な Project は期限を 1 年以上超過しない（`find_supervisor` / `secure_budget` / `raise_funds` で待機中のものは除く）
+- L7: Regiment の owner は本拠地の terminal Polity と一致する
 
 Holding / Polity 命名（v0.41）:
 - H7: 全 Holding が非空 `nameKey` を持つ
@@ -1851,6 +1886,8 @@ AimKind → ProjectKind マッピング（`aimKindToProjectKind`）:
 
 Polity の財政難から直接 sell_land Project を生成する（prepare_project Task を経由しない）。`origin: { kind: 'system', reasonKey: 'fiscal_pressure' }`。
 
+**v0.69**: 売り物は、その province で売り手が持ち、かつ買い手へ移転できる holding のうち最も weight の大きいもの。該当がなければ起案しない。
+
 ### 6.38 ProjectStageSystem（毎週）
 
 active Project の immediate stage を即時解決する。毎 tick 実行（intervalWeeks: 1）。
@@ -1858,7 +1895,8 @@ active Project の immediate stage を即時解決する。毎 tick 実行（int
 **immediate stage handler**:
 - `find_supervisor` (develop_holding): 対象 Holding に active な Bailiff がいればそれを supervisor に採用し、Project 期間中の任期交代から保護（termProtect）。Bailiff 不在時は `selectProjectSupervisor`（能力・workload ベース、母集合は owner の関係者＋食客 — §4.9 参照。v0.45.3: 性別役職適格ゲート §6.19 を適用、gated 空振り時は `allowFemaleRolesWhenNoMaleCandidate` が true の場合のみ ungated 再試行）で再選定し、候補ゼロなら creator に倒して必ず次 stage へ進む（creator 自己監督への倒れは gate 対象外 — 自分の project を自分で見るのは地位ではない）。旧実装の bailiff 候補探索カスケード（right holder 家→creator 派閥→owner 家→influence 家→influence 家系派閥の全メンバー）は廃止 — 旧仕様「担当者をそのまま代官に直接任命」の名残で、owner と無関係な人物（influence 家の派閥の平メンバー）まで負荷を見ずに supervisor へ引き込んでいた。候補ゼロ時に find_supervisor で永久 stall する経路も本変更で解消
 - `secure_budget` (develop_holding / develop_real_estate / acquire_real_estate / upgrade_owned_real_estate / handle_crisis): owner stock から budget 確保。**v0.60: 初期 fraction 確保へ軽量化** — 旧来は `required` 全額（acquire は salePrice）を owner stock から一括先払いし、不足なら secure_budget で stall していた。これを `take = min(ceil(required × projectInitialReserveFraction), stock, required)` だけ確保し、**stock 不足でもハード失敗せず開始**する方式に変更（`allocated = remaining = take`、`required` は不変）。不足分は後続の raise_funds ラウンドで集める＝Project の開始ハードルを下げる狙い
-- `open_diplomatic_play` (acquire_land / sell_land / improve_contract_terms / demand_tax_increase): DiplomaticPlay を作成し、Pressure を生成。preparation / leverage / commitment を DiplomaticPlay に転写。重複チェックあり（duplicate → Project failed）。play 作成と同時に initiator の初期 DiplomaticOffer を生成
+- `open_diplomatic_play` (acquire_land / sell_land / improve_contract_terms / demand_tax_increase): **v0.69: 恒久的に成立しない前提（相手の消滅・同家化・共和国・土地の移転不能・契約や当事者の変更）は毎週再試行せず、即 `failed`（`target_unavailable`）にする。契約改定は `project.landContractId` の契約を争点とし、起案者と相手がその契約の grantee / grantor であることを確かめる。** DiplomaticPlay を作成し、Pressure を生成。preparation / leverage / commitment を DiplomaticPlay に転写。重複チェックあり（duplicate → Project failed）。play 作成と同時に initiator の初期 DiplomaticOffer を生成
+- **v0.69 請願の却下**: `finalize_promotion` / `finalize_land_grant` / `finalize_cadet_branch` / `register_house` が不成立のときは `project.failed.petition_refused` を発行する（以前は「監督者不在」と表示していた）。
 - `choose_stance` (respond_to_pressure): 軍事力比較で stance 決定（target < source×0.5 → concede、target ≥ source×1.2 → resist、else → negotiate）。この式は `selectors/pressureStanceSelectors.ts` の `predictPressureResponseStance`（閾値 `PRESSURE_CONCEDE_POWER_RATIO`=0.5 / `PRESSURE_RESIST_POWER_RATIO`=1.2）として外出しされ、外交劇の開始可否ゲート（減税系 aim 選定 §6.57、税改定 play 生成 §6.42）と**同一の式を共有**する。「開始時に予測する相手の応答」と「実際の応答」が必ず一致する単一の真実。**性格シフト（`personAbilityEffectsEnabled`、default ON）**: nominal power はそのままに、concede/resist の両境界を被圧力側（target）の意思決定者（polity=指導者 / house=当主）の性格で同量シフトする。「大胆さ」軸 `shift = ambition×pressureStanceAmbitionShift − caution×pressureStanceCautionShift`（各 0.1、`normalizedTrait` で中点 0.5 基準）を両境界から引く＝大胆な宗主は不利でも拒否しやすく譲歩しにくい / 慎重な宗主は早く譲歩する。両境界を同量動かすので concede < resist の順序は保たれる。OFF 時は厳密に従来挙動。開戦ゲート（§6.44）は regiment 勝率で別軸に判定するため、ここに regiment 戦力は持ち込まない（aim/play ゲートへ 0 動員エッジを波及させないため、勝率精度は開戦判断に閉じ込める意図的な非対称）。
 - `propose_initial_offer` (respond_to_pressure): target 側が stance に基づく counter-offer を生成。concede → initiator の offer demands をコピー、negotiate → 中間案（land_claim: pay_wealth ×1.3、contract_tax_revision: halfway rate）、resist → status_quo。counter-offer 作成時に progress += counterOfferProgressDelta
 
@@ -1897,11 +1935,11 @@ active Project の currentStageKey に応じて Task を生成する。immediate
 
 ### 6.40 ProjectMaintenanceSystem（4週ごと）
 
-active Project の状態更新。owner inactive → cancelled、origin Aim が non-active → cancelled、supervisor 死亡 → 再選定（失敗なら failed）、deadline 超過 → failed、progress >= targetProgress → completed。
+active Project の状態更新。owner inactive → cancelled、origin Aim が non-active → cancelled、supervisor 死亡 → 再選定（失敗なら failed。**v0.69: 他に候補がいなければ存命の creator が引き継ぐ。`movement_campaign` は推薦対象が死亡したことになるので cancelled `beneficiary_dead`**）、deadline 超過 → failed、progress >= targetProgress → completed（**v0.69: 完了時に家産から払う費用（運動・権利獲得・芸術家後援・年代記）が足りなければ failed `budget_exhausted`、取得対象の不動産が失われていれば failed `target_unavailable`**）。
 
 **develop_holding 追加処理**:
 - find_supervisor / secure_budget の immediate stage の解決は ProjectStageSystem（§6.38、毎週）が担当する（本 system では retry しない）
-- deadline は execute_project stage のみに適用（準備段階では treasury 回復・人材確保を待機可能）。deadline は `projectDeadlineWeeksDevelopment × (targetProgress / projectDefaultTargetProgress)` で算出。Level 2 (×2) / Level 3 (×3) の大規模工事に比例した期間を確保
+- deadline は、国庫の回復や人材の確保を待つ stage（`find_supervisor` / `secure_budget` / `raise_funds`）を除くすべての stage に適用する。**v0.69 で変更**: 以前は final stage だけに適用していたため、期限を過ぎた外交・請願・強制執行の Project が準備段階のまま残り続けた（期限後は Task も生成されない）。deadline は `projectDeadlineWeeksDevelopment × (targetProgress / projectDefaultTargetProgress)` で算出。Level 2 (×2) / Level 3 (×3) の大規模工事に比例した期間を確保
 - **v0.60: budget 枯渇 → raise_funds back-edge**（旧「budget.remaining 不足で即 failed」を置換）。budget 持ち 5 種で `budget.remaining ≤ 0 かつ progress < targetProgress` のとき、`fundingRoundCount < projectMaxFundingRounds` なら **進捗を保ったまま `currentStageKey='raise_funds'`** へ遷移（status は active 維持・次 tick の §6.38 resolveRaiseFunds が集金）。ラウンド上限到達時のみ従来どおり `failed, terminalReason='budget_exhausted'`。`raise_funds` は immediate stage のため deadline 適用外（resolveRaiseFunds が deadline を延長して final へ戻す）
 
 **v0.59 追補③: ボトルネック資源への生産性投資（`buildProjectFieldsForAim` の develop_holding 決定）**
@@ -1909,6 +1947,7 @@ active Project の状態更新。owner inactive → cancelled、origin Aim が n
 `develop_owned_holding` Aim から develop_holding Project を作る際、`buildProjectFieldsForAim`（§6.55 / taskProjectCompletion）が「capacity 増設（不動産 = develop_real_estate）」「productivity 改良（production_quality improvement = develop_holding）」「汎用 improvement」のいずれを建てるか決める。v0.59 追補③でこの決定木の**先頭に productivity 分岐**を追加した。
 
 - **背景**: 旧決定木は `hasCapacityPressure || hasEmploymentSlack → capacity` で止まり、capacity をひたすら増設していた。だが食料 carrying capacity が職枠 capacity を下回る世界では、増設した職枠は食料に縛られた人口では永遠に埋まらず無駄になる（灌漑 `irrigation_infrastructure` は配線済みだが一度も建たず消滅していた）。
+- **`hasCapacityPressure` の母集団（v0.69）**: 分子は asset / improvement に雇われた POP だけを数える（`getHoldingFacilityEmployedPopSize`）。分母の class 容量に商会・兵舎の枠が無いため、旧実装は商会の雇用が多い都市を、施設に空きがあっても「満員」と判定していた。生産施設 modifier の staffing proxy も同じ分子を使う。
 - **判定**: holding が生産する資源（asset の recipe outputs を asset 種別別に静的列挙 = `getHoldingProducedResourcesByAssetKind`）のうち**ボトルネック度** `getResourceBottleneckSeverity` ≥ `bottleneckShortageSeverityThreshold`(0.2) のものがあり、かつその資源を boost する buildable な production_quality 改良（`IMPROVEMENT_BOOSTED_REAL_ESTATE_KINDS` 逆引き）が存在すれば、capacity 分岐より先にその改良を建てる（`selectProductivityImprovementForBottleneck`、`selectors/productivityBottleneckSelectors.ts`）。severity 最大 → level 最小 → kind 名昇順で決定的に選ぶ。
 - **ボトルネック度 = `max(市場 shortageSeverity, 食料 pressure シグナル)`**。食料資源（`FOOD_RESOURCE_VALUE`）はマルサス的に人口が供給ちょうどに自己制限するため**市場が均衡し shortageSeverity≈0** になり市場シグナルでは検出できない。代わりに人口圧（state人口/食料CC、`getProvincePopulationPressure`）が `foodBottleneckPressureThreshold`(0.9) 以上なら pressure 値を severity に採用する。非食料資源は市場 shortage のみ。
 - **aim 生成自体もボトルネックをトリガにする（到達性）**: `buildProjectFieldsForAim` の分岐は `develop_owned_holding` Aim が作られて初めて走る。その Aim 生成（goalSelectors §6.36 相当の `develop_owned_holding`）は従来 `devDeficit || hasCapacityPressure || hasEmploymentSlack` のみが条件で、食料束縛 holding（人口 < capacity で**全員就業＝失業者 0 → slack 偽**・低稼働で capacityPressure 偽・dev≥40 で devDeficit 偽）はこの3条件が全偽になり Aim が生成されず、ボトルネック分岐に到達できないデッドゾーンがあった。そこで `selectProductivityImprovementForBottleneck(...) !== undefined` を **aim 生成条件の最後の disjunct** に追加（`||` で短絡し、他トリガが立つ通常 holding では評価しないので perf 影響なし）。これで `hasEmploymentSlack` 非依存が aim 生成・project 種別決定の両層で成立する。自己調整的（改良 → 食料 output↑ → CC↑ → 人口↑ → pressure 低下 → capacity 建設へ戻る）で、`canBuildHoldingImprovement` の `currentLevel < maxLevel`（灌漑 max 3）が自然な上限。RNG 不使用＝決定性維持。
@@ -1923,10 +1962,10 @@ terminal Project の効果解決・ログ出力・cleanup を担当。
   - **文化系 Project の afford 前提**: `patronize_artist` / `commission_chronicle` / `acquire_political_right` は完了時に `house.wealth >= cost` を要求する。これらの Project は**作成時**に afford 判定する（§6.55 `buildProjectFieldsForAim`）。作成時に払えなければ Project を生成せず Aim を待機させ、wealth 回復後に再試行する。これにより doomed Project が生成されず、完了時に資金不足で効果を何も適用しない silent no-op を防ぐ。
 - 外交系 Project: DiplomaticPlay 生成は ProjectStageSystem の open_diplomatic_play handler に移管。ProjectOutcomeSystem は外交系 completed 時に追加効果を適用しない（交渉への影響は各 Task outcome で DiplomaticPlay に反映済み）
 - respond_to_pressure completed: Pressure.status を 'responded' に遷移
-- **義務系 Project（v0.53、§6.70）**: `seize_real_estate_income` completed → `createRealEstateSeizureMut` で RealEstateSeizure（status=active）を作成。`withhold_land_contract_tax` completed → `createLandContractDefaultMut` で `origin='tax_default'` の LandContractDefault を作成。`enforce_obligation` completed → 対象 seizure/default を resolved にし、active enforce 追跡（`entity.activeEnforceProjectId`）を解除。これら 3 kind は self-executed で reputation を付与しない（`PROJECT_REPUTATION_CATEGORY_MAP[kind] = undefined`）。作成に伴い `realEstateSeizures` / `landContractDefaults` collection・index・`next*Id` を mutable draft writeback slice に含める
+- **義務系 Project（v0.53、§6.70）**: `seize_real_estate_income` completed → `createRealEstateSeizureMut` で RealEstateSeizure（status=active）を作成。`withhold_land_contract_tax` completed → `createLandContractDefaultMut` で `origin='tax_default'` の LandContractDefault を作成。`enforce_obligation` completed → 対象 seizure/default を resolved にし、active enforce 追跡（`entity.activeEnforceProjectId`）を解除。これら 3 kind は self-executed で reputation を付与しない（`PROJECT_REPUTATION_CATEGORY_MAP[kind] = undefined`）。作成に伴い `realEstateSeizures` / `landContractDefaults` collection・index・`next*Id` を mutable draft writeback slice に含める **v0.69**: `seize_real_estate_income` / `withhold_land_contract_tax` は 1 件の完了で origin Aim を達成とする。completed / failed のどちらでも、同じ holding / 契約への次の起案を `seizureProjectCooldownWeeks` / `landContractDefaultProjectCooldownWeeks` だけ止める（`Holding.realEstateSeizureCooldownUntilWeek` / `LandContract.taxDefaultCooldownUntilWeek`。enforce の成功で解消した場合もその時点から数え直す）。
 - **handle_crisis completed（v0.48）**: Crisis を resolved にして即 purge し `CRISIS_RESOLVED` を emit（残予算は v0.60.4 一般則で担当者へ還付＝旧仕様の「成功時消滅」保存則漏れを解消）。ただし **unrest Crisis は purge せず resolved を mark** し、UnrestCrisisSystem（§6.29a）が譲歩/鎮圧を適用してから purge する
 - **成果経験・評判付与（v0.44）**: 非外交 Project は削除直前に supervisor へ即時成長 + PersonReputation を付与する（§6.66）。terminal Project の `terminalReason` が未設定なら throw（terminal サイトのセット漏れを fail-fast で顕在化。年末 integrity は flush 後で検出できないため）
-- **残予算（budget.remaining）の還付（v0.60.4）**: budget 持ち 5 種は終了時（成功・失敗とも）の残予算を **担当者（supervisorPersonId）の wealth に全額還付**する（「予算には担当者報酬が含まれる」前近代的な業務委託の見立て＝成功でも失敗でも担当者の総取り）。担当者が死亡/不在のときは **owner（polity treasury / house wealth）へフォールバック**し保存則（money は移動のみ）を守る。**acquire_real_estate の成功時のみ除外**＝budget は購入代金で成功時は売り手へ `budget.allocated` 全額支払い済みのため還付しない（二重払い＝貨幣創造防止）。acquire の失敗（売り手未払い）は還付対象。集約箇所 = `creditResidualBudgetToSupervisorMut`（projectOutcomeSystem）。旧仕様（〜v0.60.2）は develop 系のみ成功→supervisor・upgrade 成功→owner house・handle_crisis 成功→消滅（保存則漏れ）・全種失敗→owner とバラついていたのを統一した
+- **残予算（budget.remaining）の還付（v0.60.4）**: budget 持ち 5 種は終了時（成功・失敗とも）の残予算を **担当者（supervisorPersonId）の wealth に全額還付**する（「予算には担当者報酬が含まれる」前近代的な業務委託の見立て＝成功でも失敗でも担当者の総取り）。担当者が死亡/不在のときは **owner（polity treasury / house wealth）へフォールバック**し保存則（money は移動のみ）を守る。**acquire_real_estate の成功時のみ除外**＝budget は購入代金で成功時は売り手へ `budget.allocated` 全額支払い済みのため還付しない（二重払い＝貨幣創造防止）。acquire の失敗（売り手未払い）は還付対象。集約箇所 = `creditResidualBudgetToSupervisorMut`（projectOutcomeSystem）。旧仕様（〜v0.60.2）は develop 系のみ成功→supervisor・upgrade 成功→owner house・handle_crisis 成功→消滅（保存則漏れ）・全種失敗→owner とバラついていたのを統一した **v0.69**: acquire_real_estate が不成立のときは `budget.remaining` ではなく `budget.allocated` の全額を還付する（代金は成立時にはじめて売り手へ渡るため、差額が消えていた）。
 - Project を state.projects / projectIndex から削除
 
 **develop_holding completed 時の追加処理**:
@@ -1996,7 +2035,7 @@ Play kind 別の処理:
 
 **税改定 play の受諾見込みゲート（`createContractRevisionPlayFromProjectMut`）**: play 生成時に `predictPressureResponseStance(initiator, target) === 'resist'`（target が initiator の 1.2 倍以上強い）なら `{ kind: 'infeasible' }` を返し play を生成しない。呼出側（ProjectStageSystem）は project を `failed` にして actor を別行動へ解放する（`invalid_inputs` の毎 tick retry と異なり再試行ループにならない）。これは減税系 aim 選定の受諾見込みゲート（§6.57）と同一 predicate を共有する**二重の安全網**で、主因の抑止は aim 選定側が担い、本ゲートは aim 生成後に戦力比が変化した稀ケースを最終的に弾く（通常運用では発火 0）。これを欠くと「resist 確実な相手への外交劇が generate→status_quo 妥結を繰り返し、何も変わらない play が連発される」。`canTransferLandContract` の rank ゲート（§6.44）と同じ「1 式・複数ゲート」構成。
 
-**同家 polity 間の play 禁止（v0.45.2）**: initiator / target の `ownerHouseId` が同一（`politiesShareOwnerHouse`、`selectors/polityRelations.ts`）の play は生成しない（`createLandClaimPlayFromProjectMut` は sell_land 含め `invalid_inputs`、`createContractRevisionPlayFromProjectMut` は `infeasible`）。1 つの家が宗主-臣下チェーンの両端 polity を所有した場合（分割継承等）に互いへ税改定要求 → 同家戦争が起きるのを防ぐ。主ゲートは aim 選定（§6.57）と project target 解決（`taskProjectCompletion` の `findAcquireTargetForProject` / `findImproveTargetForProject` / `findDemandTaxIncreaseTargetForProject` — 同家候補は次候補へ skip）にあり、ここは生成までの間に ownership が変わった場合の安全網。`ownerHouseId` が undefined の側（commonwealth 等）はゲート対象外（別家扱い）。副作用として、同家チェーン内の税率は play では動かなくなる（1 家複数 polity 状態自体の再設計は将来の polity 統合 / 家設立制限の課題）。
+**同家 polity 間の play 禁止（v0.45.2）**: initiator / target の `ownerHouseId` が同一（`politiesShareOwnerHouse`、`selectors/polityRelations.ts`）の play は生成しない（どの作成関数も `infeasible` を返し、Project は `target_unavailable` で失敗する。v0.69 で `invalid_inputs` は廃止）。1 つの家が宗主-臣下チェーンの両端 polity を所有した場合（分割継承等）に互いへ税改定要求 → 同家戦争が起きるのを防ぐ。主ゲートは aim 選定（§6.57）と project target 解決（`taskProjectCompletion` の `findAcquireTargetForProject` / `findImproveTargetForProject` / `findDemandTaxIncreaseTargetForProject` — 同家候補は次候補へ skip）にあり、ここは生成までの間に ownership が変わった場合の安全網。`ownerHouseId` が undefined の側（commonwealth 等）はゲート対象外（別家扱い）。副作用として、同家チェーン内の税率は play では動かなくなる（1 家複数 polity 状態自体の再設計は将来の polity 統合 / 家設立制限の課題）。
 
 ### 6.43 ConflictResolutionSystem（no-op）
 
@@ -2009,6 +2048,8 @@ active War の各 side について補給状態を毎週更新する。Kill-swit
 **tick 順序**: ConflictResolutionSystem の後、WarManeuverSystem の前に走る。WarSupplySystem が org/morale/strength を削った結果が同週の battle effectivePower に反映される。
 
 **staff lazy refresh**: strategist（`strategy` role）/ quartermaster（`stewardship` role）を `selectWarStaffForSide` で毎週 lazy 選出する。候補母集合は captainGeneral / commander と同じ `getPolityWarCandidatePersonIds`（side 全 polity から列挙）。captainGeneral および既選出 staff を exclude。欠員時は captainGeneral が兼任（score × `warSupplyStaffAbsentScoreMultiplier`=0.75）。
+
+v0.69: 敵軍の総大将・指揮官・参謀・兵站官は候補から外す。総大将や指揮官の交代で後から重なった場合も毎週ここで外して選び直し、後任がいなければ空席にする。
 
 **supply ループ**: 各 active War、各 side について:
 1. staff refresh → 2. province 解決（getWarGoalProvince。undefined なら decay-only skip）→ 3. regiment 集計（supplyDemand ≤ 0 なら decay-only skip）→ 4. supplyAccess / forageEfficiency 再計算 → 5. supplyPressure 蓄積更新（前週 localHostility を参照）→ 6. localHostility 蓄積更新（今週 supplyPressure を参照）→ 7. plunderPressure 蓄積更新（今週両方を参照）→ 8. shortage band 判定 → 9. regiment attrition（band 別 org/morale/strength damage。cavalry は `cavalrySupplyAttritionMultiplier` 倍）→ 10. collapse risk（catastrophic のみ、RNG ロール → `destroyRegimentMut`）→ 11. 通常徴発 condition damage（primary holding の storage_infrastructure。silent）→ 12. harsh requisition（threshold + RNG → condition/wealth/unrest damage + event）→ 13. plunder（threshold + RNG → condition/wealth/unrest damage + war_damage Crisis + event）→ 14. retroactive adjustment（supplyRelief / hostilityGain / plunderRelief を最終値に反映）→ 15. supplyState 書き戻し
@@ -2043,6 +2084,8 @@ active War の各 side について補給状態を毎週更新する。Kill-swit
 **War 化しない（cancelled に倒す）条件**: initiator / target が missing / inactive、**initiator / target の支配家が同一（`politiesShareOwnerHouse`、v0.45.2 — play 開始後に ownership が同家へ収束したケースの安全網。revolt_negotiation は commonwealth 側 `ownerHouseId` undefined で自然に素通り）**、対象 holding / contract が無い、WarGoal へ変換不能、同一 `originDiplomaticPlayId` から作成済み、**同一 issue（holdingId / landContractId）を対象とする active War が既存**（重複抑止）。escalated のまま残すと cleanupTerminalDiplomacy が terminal しか消さず無限蓄積するため、War 化できなかった escalated play は cancelled に倒す。
 
 **transfer_land_contract goal の rank 適用可否ゲート（`isWarGoalApplicable`）**: holding / fromPolity / toPolity の存在・active・`from !== to` に加え、**`canTransferLandContract(state, holdingId, fromPolityId, toPolityId)` が true であること**を要求する。これは `applyLandContractTransferGoal` が実行時に使う `planLandContractTransfer`（feudal chain の rank invariant を検証し適用プランを決定する純粋関数。両者は `landContractMutations.ts` 内の単一の真実）と**同一ロジック**で、開戦前に適用可否を判定する。これを欠くと「warScore で勝っても rank invariant 上 land contract を移管できず PeaceSettlement が `white_peace` に倒れ、同じ seize 戦争を永久に再宣戦する（winning→white_peace ループ）」事故が起きる（例: rank 2 polity が rank 3 grantor 配下の holding を seize しようとするケース）。`seize_weak_remote_holdings` aim は軍事力比較のみで対象を選ぶため rank 非互換 holding を頻繁に狙うので、本ゲートが load-bearing。同一 predicate を play 生成（DiplomaticPlaySystem §6.42 経由の `createLandClaimPlayFromProjectMut`）でも事前適用し、適用不能な seize の play / `DIPLOMATIC_PLAY_STARTED` spam も抑止する。
+
+v0.69: `planLandContractTransfer` は受け手が titular なら拒否する。戦争・購入・割譲・押領のすべてがこの判定を通るので、契約を持てない国へ土地が渡って無主になることはない。税率改定の goal は、交渉の両当事者が今も対象契約の受け手と直接の与え手であることを要求する。
 
 **勝率 × 指導者性格による開戦ゲート（`winChanceWarGateEnabled`、default ON）**: WarGoal が適用可能（上記 rank ゲート通過）でも、War 化の直前に「攻撃側が勝てるか」を判定し、勝てないなら開戦を見送る。`revolt_negotiation` を除く全 kind が対象（`land_claim` / `contract_tax_revision` / `subjugation`。叛乱は計算的開戦ではなく、cancel すると `revoltState.warId` 配線が宙に浮くため除外）。`subjugation` は解禁ゲート自体が軍事力比 `subjugationPowerRatio`（§6.74。2026-07-03 に 2.0→1.3）を要求する。2.0 時代は「この開戦ゲートで弾かれることは実質的に無い」と言えたが、1.3 への引き下げ後は互角に近い相手も解禁され得るため、winChance ゲートが実効的な安全網として機能する。
 - 勝率推定 `estimateAttackerWinChance`（`selectors/warEstimateSelectors.ts`）= `atk / (atk + def)`。`estimateWarSidePower` は**実戦闘と同じ戦力源**で算出する: actor の `regimentIndex.byOwner` から**動員可能な常設連隊**（`status==='active'` かつ `currentWarId===undefined`＝`mobilizeRegimentsForWar` と同一条件）の `getRegimentEffectivePower` 合計。連隊記録ゼロのときのみ nominal power（`getOrganizationMilitaryPower`）にフォールバックし、記録はあるが動員可能ゼロ（全員別戦争 / 全滅）は **0**。これにより「推定では勝てるが実戦では動員ゼロで全滅」（過去の attacker=0 全滅バグ）を構造的に塞ぐ。
@@ -2132,6 +2175,7 @@ active War の warScore が閾値に達したら終結させ、WarGoal を state
 - `absoluteWeek - startedWeek >= maxWarDurationWeeks` かつ未決着 → `white_peace`（timeout 終結）。拮抗 War の無限累積を防ぐ終結保証。
 - **同家収束 guard（v0.45.2）**: 両 primary が polity actor で支配家が同一（`politiesShareOwnerHouse`）に収束した War は、warScore / timeout に関わらず `white_peace` で能動終結する（stale → white_peace の相似形）。開戦時の同家ペアは aim / play / War 化の各ゲート（§6.42 / §6.44 / §6.57）で弾かれるため、ここは開戦後の相続・征服による mid-war 収束専用の防御ゲート（実測 600 年で発火 0。unit test でカバー）。
 - WarGoal 適用が stale（対象 holding / contract / fromPolity が現状と不一致で底層 mutation が失敗）な場合は `white_peace` で安全終結し、simulation を落とさず IntegrityCheck 違反にもしない。warScore が target に到達していても WarGoal が適用不能なら**能動的に white_peace 化**する（毎週 maneuver で warScore が target に達したまま放置されると、WarGoal が指す landContract を他システムが先に消した時に dangling 参照で crash しうるため）。`establishCommonwealth` / `suppressRevolt` の失敗時も `white_peace` にフォールバックする。
+- v0.69 で stale に加えた条件: transfer は `canTransferLandContract` が false（相手が土地を手放した、攻撃側が titular になった等）、税率改定は両 primary が対象契約の受け手と直接の与え手でなくなったとき、民衆叛乱は占拠契約が commonwealth と元の領主の間になくなったとき。
 
 **底層 mutation 呼び出し**（シグネチャが異なる）:
 - transfer: `applyLandContractTransferGoal(ctx, {...reason:'war'})` → `CtxResult<void>` を unwrap。`err` 時は white_peace 安全終結。
@@ -2183,6 +2227,7 @@ active Regiment ごとに**順序を厳守**して処理する:
 
 1. `homeHoldingId` が set で `holdings` に存在しない → **disband**（home 消失）。
 2. `homeHoldingId` が set で holding 在り、`holdingTerminalPolityCache[homeHoldingId]` が現 owner（polity）と異なる → **owner 付け替え**（terminal Polity へ。basePower / strength / organization / 動員状態は維持。土地移転で Regiment 数が単調減少しないための要）。ただし `disbandAfterWar === true` の Regiment は付け替えず **disband** する。この「owner を home terminal に同期する」判定・付け替え／disband 分岐は `regimentMutations.ts` の `syncRegimentOwnerToHomeTerminalMut`（純粋判定は `regimentOwnerSyncTarget`）に集約され、**この付け替えルールの唯一の真実**である。本 system は lazy-clone gate の事前判定にのみ `regimentOwnerSyncTarget` を使い、実体は同ヘルパーを呼ぶ。`reassignRegimentOwnerMut` を直接呼ぶのは同ヘルパー内の 1 箇所のみ（叛乱奪取の eager 同期（§6.29）と共有し、二重実装による drift を防ぐ）。
+   - v0.69: 1〜3 は壊滅（destroyed）した連隊にも適用する。以前は active だけが対象で、領地の持ち主が替わると再編成の条件を満たせず二度と戻らなかった。
 3. 付け替え後の owner を再 read し `!isOrganizationActive(owner)` → **disband**（owner 消滅）。
 4. `currentWarId` が live(active) war を指していない（war 無し or terminal）→ **demobilize**（PeaceSettlement / cancel で終結した War に動員が残るのを遅延解除）。さらに `disbandAfterWar === true` の Regiment は demobilize 後に **disband** する。
 
@@ -2277,7 +2322,7 @@ Person Goal（人生目標）の生成と管理。成人時または初期生成
 
 Person Aim の生成・deadline 判定・waiting 再評価を管理。
 
-**4w で実行する処理**: deadline 到達 Aim を failed に。target 無効 Aim を failed/abandoned に。waiting Aim の再評価（nextReviewWeek 到達時）。active Aim がない Person に Aim を生成。
+**4w で実行する処理**: deadline 到達 Aim を failed に。target 無効 Aim を failed/abandoned に。waiting Aim の再評価（nextReviewWeek 到達時）。active Aim がない Person に Aim を生成。 **v0.69**: `obtain_office` は、目標の役職に実際に就いたときだけ succeeded になる（支持集めの成功だけでは達成にならない。waiting の再評価で任命されていなければ、期限まで支持集めを続ける）。家に属さない人物には目標の役職を決められないので `obtain_office` を選ばせない。
 
 **PersonAimKind 選択**: Goal Kind と状況に基づいてスコアリング。`support_organization_aim` を含む全 PersonAimKind が選択対象（スコアリング・target 解決・failure handling すべて実装済み）。
 
@@ -2328,7 +2373,7 @@ Task の生成・処理・outcome・ActivityLog・cleanup を同一 tick 内で�
 
 **Aim 系 Task outcome 分岐**:
 - success: 通常処理（Aim progress +1、次 Task 生成等）
-- partial / failure: progress を加算せず、aim は active のまま維持（次の personAimMaintenanceSystem サイクルで新 Task が生成される）
+- partial / failure: progress を加算せず、aim は active のまま維持（**v0.69**: `taskRetry` に同じ種類の Task を記録し、`personAimTaskRetryCooldownWeeks` 以上経った次の personAimMaintenanceSystem で、期限前なら作り直す）
 
 **DiplomaticPlay Task**: delegate に割り当て。side (initiator/target) で Task 種類の base score が異なる。delegate 能力が効果量に倍率（0.5 + ability/100）で影響。
 
@@ -2383,6 +2428,7 @@ Aim target 選定は `goalSelectors.ts` の `pickAimForGoal` で実装。
 - `improve_owned_contract_terms` / `demand_tax_increase_from_vassal` は `aggressive_expansion` / `diplomatic_expansion` / `internal_development` のどの goal でも候補に入る（税率交渉は対外・内政どちらの文脈でも合理的なため）
 - 対象契約の `termsProtectedUntilWeek` が現在週を超えている場合はスキップ
 - **同家 polity 間の hostile aim 禁止（v0.45.2）**: 対象 polity の支配家が自分と同一（`politiesShareOwnerHouse`）の候補は aim に入れない。適用対象: `seize_weak_remote_holdings`（同家 holding は奪取対象外）/ `consolidate_province_holdings`（同家 holding は otherCount に数えない）/ 減税系 2 種（grantor が同家なら skip）/ 増税系 2 種（vassal が同家なら skip）。play 生成（§6.42）・project target 解決・War 化（§6.44）の安全網と同一 predicate を共有する「1 式・複数ゲート」構成で、主因の抑止は本 aim 選定側が担う（play 生成だけで弾くと即失敗 → 即再生成の高速ループになる — status_quo ゲートと同じ教訓）。
+- **実現できない候補の除外（v0.69）**: `consolidate_province_holdings` / `seize_weak_remote_holdings` は、共和国の holding と契約を移転できない holding も対象外にする（`getClaimableHoldingOwner`。Project の対象選びと共有）。契約改定系の Project は aim の target と同じ契約だけを選び、`eliminate_*` は税率が上下限に達した契約を対象にできる。
 - **減税系 aim の受諾見込みゲート**: `improve_owned_contract_terms` / `eliminate_overlord_contract`（いずれも vassal → grantor への減税要求）は、対象契約の grantor（宗主）が polity でありかつ `predictPressureResponseStance(self, grantor) === 'resist'`（grantor が自分の `PRESSURE_RESIST_POWER_RATIO`=1.2 倍以上強い）の場合、候補に入れない。feudal chain 上、宗主はほぼ常に臣下より強く resist 確実なので、これを欠くと弱い臣下が「勝ち目のない減税要求」を量産し、外交劇は起こすが全て status_quo に終わる（「外交劇は起こすが何も変わらない」連発）。`predictPressureResponseStance`（`selectors/pressureStanceSelectors.ts`）は `choose_stance` の実 stance 決定（§6.57 / 後述）と play 開始ゲート（§6.42）で共有する単一の式で、将来 `getOrganizationMilitaryPower` の算出が変われば予測と実応答の両方へ自動反映される。
 - **political_right_target の無効化（v0.42 acquire 開放に伴う枝刈り）**: target validity 判定に
   political_right_target ケースを持つ。非 owner 開放で複数家が同一 target を狙うレースが
@@ -2405,7 +2451,7 @@ active Pressure に対して、**kind 別 routing** で対応 Project を自動�
 
 **target 解決（v0.53）**: pressure target を polity 決め打ちにしない。`target.kind === 'polity'` は claimant Polity の decision maker、`target.kind === 'house'` は `getHouseDecisionMaker` を使う（House target Pressure は real_estate_seizure で発生する）。
 
-**enforce 生成（v0.53、real_estate_seizure / land_contract_default）**: respond_to_pressure ではなく `enforce_obligation`（seize 用、self-executed）/ `enforce_land_contract_default`（default 用、diplomatic）を起案する。strength gate は**生成段**に置き、勝ち目が無い（rightfulOwner House の resistance / claimant Polity の military・admin・stability が threshold 未満）なら enforce Project を**作らない**（「起案するが成功率を下げる」と失敗 Project が churn するため）。同一 seizure/default に active enforce は最大 1（`entity.activeEnforceProjectId` で追跡）、再起案 cooldown は `entity.nextEnforceAllowedWeek`（enforce 失敗 / cancel / gate 不成立後に `absoluteWeek + enforceObligationProjectCooldownWeeks` をセット）で持つ。supervisor は作成時に `selectProjectSupervisor` で選定（find_supervisor stage は持たない）。
+**enforce 生成（v0.53、real_estate_seizure / land_contract_default）**: respond_to_pressure ではなく `enforce_obligation`（seize 用、self-executed）/ `enforce_land_contract_default`（default 用、diplomatic）を起案する。strength gate は**生成段**に置き、勝ち目が無い（rightfulOwner House の resistance / claimant Polity の military・admin・stability が threshold 未満）なら enforce Project を**作らない**（「起案するが成功率を下げる」と失敗 Project が churn するため）。同一 seizure/default に active enforce は最大 1（`entity.activeEnforceProjectId` で追跡）、再起案 cooldown は `entity.nextEnforceAllowedWeek`（enforce 失敗 / cancel / gate 不成立後に `absoluteWeek + enforceObligationProjectCooldownWeeks` をセット）で持つ。supervisor は作成時に `selectProjectSupervisor` で選定（find_supervisor stage は持たない）。 **v0.69**: active enforce とみなすのは参照先の Project が実在して active な間だけ。終了済みなら参照を外して再起案の待機に入り、消えていれば起案し直す。
 
 **Project 初期値**: owner = pressure.target、origin = { kind: 'system', reasonKey: 'pressure_response' }、currentStageKey = 'choose_stance'、deadlineWeek = DiplomaticPlay.deadlineWeek or absoluteWeek + pressureResponseDefaultDeadlineWeeks。
 
@@ -2415,7 +2461,9 @@ active Pressure に対して、**kind 別 routing** で対応 Project を自動�
 
 ### 6.59 AimOutcomeSystem（4週ごと）
 
-terminal DiplomaticPlay の aimId を確認し、Play の結果に応じて Aim progress を更新する。settled / resolved_by_conflict（勝利）→ progress += `aimProgressGainLandOrContractProject` (50), successfulProjectCount +1。failed / resolved_by_conflict（敗北）→ failedProjectCount +1。activeDiplomaticPlayId をクリア。`progress >= targetProgress - aimProgressCompletionTolerance` で progress を targetProgress に丸め、Aim succeeded。
+terminal DiplomaticPlay の aimId を確認し、Play の結果に応じて Aim progress を更新する。settled → progress += `aimProgressGainLandOrContractProject` (50), successfulProjectCount +1。failed / cancelled → failedProjectCount +1。activeDiplomaticPlayId をクリア。`progress >= targetProgress - aimProgressCompletionTolerance` で progress を targetProgress に丸め、Aim succeeded。
+
+v0.69: 開戦した play（`resolved_by_conflict`）では参照を外すだけにし、Aim の成否は終戦時に決める。War は元 play の `aimId` を引き継ぐ。`attacker_won` → progress と successfulProjectCount を加算、`defender_won` → failedProjectCount +1、`white_peace` / `cancelled` → どちらにも数えない。
 
 progress 加算値は targetProgress=100 ベース。非外交系 Project の Aim progress は ProjectOutcomeSystem が加算する（二重加算防止）。
 
@@ -2445,7 +2493,7 @@ terminal Goal / Aim を WorldState から削除。orphan DecisionReason を削�
 
 ### 6.62 ChronicleProjectionSystem（毎週）
 
-歴史閲覧 read-model（`ChronicleEntry`、§3.14）を生成する system。`scheduledSystems` の**末尾**（全 system / cleanup 系の後、`flushTerminalEntities` / IntegrityCheck の前）に配置する。この tick の `ctx.events` のうち curated allowlist `CHRONICLE_EVENT_TYPE_DEFINITIONS` に載る EventType だけを `ChronicleEntry` に変換し、`ChronicleWriter` に渡す（fire-and-forget）。新たな `SimEvent` は emit しない。各 system からの dual-write にせず projection 一本にすることで Event と履歴の divergence を防ぐ。RNG 非消費の純粋 projection。
+歴史閲覧 read-model（`ChronicleEntry`、§3.14）を生成する system。全 system / cleanup 系と年末の再処理（SuccessionSystem / ProjectOutcomeSystem の year-end 実行）の後、`flushTerminalEntities` / IntegrityCheck の前に `tick()` から毎週実行する（v0.69 で `scheduledSystems` の末尾から移した。年末の再処理が出すイベントも記録するため）。この tick の `ctx.events` のうち curated allowlist `CHRONICLE_EVENT_TYPE_DEFINITIONS` に載る EventType だけを `ChronicleEntry` に変換し、`ChronicleWriter` に渡す（fire-and-forget）。新たな `SimEvent` は emit しない。各 system からの dual-write にせず projection 一本にすることで Event と履歴の divergence を防ぐ。RNG 非消費の純粋 projection。
 
 **v0.62 外部化**: Chronicle は `WorldState` から完全に分離。`TickInput.chronicleWriter` が注入されていれば書き出し、無ければ（テスト等）何もしない。CLI は JSONL ファイルに同期書き出し、Browser は IndexedDB にバッチ書き出し（§3.14）。旧 v0.47 の in-place append 最適化は chronicle が state から消えたため不要になった。
 
@@ -2845,7 +2893,7 @@ type PersonReputation = {
 - Project: terminal status は terminalReason 必須（active は持たない）/ personal_training の本人 4 役一致 + trainingAbilityKey 有効
 - DiplomaticPlay: terminal status は terminalOutcome 必須（active/escalated は持たない）
 
-**年末 flush の取りこぼし（許容）**: ProjectOutcomeSystem（4 週）より後に terminal 化し同一年末 tick の flushTerminalEntities で削除される Project（主に CleanupTerminalDiplomacy の pressure cascade による cancel）は cancelled 経験付与が省略されうる。軽微な cancelled 経験の取りこぼしであり v0.44 では許容する。
+**年末 flush の取りこぼし（v0.69 で解消）**: 年末 tick では flushTerminalEntities の前に ProjectOutcomeSystem をもう一度実行する。この週に terminal 化した Project も、効果・残予算の還付・経験付与・enforce 参照の後始末を通常どおり受ける。処理した Project はその場で削除されるため二重には適用されない。
 
 ### 6.67 天才（v0.45）
 
@@ -2980,6 +3028,7 @@ landless 検出を rank 分岐に置換: normal rank 2〜4 → `titularizePolity
 - **Polity 譲渡分家**（`finalize_cadet_branch` / `titleTransferMutations`）: cadet House(polity_grant) 作成、`reassignPolityOwnershipMut` で既存 secondary Polity を譲渡、HouseShare 加重支持（`getWeightedOpinionFromHouseShareholders`）で accept。家名は譲渡された領国名を snapshot する（上記分封の as-built 注記 (3) 参照・`House.nameSource = { kind: 'polity', category }`）。
 - **共和国 House**（`register_house` / `republicHouseMutations`）: established commonwealth の無家役職者が landless House(office) を作り office 維持。
 - **陞爵**（`finalize_promotion` / `promotePolityRankMut`）: rank 変更前に `canPromotePolityRank` 再検査（`allGrantorRanksAreAboveNewRank` で LandContract rank 不変を保護）、approver(宗主 leader) 不在は auto-grant。holding 閾値は世界の土地階層に較正（`rankPromotionMinHoldingCountByRank` = {2:16, 3:8, 4:2}: rank5=1 holding 級 / rank4=1 province 級(=2 holdings) / rank3=1 state 級(≈8 holdings) / rank2=複数 state 級(≈16)。newRank になるための保有 holdings）。treasury/prestige/admin は足切り水準。**陞爵の前提となる rank gap は外交で能動的に作る設計**: `allGrantorRanksAreAboveNewRank` は昇格後も grantor rank < grantee rank を要求するため、宗主が直上（1 ランク上）の polity はそのままでは昇格不能（宗主と同 rank になる）。これは制約ではなく意図で、polity はまず PolityAim `eliminate_overlord_contract`（税率を最小化した上で上位契約を解除する外交劇 → `eliminateContractFromChain` で直上宗主の契約を chain から除去し grandparent に再接続）で**直上の宗主を排除して rank gap を作り**、その後に陞爵を試みる。すなわち陞爵は「税制改定の反復成功 → 上位契約解除 → rank gap → 陞爵」という長い外交チェーンの**終点**であり、意図的に稀なアスピレーション的アクション。
+  - v0.69: 分封国（`land_grant` origin）も陞爵できる。IntegrityCheck は分封国の rank を検査しない。
 - **一円集約**（`finalize_consolidation` / `consolidationMutations.applyConsolidationMut`）: sink〜terminal 間の同家・非special contract を `eliminateContractFromChain` で反復 collapse（所有者 guard は呼出側）。landless 化した中間 polity は §6.69 titular/abolish 経路へ。**所有者 guard（draft §12.7 step3）は collapse 開始前に sink〜terminal 間を全点検し、他家所有 / specialStatus が 1 件でも挟まる holding は丸ごと skip する**（v0.47.x 修正: 旧実装は sink 直下から逐次畳んでいたため、他家挟在を見つける前に手前の同家 contract を畳んで他家 Polity の grantor を sink へ繋ぎ替えてしまい、かつ benefit 0 失敗時も部分 mutation が残留していた。sandwich `sink(同家)→A(同家)→B(他家)→terminal(同家)` を `consolidation.test.ts` で回帰検証）。
 
 #### House 創設条件・代謝
@@ -3038,6 +3087,7 @@ active seizure の asset は ownerIncome を rightfulOwner に払わず holding 
 #### 4 system（4週ごと、tick 順 LandRevenue → consistency → accrual → prescription → cleanup）
 
 - **obligationConsistencySystem**: active seizure/default の参照先（House 絶家・asset 消滅・seizer/claimant/occupier 非 active・契約消滅・holding 消滅・反乱鎮圧など）を検査し dangling / 前提崩壊を `cancelled` にして `*_CANCELLED` を emit、関連 enforce Project を terminal 化する。**accrual / prescription より前**に走り、dangling entity を accrue / legalize する前に cancelled にする（特に `worldStructureExtinction` が絶家時に asset.owner を undefined に戻す経路と prescription の legalized が同一 asset を二重に触らないよう保証）。
+  - v0.69: default は、契約の現在の受け手が occupier でない、または直接の与え手が claimant でない場合も `cancelled` にする（`isLandContractDefaultStale`）。毎週の `cancelOrphanedLandContractDefaults` も同じ処理を使い、時効の成立直前にも当事者を確かめる。
 - **obligationAccrualSystem**: active entity の `accumulatedUnpaidAmount` を概算加算する（本来 owner が得るはずの owner income / 本来の上納額）。v0.54: resource snapshot は月額なので月次 system で **× 1**（月額をそのまま）加算する（旧 weekly × ACCRUAL_INTERVAL_WEEKS=4 を撤廃）。厳密会計値ではなく UI / 将来の交渉材料 / 係争規模指標。
 - **prescriptionSystem**: 20年（`realEstateSeizurePrescriptionYears` / `landContractDefaultPrescriptionYears`、`baseWeek = lastContestedWeek ?? startedWeek` から `elapsed >= 20×48`）で `legalized` にする。seizure legalized → `asset.owner = undefined`、default legalized → `spliceOutClaimantContract`（後述）。関連 Pressure / enforce Project / Aim を terminal 化し Event / Chronicle を発生させる。
 - **cleanupTerminalObligations**: terminal（resolved / legalized / cancelled）化後 `terminalObligationRetentionWeeks` 経過した entity を Record から削除する。
@@ -3086,9 +3136,9 @@ StateRegion 単位の市場（§6.55+）は state 間で資源が流通せず、
 
 **雇用 provider（§16.6）**: 商会施設の popType 別雇用枠（本店 patricians:merchants:scribes:laborers=1:3:3:3 / 支店 merchants:scribes:laborers=2:2:2 × level）を `getHoldingMerchantEmploymentSlots` で集計し、`computeHoldingPopTypeCapacity` 等に `merchantTerm` として holding 雇用 capacity へ統合。**二重給与回避**: asset 賃金は asset-only share のまま・商会枠は別 denominator。同 popType の集約 POP が asset 賃金と商会賃金の両 pool を受けるのは既存の asset+infra 賃金 pooling と同型（money 保存・per-capita 分配は balance-defer）。
 
-**自律化（§17/§18）**: `merchantCompanyDecisionSystem`（年次）が treasury / smoothedProfit / 市場シグナルで route 開設・拡張・閉鎖（**close/replace は即時**）・支店建設・本店増築を決める。**v0.61 交易路修正**: route 開設の候補評価を `computeExpectedRouteEconomics(level=1)` の `expectedMonthlyProfit` ベースに転換（旧 order 積スコアを撤去）。upgrade 判定は `smoothedProfit > 0` かつ高 utilization かつ `level+1` の利益向上が閾値以上。**HQ 成長前倒し**（決定木 b2）: treasury > budget かつ黒字・高 utilization・route.level==hq.level の route が存在するとき、支店建設より先に HQ 増築を行う。slotCap に進行中 `open_trade_route` Project 数を加算し二重 open を防止。close 閾値は `merchantRouteCloseSmoothedProfitThreshold` = -0.1（固定維持費 0.15 に追従・idle route の smoothedProfit 収束先 ≈ -fixedMaintenance を確実に下回る値）。**lean 逸脱①**: 設計ドラフトは商会を Goal/Aim の owner として統合する想定だったが、実装は crisis と同じ **system-origin の born-complete Project**（status=completed で生成→次 tick の projectOutcomeSystem が 4 ProjectKind outcome を発火→route/branch 生成→purge）を採り、Goal/Aim entity を介さない。cost は生成時に treasury から drain（投資額）。multi-week 実行・funding 集金（`projectFundingSelectors` の merchant_company 分岐）は未配線（future）。
+**自律化（§17/§18）**: `merchantCompanyDecisionSystem`（年次）が treasury / smoothedProfit / 市場シグナルで route 開設・拡張・閉鎖（**close/replace は即時**）・支店建設・本店増築を決める。**v0.61 交易路修正**: route 開設の候補評価を `computeExpectedRouteEconomics(level=1)` の `expectedMonthlyProfit` ベースに転換（旧 order 積スコアを撤去）。upgrade 判定は `smoothedProfit > 0` かつ高 utilization かつ `level+1` の利益向上が閾値以上。**HQ 成長前倒し**（決定木 b2）: treasury > budget かつ黒字・高 utilization・route.level==hq.level の route が存在するとき、支店建設より先に HQ 増築を行う。**v0.69**: 本店レベルは `merchantHeadquartersMaxLevel`(4) を上限とし、到達後は b2・資金余剰 fallback のどちらでも増築しない（交易路の処理量表 `tradeRouteThroughputByLevel` がレベル 4 までのため。上限が無いと余剰資金がある年ごとに雇用枠だけが増え続けた）。slotCap に進行中 `open_trade_route` Project 数を加算し二重 open を防止。close 閾値は `merchantRouteCloseSmoothedProfitThreshold` = -0.1（固定維持費 0.15 に追従・idle route の smoothedProfit 収束先 ≈ -fixedMaintenance を確実に下回る値）。**lean 逸脱①**: 設計ドラフトは商会を Goal/Aim の owner として統合する想定だったが、実装は crisis と同じ **system-origin の born-complete Project**（status=completed で生成→次 tick の projectOutcomeSystem が 4 ProjectKind outcome を発火→route/branch 生成→purge）を採り、Goal/Aim entity を介さない。cost は生成時に treasury から drain（投資額）。multi-week 実行・funding 集金（`projectFundingSelectors` の merchant_company 分岐）は未配線（future）。
 
-**lifecycle（§20）**: `cleanupMerchantSystem`（weekly）が破産（accounting の `distressSince` で treasury<閾値 & smoothedProfit<0 の連続週を追跡）→ dormant 化（`MerchantCompanyStatus` の `'bankrupt'` は v0.61 現在未使用。将来 bankrupt と dormant を区別する場合の予約枠） + terminal entity（closed route/branch・dormant/dissolved 商会＋share）の retention purge。`merchantCompanyFoundingSystem`（年次）が active 商会ゼロの state へ cooldown + production gate で再興（**ctx.rng で person 生成**・ID は `ctx.nextPersonIndex/nextHouseIndex` の live カウンタから採る＝state.nextPersonIndex は worldgen 専用で stale）。house 断絶時は `worldStructureExtinction` が owner 商会を dissolved 化（§20.4・同 tick）。
+**lifecycle（§20）**: `cleanupMerchantSystem`（weekly）が破産（accounting の `distressSince` で treasury<閾値 & smoothedProfit<0 の連続週を追跡）→ dormant 化（`MerchantCompanyStatus` の `'bankrupt'` は v0.61 現在未使用。将来 bankrupt と dormant を区別する場合の予約枠） + terminal entity（closed route/branch・dormant/dissolved 商会＋share）の retention purge。`merchantCompanyFoundingSystem`（年次）が active 商会ゼロの state へ cooldown + production gate で再興（**ctx.rng で person 生成**・ID は `ctx.nextPersonIndex/nextHouseIndex` の live カウンタから採る＝state.nextPersonIndex は worldgen 専用で stale）。house 断絶時は `worldStructureExtinction` が owner 商会を dissolved 化（§20.4・同 tick）。**v0.69**: 解散時に正の treasury を清算する。存命の出資者（share holder）へ rawPower 比で分配し、いなければ本店所在地の active な terminal Polity が無主の財産として収公する。どちらも無ければ消滅し、負の treasury（債務）は引き継がない。
 
 **determinism（§25 改訂）**: **lean 逸脱②**: 当初「商会 ON の rng カウンタ = pre-merchant baseline」で「既存世界を 1ビットも変えない」を証明する設計だったが、商会 House メンバーは normal Person で mortality 等が処理し既存 draw をずらすため **P3 以降達成不可**。プロトタイプ方針（§4：機能完成後にまとめて balance 調整）に照らし過剰なため撤去し、達成可能な **(a) OFF==baseline（`merchantSystemEnabled=false` flag）/ (b) reproducibility / (c) 150年×4seed integrity** に再定義。§25 の「runtime merchant system は共有 RNG 非消費」も撤回（隔離 rng は worldgen seed のみ・再興は ctx.rng）。
 
@@ -3481,7 +3531,9 @@ DiplomaticPlay kind `seizure_ultimatum`、要求は `yield_seizure` 1 本。緊�
 #### 決着と後始末
 
 - 決着は `resolveSeizureMut`（`tick/seizureResolution.ts`）に集約し、土地の移転・請求権・恨み・イベントを一度に処理する。
-- 成立時と、係争化した後の失敗時は、Holding に保護期間（`landClaimProtectedUntilWeek`）を付けて直後の再押領を防ぐ。
+- 成立時と失敗時は、Holding に保護期間（`landClaimProtectedUntilWeek`）を付けて直後の再押領を防ぐ（v0.69: 係争化せず期限切れになった失敗にも付ける）。
+- **v0.69 目標の達成**: `seize_holding` Aim は `SeizureProcess` の成立（`resolveSeizureMut`）で succeeded になる。`execute_seizure` Project の完了では進まない。失敗して保護期間が付いた holding を狙う Aim は failed になる。
+- **v0.69 起案の見込み判定**: `canSeizureSucceed`（`selectors/seizureProgressSelectors.ts`）が「週次進捗の差 × `seizureDeadlineWeeks` + 作業成功による加算の見込み ≥ 100」を満たすときだけ押領を起こす。Aim の候補選び・Project 起案・`SeizureProcess` 生成の 3 か所で使う。生成時に満たさない、または土地を移せなくなっていれば、Project を `target_unavailable` で失敗させる。
 - 決着と同時に `seizure_threat` Pressure を取り除く。
 - `seizureContestReconcileSystem`（毎週、`cleanupWarSystem` の直後）は、進行中の外交劇も戦争も残っていない係争を失敗にする。断念・無効化・開戦の見送り・当事国の消滅はここで決着する。
 - 整合性検査: contested の押領には進行中の外交劇か戦争が必ずある。
