@@ -16,6 +16,7 @@ import type {
   MerchantCompanyId,
   TradeRouteId,
   StateRegionId,
+  SeizureProcessId,
 } from './ids'
 import type { ResourceKind } from './resource'
 import type { DecisionSubjectRef, EntityRef } from './goal'
@@ -109,6 +110,12 @@ export type ProjectKind =
   | 'build_company_branch'
   | 'open_trade_route'
   | 'upgrade_trade_route'
+  // v0.65 押領 Project。owner=aggressor Polity。outcome で Holding の帰属を奪取する。
+  | 'execute_seizure'
+  // v0.65 押領対抗 Project。owner=defender Polity。SeizureProcess.defenderProgress を積む。
+  | 'counter_seizure'
+  // v0.67 征服戦争。owner=aggressor Polity。acquire_land と同型の外交 3 段。
+  | 'wage_subjugation'
 
 export type BaseProject = {
   id: ProjectId
@@ -201,6 +208,17 @@ export type LandClaimProject = BaseProject & {
   holdingId?: HoldingId
   provinceId?: ProvinceId
   counterpartyPolityId?: PolityId
+  diplomaticPlayId?: DiplomaticPlayId
+  preparation: number
+  leverage: number
+  commitment: number
+}
+
+// v0.67 征服戦争 Project。owner=aggressor Polity。counterpartyPolityId = 臣従を要求する対象 Polity。
+export type SubjugationProject = BaseProject & {
+  kind: 'wage_subjugation'
+  owner: { kind: 'polity'; id: PolityId }
+  counterpartyPolityId: PolityId
   diplomaticPlayId?: DiplomaticPlayId
   preparation: number
   leverage: number
@@ -452,6 +470,25 @@ export type UpgradeTradeRouteProject = BaseProject & {
   budget: ProjectBudget
 }
 
+// v0.65 押領 Project。owner=aggressor Polity。SeizureProcess.aggressorProjectId から参照される。
+// prepare_argument → execute_project の 2 段 (暫定 stub、seize_real_estate_income と同型)。
+export type ExecuteSeizureProject = BaseProject & {
+  kind: 'execute_seizure'
+  owner: { kind: 'polity'; id: PolityId }
+  seizureProcessId?: SeizureProcessId
+  holdingId: HoldingId
+  defenderPolityId: PolityId
+}
+
+// v0.65 押領対抗 Project。owner=defender Polity。SeizureProcess.defenderProjectId から参照される。
+export type CounterSeizureProject = BaseProject & {
+  kind: 'counter_seizure'
+  owner: { kind: 'polity'; id: PolityId }
+  seizureProcessId?: SeizureProcessId
+  holdingId: HoldingId
+  aggressorPolityId: PolityId
+}
+
 export type Project =
   | DevelopHoldingProject
   | DevelopRealEstateProject
@@ -483,6 +520,9 @@ export type Project =
   | BuildCompanyBranchProject
   | OpenTradeRouteProject
   | UpgradeTradeRouteProject
+  | ExecuteSeizureProject
+  | CounterSeizureProject
+  | SubjugationProject
 
 export type ProjectIndex = {
   byOwner: Record<string, ProjectId[]>

@@ -60,6 +60,7 @@ import { runCancelOrphanedWarsSystem } from './cancelOrphanedWarsSystem'
 import { runPeaceSettlementSystem, runStaleWarGoalSweepSystem } from './peaceSettlementSystem'
 import { cancelOrphanedLandContractDefaults } from './cancelOrphanedLandContractDefaults'
 import { runCleanupWarSystem } from './cleanupWarSystem'
+import { runSeizureContestReconcileSystem } from './seizureContestReconcileSystem'
 import { runCleanupBattleLogSystem } from './cleanupBattleLogSystem'
 import { runAimOutcomeSystem } from './aimOutcomeSystem'
 import { runGoalOutcomeSystem } from './goalOutcomeSystem'
@@ -68,6 +69,7 @@ import { runChronicleProjectionSystem } from './chronicleProjectionSystem'
 import { runPolityOwnerConsistencySystem } from './polityOwnerConsistencySystem'
 import { runOrganizationConsistencySystem } from './organizationConsistencySystem'
 import { runAttitudeDecaySystem } from './attitudeDecaySystem'
+import { runClaimDecaySystem } from './claimDecaySystem'
 import { runGovernanceSystem } from './governanceSystem'
 import { runIntegritySystem } from './integritySystem'
 import { runPopSystem, normalizePopSizes } from './popSystem'
@@ -103,6 +105,7 @@ import { runProjectMaintenanceSystem } from './projectMaintenanceSystem'
 import { runProjectOutcomeSystem } from './projectOutcomeSystem'
 import { runProjectStageSystem } from './projectStageSystem'
 import { runPressureSystem } from './pressureSystem'
+import { runSeizureProcessSystem } from './seizureProcessSystem'
 import { removeProjectFromIndexMut } from '../mutations/projectMutations'
 import { removeTaskFromIndicesMut } from '../mutations/taskMutations'
 import { targetRefKey } from '../types/task'
@@ -569,6 +572,14 @@ const scheduledSystems: ScheduledSystem[] = [
     run: runPressureSystem,
   },
   {
+    // v0.65 押領: pressureSystem の後・diplomaticPlaySystem の前に置く (エスカレーションで生成した
+    // 最後通牒を同じ tick の diplomaticPlaySystem が進められるように)。
+    name: 'seizureProcessSystem',
+    intervalWeeks: 1,
+    phaseOffsetWeeks: 0,
+    run: runSeizureProcessSystem,
+  },
+  {
     name: 'taxRevisionSystem',
     intervalWeeks: 48,
     phaseOffsetWeeks: 0,
@@ -750,6 +761,14 @@ const scheduledSystems: ScheduledSystem[] = [
     phaseOffsetWeeks: 0,
     run: runGovernanceSystem,
   },
+  {
+    // v0.65 §Claim: 年次。active Claim の strength を減衰させ expired/voided を判定する。
+    //   claimantPolityId の active 判定 (voided) は年次実行タイミングを問わないため governanceSystem 直後でよい。
+    name: 'claimDecaySystem',
+    intervalWeeks: WEEKS_PER_YEAR,
+    phaseOffsetWeeks: 0,
+    run: runClaimDecaySystem,
+  },
   { name: 'normalizePopSizes', intervalWeeks: 4, phaseOffsetWeeks: 0, run: normalizePopSizes },
   {
     name: 'mergeCompatiblePops',
@@ -776,6 +795,14 @@ const scheduledSystems: ScheduledSystem[] = [
     intervalWeeks: 1,
     phaseOffsetWeeks: 0,
     run: runCleanupWarSystem,
+  },
+  {
+    // v0.68: 決着をつける外交劇も戦争も残っていない係争中の押領を失敗させる。
+    //   両者の後片付けの後に置き、年末 integrity へ未決着の係争を持ち越さない。
+    name: 'seizureContestReconcileSystem',
+    intervalWeeks: 1,
+    phaseOffsetWeeks: 0,
+    run: runSeizureContestReconcileSystem,
   },
   {
     // v0.49 §15.6: war 系 cleanup と同じ後段。期限切れ normal BattleLog を purge (major は恒久)。

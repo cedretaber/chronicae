@@ -9,9 +9,11 @@ import { changeRealEstateAssetOwnerMut } from '../mutations/realEstateAssetMutat
 import { spliceOutClaimantContract } from '../mutations/landContractMutations'
 import { removeObligationPressuresMut } from '../mutations/pressureMutations'
 import { cancelEnforceProjectMut } from '../mutations/projectMutations'
+import { createClaimFromLostTerritoryMut } from '../mutations/claimMutations'
 import { getSeizurePrescriptionRemainingWeeks } from '../selectors/realEstateSeizureSelectors'
 import { getPolityNameRefForEmit } from '../selectors/nameRefSelectors'
 import { WEEKS_PER_YEAR } from '../utils/timeUtils'
+import { buildClaimCreatedInput } from './seizureClaimEvents'
 
 // v0.53 §13: 押領・不履行が 20年争われなかったら既成事実化する (lastContestedWeek 方式)。
 //   seizure legalized → asset.owner = undefined (Holding 所属不動産へ戻る)。
@@ -58,6 +60,13 @@ export function runPrescriptionSystem(ctx: TickContext): TickContext {
       bySupervisorPerson: { ...ctx.state.projectIndex.bySupervisorPerson },
       byRelatedEntity: { ...ctx.state.projectIndex.byRelatedEntity },
     },
+    // v0.65 Claim §Task4: default legalize (契約 splice) 時に claimant (grantor) へ Claim を残す
+    claims: { ...ctx.state.claims },
+    claimIndex: {
+      byClaimant: { ...ctx.state.claimIndex.byClaimant },
+      byHolding: { ...ctx.state.claimIndex.byHolding },
+    },
+    nextClaimId: ctx.state.nextClaimId,
   }
 
   const newEvents: SimEvent[] = []
@@ -133,6 +142,24 @@ export function runPrescriptionSystem(ctx: TickContext): TickContext {
     // §13.4: 関連 enforce Project を terminal 化 (対象が legalized で無意味化)
     if (d.activeEnforceProjectId) {
       cancelEnforceProjectMut(ws, d.activeEnforceProjectId, 'obligation_terminal')
+    }
+    // v0.65 Claim §Task4: splice で実際に消える契約 (keep の直近 grantor 契約) を
+    //   spliceOutClaimantContract 実行前に確定し、claimant (grantor) へ contract_dissolved Claim
+    //   を残す。keep が既に root (parentContractId 無し) なら何も dissolve しないので Claim も出さない。
+    const keepContract = ws.landContracts[d.targetLandContractId]
+    const dissolvedContractId = keepContract?.parentContractId
+    if (dissolvedContractId !== undefined) {
+      const claimId = createClaimFromLostTerritoryMut(
+        ws,
+        ctx.config,
+        d.claimantPolityId,
+        d.holdingId,
+        { kind: 'contract_dissolved', landContractId: dissolvedContractId },
+        ctx.config.claimContractDissolvedStrength,
+        ws.absoluteWeek,
+      )
+      const createdClaim = ws.claims[claimId]
+      if (createdClaim) emitEvent(buildClaimCreatedInput(ws, createdClaim))
     }
     // spliceOutClaimantContract は immutable helper。全 slice 込みの新 state を返すため
     //   ws を丸ごと差し替える ([[project_mutable_draft_writeback_slices]])。

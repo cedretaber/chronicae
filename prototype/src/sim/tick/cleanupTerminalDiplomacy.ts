@@ -22,7 +22,7 @@ import type { Project } from '../types/project'
 import type { Pressure, PressureIndex } from '../types/pressure'
 import type { WorldState } from '../types/world'
 import { getDiplomaticPlayDelegate } from '../selectors/taskSelectors'
-import { removeTask } from '../mutations/taskMutations'
+import { cancelTasksTargetingInactiveAims, removeTask } from '../mutations/taskMutations'
 import { isLivingPerson } from '../types/person'
 import { removePressureFromIndexMut } from '../mutations/pressureMutations'
 import { createLogger } from '../debug/logger'
@@ -45,6 +45,12 @@ function isOrganizationActive(state: WorldState, actor: OrganizationRef): boolea
 }
 
 export function runCleanupTerminalDiplomacy(ctx: TickContext): TickContext {
+  const next = cleanupTerminalDiplomacy(ctx)
+  const state = cancelTasksTargetingInactiveAims(next.state)
+  return state === next.state ? next : { ...next, state }
+}
+
+function cleanupTerminalDiplomacy(ctx: TickContext): TickContext {
   const plays = ctx.state.diplomaticPlays
 
   let nextPlays: Record<DiplomaticPlayId, DiplomaticPlay> | undefined

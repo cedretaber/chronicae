@@ -263,6 +263,31 @@ export function createWarGoalFromDiplomaticPlay(
     }
   }
 
+  // v0.67 征服戦争: subjugation issue → subjugate_polity WarGoal。適用可否 (同家除外・
+  //   ownerHouseId 必須) は isWarGoalApplicable 側で検証する。
+  if (issue.kind === 'subjugation') {
+    if (play.initiator.kind !== 'polity') return undefined
+    return {
+      kind: 'subjugate_polity',
+      targetPolityId: issue.targetPolityId,
+      attackerPolityId: play.initiator.id,
+      requiredWarScore,
+    }
+  }
+
+  // v0.68: 押領側の最後通牒 → resolve_seizure。War の attacker = 押領側。
+  if (issue.kind === 'seizure_ultimatum') {
+    if (play.initiator.kind !== 'polity' || play.target.kind !== 'polity') return undefined
+    return {
+      kind: 'resolve_seizure',
+      seizureProcessId: issue.seizureProcessId,
+      holdingId: issue.holdingId,
+      aggressorPolityId: play.initiator.id,
+      defenderPolityId: play.target.id,
+      requiredWarScore,
+    }
+  }
+
   // §6.6: contract_tax_revision。newTaxRateToGrantor <- issue.desiredTaxRateToGrantor。
   //   baseTaxRateToGrantor は「開戦時点の live 契約税率」を凍結する (歴史記述用)。
   //   交渉中に別経路で rate が動いていても honest な before を残せるよう issue 値コピーより live を優先。
@@ -312,6 +337,20 @@ export type WarGoalDescription =
       commonwealthPolityId: PolityId
       originalHolderPolityId: PolityId
     }
+  | {
+      kind: 'resolve_seizure'
+      holdingId: HoldingId
+      provinceId?: ProvinceId
+      provinceNameKey?: string
+      holdingKind?: string
+      aggressorPolityId: PolityId
+      defenderPolityId: PolityId
+    }
+  | {
+      kind: 'subjugate_polity'
+      targetPolityId: PolityId
+      attackerPolityId: PolityId
+    }
 
 export function describeWarGoal(state: WorldState, goal: WarGoal): WarGoalDescription {
   if (goal.kind === 'popular_revolt_independence') {
@@ -320,6 +359,13 @@ export function describeWarGoal(state: WorldState, goal: WarGoal): WarGoalDescri
       holdingIds: goal.holdingIds,
       commonwealthPolityId: goal.commonwealthPolityId,
       originalHolderPolityId: goal.originalHolderPolityId,
+    }
+  }
+  if (goal.kind === 'subjugate_polity') {
+    return {
+      kind: 'subjugate_polity',
+      targetPolityId: goal.targetPolityId,
+      attackerPolityId: goal.attackerPolityId,
     }
   }
   const holding = state.holdings[goal.holdingId]
@@ -338,6 +384,14 @@ export function describeWarGoal(state: WorldState, goal: WarGoal): WarGoalDescri
       ...subject,
       fromPolityId: goal.fromPolityId,
       toPolityId: goal.toPolityId,
+    }
+  }
+  if (goal.kind === 'resolve_seizure') {
+    return {
+      kind: 'resolve_seizure',
+      ...subject,
+      aggressorPolityId: goal.aggressorPolityId,
+      defenderPolityId: goal.defenderPolityId,
     }
   }
   return {

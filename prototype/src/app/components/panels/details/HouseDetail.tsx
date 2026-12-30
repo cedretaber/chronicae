@@ -47,9 +47,10 @@ import {
   getHouseAnnualOfficeSalary,
   getHouseProjectedAnnualBalance,
 } from '@sim/selectors/houseFinanceSelectors'
-import { PersonLink } from './shared/links'
+import { PersonLink, HouseLink } from './shared/links'
 import { PersonCard } from './shared/PersonCard'
-import type { PersonId, PolityId } from '@/sim/types/ids'
+import type { PersonId, PolityId, HouseId } from '@/sim/types/ids'
+import { getHouseRelationLabel } from '@sim/selectors/relationSelectors'
 import { getTopShareholders } from '@sim/selectors/shareSelectors'
 import { getHouseClanRole } from '@sim/selectors/clanSelectors'
 import { getActiveGoalForOwner, getActiveAimsForGoal } from '@sim/selectors/goalSelectors'
@@ -99,7 +100,6 @@ export function HouseDetail({
   onMerchantCompanyClick?: (id: string) => void
   eventHistory: SimEvent[]
 }) {
-  void onHouseClick // v0.42c: ShareholderSection の person-only 化で未使用に (props API は維持)
   const { t } = useTranslation()
   const resolveName = useEntityName()
   const sections = useCollapsedSections()
@@ -673,6 +673,37 @@ export function HouseDetail({
           ))}
         </CollapsibleSection>
       )}
+
+      {/* v0.66: 当主の attitude が閾値を超える他家 (宿敵/敵対/友好)。中立が大半のため、
+          該当する関係が無ければセクションごと非表示にする。 */}
+      {currentState &&
+        (() => {
+          const relationEntries = (Object.keys(currentState.houses).sort() as HouseId[])
+            .filter((hid) => hid !== house.id && currentState.houses[hid]?.active)
+            .map((hid) => ({
+              hid,
+              label: getHouseRelationLabel(currentState, defaultConfig, house.id, hid),
+            }))
+            .filter((e) => e.label !== 'neutral')
+          if (relationEntries.length === 0) return null
+          return (
+            <>
+              <DetailSection title={t('detail.house.relations')} />
+              <div className="ml-2 text-sm">
+                {relationEntries.map((e) => (
+                  <div key={e.hid} className="flex justify-between">
+                    <HouseLink
+                      houseId={e.hid}
+                      houses={currentState.houses}
+                      onClick={onHouseClick}
+                    />
+                    <span className="text-gray-400">{t(`detail.relation_label.${e.label}`)}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )
+        })()}
 
       {/* v0.22 Goal/Aim — 現在の活動 (chronicle の前。spine: identity→domain→current activity→年代記) */}
       {currentState &&

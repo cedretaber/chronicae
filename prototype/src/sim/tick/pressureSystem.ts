@@ -84,6 +84,13 @@ export function runPressureSystem(ctx: TickContext): TickContext {
       continue
     }
 
+    // v0.65 押領: seizure_threat の target は resist_seizure Aim (→ counter_seizure Project) に
+    //   帰着すべきで、diplomatic_* 用の respond_to_pressure に流してはならない (target.kind が
+    //   'polity' なので、このガードが無いと下の diplomatic_* 経路に落ちて誤った Project が
+    //   起案される)。resist_seizure Aim 生成 system は未実装 (後続タスク) なので、現状は
+    //   何もしない。係争そのものは押領側の最後通牒 (seizure_ultimatum) が決着させる (v0.68)。
+    if (pressure.kind === 'seizure_threat') continue
+
     // --- diplomatic_* (既存経路) ---
     if (pressure.responseProjectId) continue
     if (pressure.target.kind !== 'polity') continue

@@ -155,7 +155,8 @@ export function aimKindToProjectKind(aimKind: AimKind): ProjectKind | undefined 
     case 'demand_tax_increase_from_vassal':
     case 'eliminate_vassal_contract':
       return 'demand_tax_increase'
-    case 'steer_polity_external_expansion':
+    case 'steer_polity_diplomatic_expansion':
+    case 'steer_polity_aggressive_expansion':
     case 'steer_polity_internal_development':
       return 'promote_policy_shift'
     case 'patronize_artist':
@@ -195,6 +196,14 @@ export function aimKindToProjectKind(aimKind: AimKind): ProjectKind | undefined 
       return 'seize_real_estate_income'
     case 'withhold_overlord_tax':
       return 'withhold_land_contract_tax'
+    // v0.65 押領・押領対抗 (§2.7)
+    case 'seize_holding':
+      return 'execute_seizure'
+    case 'resist_seizure':
+      return 'counter_seizure'
+    // v0.67 征服戦争: 標的 Polity への打倒戦争を仕掛ける
+    case 'subjugate_polity':
+      return 'wage_subjugation'
     default:
       return undefined
   }
@@ -208,7 +217,9 @@ export function isDiplomaticProjectKind(kind: ProjectKind): boolean {
     kind === 'demand_tax_increase' ||
     kind === 'respond_to_pressure' ||
     // v0.53 Phase 4: LandContractDefault 強制は外交経路。seize 用 enforce_obligation は self-executed のまま。
-    kind === 'enforce_land_contract_default'
+    kind === 'enforce_land_contract_default' ||
+    // v0.67 征服戦争: acquire_land と同型の外交 3 段 (open_diplomatic_play/negotiate を持つ)。
+    kind === 'wage_subjugation'
   )
 }
 

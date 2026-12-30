@@ -1159,3 +1159,25 @@
 
 **v0.64 config 変更**: `regimentReinforcementCostPerStrength` は参照のみ（strength 補充の treasury コスト支払いを撤廃。補充コストは兵舎給与に一本化）。reform 時の `destroyedRegimentReformCost`（8）は維持。
 
+### v0.65・v0.68 押領と請求権 — config 追加（§6.75）
+
+| 項目 | 値 | 説明 |
+|------|---|------|
+| `seizureDeadlineWeeks` | 96 | 押領の期限 |
+| `seizureBaseProgressPerTask` | 5 | 週次進捗の基本量 |
+| `seizureTaskCompletionBonus` | 3 | 押領 Task 成功時の追加進捗 |
+| `seizureClaimBonus` | 1.5 | 請求権がある場合の進捗倍率 |
+| `seizureAdjacentHoldingBonus` | 1.2 | 隣接領を持つ場合の進捗倍率 |
+| `seizureMilitaryPowerWeight` | 0.3 | 進捗への軍事力の重み |
+| `seizureAbilityWeight` | 0.2 | 進捗への能力の重み |
+| `seizureAutoEscalationThreshold` | 80 | 勝算がなくても防御側が係争化する進捗差 |
+| `seizureCapitulationPowerRatio` | 3.0 | 抗戦を諦める軍事力比 |
+| `seizureSubmitPowerRatio` | 2.5 | v0.68: 最後通牒に屈服する軍事力比 |
+| `defaultSeizureWarScore` | 12 | v0.68: 押領をめぐる戦争の targetWarScore |
+| `claimStrengthDecayPerYear` | 5 | 請求権の年間減衰量 |
+| `claimSeizureLossStrength` | 90 | 押領で生じる請求権の強さ |
+| `claimWarLossStrength` | 70 | 敗戦で生じる請求権の強さ |
+| `claimContractDissolvedStrength` | 50 | 契約解消で生じる請求権の強さ |
+| `aggressiveExpansionAmbitionWeight` | 20 | 攻撃的拡張: 指導者の野心の重み |
+| `aggressiveExpansionClaimBonus` | 15 | 攻撃的拡張: 請求権 1 件あたりの加点 |
+| `aggressiveExpansionMilitaryThreshold` | 1.5 | 攻撃的拡張: 強い軍事優位とみなす軍事力比 |

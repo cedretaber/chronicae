@@ -2,7 +2,8 @@
 decision:
   reason:
     goal:
-      external_expansion: 隣接する所領が獲得可能
+      aggressive_expansion: 武力による拡張を招く軍事的優位
+      diplomatic_expansion: 隣接する所領が獲得可能
       internal_development: 所有する所領を開発可能
       expand_power_base: 政治的影響力を拡大する好機
       preserve_power_base: 現在の地位を維持する必要がある
@@ -20,7 +21,10 @@ decision:
       develop_owned_holding: 未開発の所領を発展させる
       improve_owned_contract_terms: 不利な税率を改善
       acquire_political_right: 政治的権利を獲得し影響力を固める
-      steer_polity_external_expansion: 国を対外拡張へ誘導
+      steer_polity_diplomatic_expansion: 国を外交的拡張へ誘導
+      steer_polity_aggressive_expansion: 国を武力拡張へ誘導
       steer_polity_internal_development: 国を内政充実へ誘導
       patronize_artist: 芸術を振興
       commission_chronicle: 家の歴史を記録
+      seize_holding: 武力の届く距離に競合の所領がある
+      subjugate_polity: 恨みと軍事的優位が揃い、標的国を打ち砕く好機

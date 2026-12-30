@@ -180,6 +180,30 @@ export function checkDiplomacyWarRegiment(
         })
       }
     }
+    // v0.67 征服戦争: subjugation issue anchor 検証
+    if (play.issue?.kind === 'subjugation') {
+      if (!state.polities[play.issue.targetPolityId]) {
+        errors.push({
+          code: 'INTEGRITY_VIOLATION',
+          message: `DiplomaticPlay ${idStr} issue.targetPolityId ${play.issue.targetPolityId as string} does not exist (§17)`,
+        })
+      }
+    }
+    // v0.68: 押領の最後通牒 issue anchor 検証
+    if (play.issue?.kind === 'seizure_ultimatum') {
+      if (!state.holdings[play.issue.holdingId]) {
+        errors.push({
+          code: 'INTEGRITY_VIOLATION',
+          message: `DiplomaticPlay ${idStr} issue.holdingId ${play.issue.holdingId} does not exist (§17)`,
+        })
+      }
+      if (!state.seizureProcesses[play.issue.seizureProcessId]) {
+        errors.push({
+          code: 'INTEGRITY_VIOLATION',
+          message: `DiplomaticPlay ${idStr} issue.seizureProcessId ${play.issue.seizureProcessId} does not exist (§17)`,
+        })
+      }
+    }
     // v0.30: offer 整合性チェック
     if (play.currentOfferId) {
       const offer = state.diplomaticOffers[play.currentOfferId]
@@ -401,6 +425,50 @@ export function checkDiplomacyWarRegiment(
           errors.push({
             code: 'INTEGRITY_VIOLATION',
             message: `DiplomaticPlay ${idStr} (contract_tax_revision) change_contract_tax_rate.landContractId=${demand.landContractId} !== issue.landContractId=${play.issue.landContractId} (§5.4)`,
+          })
+        }
+      }
+      // v0.67 征服戦争: subjugation play の currentOffer は transfer/tax demand を含まず、
+      //   submit_polity は issue.targetPolityId と一致すること。
+      if (play.issue.kind === 'subjugation') {
+        if (
+          demand.kind === 'transfer_land_contract' ||
+          demand.kind === 'change_contract_tax_rate'
+        ) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `DiplomaticPlay ${idStr} (subjugation) currentOffer contains ${demand.kind} demand (§5.4)`,
+          })
+        }
+        if (
+          demand.kind === 'submit_polity' &&
+          demand.targetPolityId !== play.issue.targetPolityId
+        ) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `DiplomaticPlay ${idStr} (subjugation) submit_polity.targetPolityId=${demand.targetPolityId as string} !== issue.targetPolityId=${play.issue.targetPolityId as string} (§5.4)`,
+          })
+        }
+      }
+      // v0.68: 最後通牒の要求は、係争中の押領の対象地の明け渡しだけ。
+      if (play.issue.kind === 'seizure_ultimatum') {
+        if (
+          demand.kind === 'transfer_land_contract' ||
+          demand.kind === 'change_contract_tax_rate'
+        ) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `DiplomaticPlay ${idStr} (seizure_ultimatum) currentOffer contains ${demand.kind} demand (§5.4)`,
+          })
+        }
+        if (
+          demand.kind === 'yield_seizure' &&
+          (demand.seizureProcessId !== play.issue.seizureProcessId ||
+            demand.holdingId !== play.issue.holdingId)
+        ) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `DiplomaticPlay ${idStr} (seizure_ultimatum) yield_seizure does not match issue (§5.4)`,
           })
         }
       }
@@ -701,6 +769,83 @@ export function checkDiplomacyWarRegiment(
             message: `War ${idStr} revolt goal requiredWarScore=${goal.requiredWarScore} must be > 0`,
           })
         }
+      } else if (goal.kind === 'resolve_seizure') {
+        // v0.65 押領 escalation WarGoal の integrity 検査。seizureProcess は terminal 化後に
+        //   retention で消え得るため、active War に限り生存を要求する。
+        if (checkWarGoalRefs) {
+          if (!state.holdings[goal.holdingId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} resolve_seizure goal references missing holding ${goal.holdingId as string} (§14.5)`,
+            })
+          }
+          if (!state.polities[goal.aggressorPolityId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} resolve_seizure goal references missing aggressorPolityId ${goal.aggressorPolityId as string} (§14.5)`,
+            })
+          }
+          if (!state.polities[goal.defenderPolityId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} resolve_seizure goal references missing defenderPolityId ${goal.defenderPolityId as string} (§14.5)`,
+            })
+          }
+          if (!state.seizureProcesses[goal.seizureProcessId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} resolve_seizure goal references missing seizureProcessId ${goal.seizureProcessId as string} (§14.5)`,
+            })
+          }
+        }
+        if ((goal.aggressorPolityId as string) === (goal.defenderPolityId as string)) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `War ${idStr} resolve_seizure goal aggressorPolityId === defenderPolityId (§14.5)`,
+          })
+        }
+        if (!(goal.requiredWarScore > 0)) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `War ${idStr} resolve_seizure goal requiredWarScore=${goal.requiredWarScore} must be > 0 (§14.5)`,
+          })
+        }
+      } else if (goal.kind === 'subjugate_polity') {
+        // v0.67 征服戦争 WarGoal の integrity 検査 (subjugation-war-design.md §1)。
+        if (checkWarGoalRefs) {
+          if (!state.polities[goal.targetPolityId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} subjugate_polity goal references missing targetPolityId ${goal.targetPolityId as string} (§14.5)`,
+            })
+          }
+          if (!state.polities[goal.attackerPolityId]) {
+            errors.push({
+              code: 'INTEGRITY_VIOLATION',
+              message: `War ${idStr} subjugate_polity goal references missing attackerPolityId ${goal.attackerPolityId as string} (§14.5)`,
+            })
+          }
+        }
+        if ((goal.targetPolityId as string) === (goal.attackerPolityId as string)) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `War ${idStr} subjugate_polity goal targetPolityId === attackerPolityId (§14.5)`,
+          })
+        }
+        if (!(goal.requiredWarScore > 0)) {
+          errors.push({
+            code: 'INTEGRITY_VIOLATION',
+            message: `War ${idStr} subjugate_polity goal requiredWarScore=${goal.requiredWarScore} must be > 0 (§14.5)`,
+          })
+        }
+      } else {
+        // 到達したら WarGoal union に §14 検査未対応の kind が追加されている (検査漏れの再発防止)。
+        // never 到達を tsc にも検査させる。
+        const _exhaustive: never = goal
+        errors.push({
+          code: 'INTEGRITY_VIOLATION',
+          message: `War ${idStr} has WarGoal kind not covered by §14 checks: ${String(_exhaustive)}`,
+        })
       }
     }
     // §14.6 originDiplomaticPlayId は weak ref のため存在検査しない。

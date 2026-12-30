@@ -17,6 +17,9 @@ import { isSameOrganization } from '../selectors/organizationSelectors'
 import { getOrganizationMilitaryPower } from '../selectors/organizationSelectors'
 import { calcGeneralWarPowerModifier } from '../selectors/personAbilityEffects'
 import { getProvinceDevelopmentFromHoldings } from '../selectors/landContractSelectors'
+import { politiesShareOwnerHouse } from '../selectors/polityRelations'
+import { getPolityLeaderOrOwnerHouseLeader } from '../selectors/officeSelectors'
+import { getAttitudeTowardPolity } from '../selectors/relationSelectors'
 import {
   computeDefenderTreasuryNeed,
   computeProvinceValue,
@@ -99,6 +102,39 @@ export function validateOffer(
     }
   }
 
+  // v0.67 征服戦争: subjugation play は submit_polity 以外の実体 demand (transfer/tax) を許さない。
+  if (play.kind === 'subjugation') {
+    if (hasTransfer || hasTaxChange)
+      return { valid: false, reason: 'unsupported_demand_combination' }
+    if (play.issue?.kind === 'subjugation') {
+      for (const demand of offer.demands) {
+        if (
+          demand.kind === 'submit_polity' &&
+          demand.targetPolityId !== play.issue.targetPolityId
+        ) {
+          return { valid: false, reason: 'invalid_demand' }
+        }
+      }
+    }
+  }
+
+  // v0.68: 最後通牒は、係争中の押領の対象地の明け渡しだけを要求できる。
+  if (play.kind === 'seizure_ultimatum') {
+    if (hasTransfer || hasTaxChange)
+      return { valid: false, reason: 'unsupported_demand_combination' }
+    if (play.issue?.kind === 'seizure_ultimatum') {
+      for (const demand of offer.demands) {
+        if (
+          demand.kind === 'yield_seizure' &&
+          (demand.seizureProcessId !== play.issue.seizureProcessId ||
+            demand.holdingId !== play.issue.holdingId)
+        ) {
+          return { valid: false, reason: 'invalid_demand' }
+        }
+      }
+    }
+  }
+
   return { valid: true }
 }
 
@@ -169,6 +205,31 @@ function canApplyDemand(
 
     case 'secession':
       return { valid: true }
+
+    // v0.67 征服戦争: 対象 polity・勝者 polity ともに存在・active・ownerHouseId 必須、
+    //   両者非同家であること (奪取 = ownerHouse 差し替えのため)。
+    case 'submit_polity': {
+      const target = state.polities[demand.targetPolityId]
+      if (!target?.active || target.ownerHouseId === undefined) {
+        return { valid: false, reason: 'missing_actor' }
+      }
+      const winner = state.polities[demand.winnerPolityId]
+      if (!winner?.active || winner.ownerHouseId === undefined) {
+        return { valid: false, reason: 'missing_actor' }
+      }
+      if (politiesShareOwnerHouse(state, demand.targetPolityId, demand.winnerPolityId)) {
+        return { valid: false, reason: 'invalid_demand' }
+      }
+      return { valid: true }
+    }
+
+    case 'yield_seizure': {
+      if (!state.holdings[demand.holdingId]) return { valid: false, reason: 'missing_holding' }
+      if (!state.polities[demand.toPolityId]?.active) {
+        return { valid: false, reason: 'missing_actor' }
+      }
+      return { valid: true }
+    }
   }
 }
 
@@ -262,6 +323,20 @@ export function evaluateOffer(
       return evaluateLandClaimOffer(state, config, play, offer, evaluator)
     case 'contract_tax_revision':
       return evaluateContractTaxRevisionOffer(state, config, play, offer, evaluator)
+    case 'subjugation':
+      return evaluateSubmissionOffer(state, config, play, offer, evaluator, {
+        demandKind: 'submit_polity',
+        powerRatio: config.subjugationSubmitPowerRatio,
+        acceptedKey: 'subjugation_submitted',
+        refusedKey: 'subjugation_refused',
+      })
+    case 'seizure_ultimatum':
+      return evaluateSubmissionOffer(state, config, play, offer, evaluator, {
+        demandKind: 'yield_seizure',
+        powerRatio: config.seizureSubmitPowerRatio,
+        acceptedKey: 'seizure_yielded',
+        refusedKey: 'seizure_refused',
+      })
     default:
       return {
         accepted: false,
@@ -480,4 +555,57 @@ function evaluateContractTaxRevisionOffer(
     tensionDelta: config.rejectedOfferTensionDelta,
     reasonKey: 'offer_rejected_insufficient_value',
   }
+}
+
+// ─── Subjugation evaluation (v0.67 征服戦争: 戦わない屈服 = 城下の盟) ───
+
+// v0.67 征服戦争 (design §3.2) / v0.68 押領の最後通牒: 防御側が戦わず屈服するかの評価。
+//   戦力比 >= terms.powerRatio (畏怖 respect >= escalationFearRespectThreshold で
+//   escalationFearCapitulationFactor 倍に減衰) なら戦わず屈服する (城下の盟)。
+function evaluateSubmissionOffer(
+  state: WorldState,
+  config: SimulationConfig,
+  play: DiplomaticPlay,
+  offer: DiplomaticOffer,
+  evaluator: OrganizationRef,
+  terms: {
+    demandKind: 'submit_polity' | 'yield_seizure'
+    powerRatio: number
+    acceptedKey: string
+    refusedKey: string
+  },
+): OfferEvaluation {
+  const rejected = (reasonKey: string): OfferEvaluation => ({
+    accepted: false,
+    score: -50,
+    progressDelta: 0,
+    tensionDelta: config.rejectedOfferTensionDelta,
+    reasonKey,
+  })
+  if (play.initiator.kind !== 'polity' || play.target.kind !== 'polity')
+    return rejected('invalid_actor_kind')
+  const demand = offer.demands.find((d) => d.kind === terms.demandKind)
+  if (!demand || !isSameOrganization(evaluator, play.target)) return rejected('unsupported_demand')
+
+  const attackerPower = getOrganizationMilitaryPower(state, config, play.initiator)
+  const defenderPower = getOrganizationMilitaryPower(state, config, play.target)
+  let effectiveRatio = terms.powerRatio
+  const leaderId = getPolityLeaderOrOwnerHouseLeader(state, play.target.id)
+  const leader = leaderId ? state.persons[leaderId] : undefined
+  if (leader && leader.alive) {
+    const att = getAttitudeTowardPolity(state, leader, play.initiator.id)
+    if (att.respect >= config.escalationFearRespectThreshold) {
+      effectiveRatio *= config.escalationFearCapitulationFactor
+    }
+  }
+  if (attackerPower >= defenderPower * effectiveRatio) {
+    return {
+      accepted: true,
+      score: 100,
+      progressDelta: 0,
+      tensionDelta: 0,
+      reasonKey: terms.acceptedKey,
+    }
+  }
+  return rejected(terms.refusedKey)
 }

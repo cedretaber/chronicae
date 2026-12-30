@@ -119,7 +119,9 @@ describe('WarManeuverSystem lastWarWeek 継承 (§19.1)', () => {
     const { war, owner, other } = injectWar(world)
     // warGoal の holding を欠落 id にし、getWarGoalProvince を未解決にする。
     const g0 = war.warGoals[0]!
-    if (g0.kind === 'popular_revolt_independence') throw new Error('unexpected goal kind')
+    if (g0.kind === 'popular_revolt_independence' || g0.kind === 'subjugate_polity') {
+      throw new Error('unexpected goal kind')
+    }
     g0.holdingId = 'hl-999999' as HoldingId
     const next = runWarManeuverSystem(makeCtx(world))
     expect(next.state.polities[owner]?.lastWarWeek).toBe(world.absoluteWeek)

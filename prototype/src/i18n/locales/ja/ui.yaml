@@ -175,6 +175,8 @@ sidebar:
     revolt: '反乱'
     claim: '請求'
     tax: '税制'
+    subjugation: '服属'
+    seizure: '押領'
   play_status:
     active: '進行中'
     escalated: '激化'
@@ -300,6 +302,9 @@ detail:
     build_company_branch: '支店の開設'
     open_trade_route: '交易路の開設'
     upgrade_trade_route: '交易路の増強'
+    wage_subjugation: '打倒戦の遂行'
+    execute_seizure: '所領の押領'
+    counter_seizure: '押領への対抗'
   # v0.48 Crisis (holding 詳細パネルの active Crisis セクション)
   crisis:
     section_title: '進行中の危機'
@@ -404,6 +409,8 @@ detail:
     active_task: '実行中のタスク'
     task_effort: '進行度'
     active_play: '進行中の外交劇'
+    relations: '外交関係'
+    relations_empty: '特筆すべき関係なし'
     chronicle: '国史'
 
   # 家系詳細
@@ -454,7 +461,14 @@ detail:
     active_task: '実行中のタスク'
     task_effort: '進行度'
     active_play: '進行中の外交劇'
+    relations: '対他家関係'
     chronicle: '家の記録'
+
+  # v0.66 関係性レイヤー: Polity/House 間の関係ラベル (relationSelectors.RelationLabel)
+  relation_label:
+    feud: '宿敵'
+    hostile: '敵対'
+    friendly: '友好'
 
   # 人物詳細
   person:
@@ -560,6 +574,8 @@ detail:
     demand_secession: '独立要求'
     demand_status_quo: '現状維持'
     demand_pay_wealth: '金銭支払'
+    demand_subjugation: '国家の臣従'
+    demand_yield_seizure: '押領地の明け渡し'
     status_settled: '妥結'
     status_failed: '決裂'
     status_resolved_by_conflict: '武力解決'
@@ -650,6 +666,9 @@ detail:
       develop_real_estate: '対象の土地に無主の不動産を建設・増築し、雇用容量を引き上げる。'
       acquire_real_estate: '無主の不動産を家門が購入し、その生産から継続的な所有者収入を得る。'
       upgrade_owned_real_estate: '家門が所有する不動産をより高いレベルに増築し、収入と雇用容量を拡大する。'
+      wage_subjugation: '標的国に臣従の最後通牒を突きつけ、拒めば戦争によりその支配権を丸ごと奪取する。'
+      execute_seizure: '他国の所領を実力で奪う。相手が抗えば最後通牒を突きつけ、戦争に至ることもある。'
+      counter_seizure: '自国の所領への押領に抵抗する。'
     pressure_source: '外圧の出元'
     pressure_type: '外圧の種別'
     pressure_play: '関連外交劇'
@@ -662,6 +681,7 @@ detail:
       diplomatic_contract_revision: '契約条件の改定要求'
       real_estate_seizure: '不動産の押領'
       land_contract_default: '上納拒否'
+      seizure_threat: '領地への押領'
     right_target:
       polity_office_role: '役職の任命権'
       holding_office_role: '代官の任命権'
@@ -1039,6 +1059,8 @@ detail:
     goal_change_tax: '税率改定'
     goal_dissolve_contract: '土地契約の解除'
     goal_revolt_independence: '反乱独立'
+    goal_resolve_seizure: '押領の解決'
+    goal_subjugate_polity: '征服'
     status_active: '進行中'
     status_attacker_won: '攻撃側勝利'
     status_defender_won: '防衛側勝利'

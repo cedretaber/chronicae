@@ -327,6 +327,31 @@ export function WarDetail({
                   </div>
                 )
               }
+              if (goal.kind === 'subjugate_polity') {
+                return (
+                  <div key={idx} className="rounded bg-gray-800 px-2 py-1 text-xs">
+                    <div>
+                      <span className="text-gray-400">
+                        {t('detail.war.goal_subjugate_polity')}:
+                      </span>{' '}
+                      <span className="text-gray-500">(&plusmn;{goal.requiredWarScore})</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-gray-400">
+                      <PolityLink
+                        polityId={goal.attackerPolityId}
+                        world={worldState}
+                        onClick={onPolityClick}
+                      />
+                      <span>&rarr;</span>
+                      <PolityLink
+                        polityId={goal.targetPolityId}
+                        world={worldState}
+                        onClick={onPolityClick}
+                      />
+                    </div>
+                  </div>
+                )
+              }
               const holding = worldState.holdings[goal.holdingId]
               const provinceId = holding?.provinceId
               const provinceName = provinceId
@@ -359,6 +384,36 @@ export function WarDetail({
                       <span>&rarr;</span>
                       <PolityLink
                         polityId={goal.toPolityId}
+                        world={worldState}
+                        onClick={onPolityClick}
+                      />
+                    </div>
+                  </div>
+                )
+              }
+              if (goal.kind === 'resolve_seizure') {
+                return (
+                  <div key={idx} className="rounded bg-gray-800 px-2 py-1 text-xs">
+                    <div>
+                      <span className="text-gray-400">{t('detail.war.goal_resolve_seizure')}:</span>{' '}
+                      <button
+                        className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                        onClick={() => onHoldingClick(goal.holdingId)}
+                      >
+                        {provinceName}
+                        {holding ? ` ${holding.kind}` : ''}
+                      </button>{' '}
+                      <span className="text-gray-500">(&plusmn;{goal.requiredWarScore})</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-gray-400">
+                      <PolityLink
+                        polityId={goal.aggressorPolityId}
+                        world={worldState}
+                        onClick={onPolityClick}
+                      />
+                      <span>&rarr;</span>
+                      <PolityLink
+                        polityId={goal.defenderPolityId}
                         world={worldState}
                         onClick={onPolityClick}
                       />

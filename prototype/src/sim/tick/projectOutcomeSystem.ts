@@ -1658,7 +1658,8 @@ function addAimProgressForCompletedProjectMut(
       progressGain = config.aimProgressGainDevelopmentProject
       break
     case 'acquire_political_right':
-    case 'steer_polity_external_expansion':
+    case 'steer_polity_diplomatic_expansion':
+    case 'steer_polity_aggressive_expansion':
     case 'steer_polity_internal_development':
       progressGain = config.aimProgressGainPowerProject
       break

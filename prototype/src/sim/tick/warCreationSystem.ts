@@ -13,6 +13,7 @@ import {
   createWarGoalFromDiplomaticPlay,
   type WarSupporterInput,
 } from '../mutations/warMutations'
+import { planSeizureTransfer } from '../selectors/seizureSelectors'
 import { canTransferLandContract } from '../mutations/landContractMutations'
 import { emitWarDeclared, emitWarAverted, emitWarParticipantJoined } from './warEvents'
 import { estimateAttackerWinChance } from '../selectors/warEstimateSelectors'
@@ -22,6 +23,8 @@ import { organizationKey } from '../selectors/organizationSelectors'
 import { politiesShareOwnerHouse } from '../selectors/polityRelations'
 import { createLogger } from '../debug/logger'
 import type { OrganizationRef } from '../types/office'
+import { recordHostileActMut, type RelationTransition } from '../mutations/hostilityMutations'
+import { emitRelationTransitions } from './relationEvents'
 
 // v0.34 §6 WarCreationSystem
 //
@@ -68,6 +71,21 @@ function hasActiveWarForIssue(ws: WorldState, play: DiplomaticPlay): boolean {
       ) {
         return true
       }
+      // v0.67 征服戦争: subjugation issue の重複開戦防止 (Task 2 で先送りされていた分岐)。
+      if (
+        issue.kind === 'subjugation' &&
+        g.kind === 'subjugate_polity' &&
+        g.targetPolityId === issue.targetPolityId
+      ) {
+        return true
+      }
+      if (
+        issue.kind === 'seizure_ultimatum' &&
+        g.kind === 'resolve_seizure' &&
+        g.seizureProcessId === issue.seizureProcessId
+      ) {
+        return true
+      }
     }
   }
   return false
@@ -100,7 +118,8 @@ function collectWarSupporters(
 }
 
 // §14.5 integrity 前提を満たすか (満たさない WarGoal で War を作ると integrity throw するため事前に弾く)。
-function isWarGoalApplicable(ws: WorldState, goal: WarGoal): boolean {
+// export: 単体テスト (subjugationWarGoal.test.ts) から直接呼べるようにする (canTransferLandContract と同じ理由)。
+export function isWarGoalApplicable(ws: WorldState, goal: WarGoal): boolean {
   if (goal.requiredWarScore <= 0) return false
   if (goal.kind === 'transfer_land_contract') {
     if (!ws.holdings[goal.holdingId]) return false
@@ -120,6 +139,22 @@ function isWarGoalApplicable(ws: WorldState, goal: WarGoal): boolean {
     const cw = ws.polities[goal.commonwealthPolityId]
     const orig = ws.polities[goal.originalHolderPolityId]
     return !!cw && cw.active && !!orig && orig.active
+  }
+  if (goal.kind === 'resolve_seizure') {
+    // 係争中で、勝てば実際に土地を移せる場合だけ開戦する。
+    if (ws.seizureProcesses[goal.seizureProcessId]?.status !== 'contested') return false
+    if (!ws.polities[goal.defenderPolityId]?.active) return false
+    return planSeizureTransfer(ws, goal) !== undefined
+  }
+  if (goal.kind === 'subjugate_polity') {
+    if (goal.attackerPolityId === goal.targetPolityId) return false
+    const atk = ws.polities[goal.attackerPolityId]
+    const tgt = ws.polities[goal.targetPolityId]
+    if (!atk || !atk.active || !tgt || !tgt.active) return false
+    // 奪取 = ownerHouse 差し替えのため両者に統治家が必須 (commonwealth 除外, design §2)
+    if (atk.ownerHouseId === undefined || tgt.ownerHouseId === undefined) return false
+    if (politiesShareOwnerHouse(ws, goal.attackerPolityId, goal.targetPolityId)) return false
+    return true
   }
   // change_contract_tax_rate
   if (!ws.holdings[goal.holdingId]) return false
@@ -142,7 +177,9 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     if (
       play.kind !== 'land_claim' &&
       play.kind !== 'contract_tax_revision' &&
-      play.kind !== 'revolt_negotiation'
+      play.kind !== 'revolt_negotiation' &&
+      play.kind !== 'subjugation' &&
+      play.kind !== 'seizure_ultimatum'
     )
       continue
     candidates.push(play)
@@ -151,6 +188,8 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
 
   const ws: WorldState = {
     ...ctx.state,
+    // v0.66: recordHostileActMut が当事者統治家成員の attitudes を書き込む
+    persons: { ...ctx.state.persons },
     wars: { ...ctx.state.wars },
     warIndex: {
       byParticipant: { ...ctx.state.warIndex.byParticipant },
@@ -163,6 +202,7 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     war: War
     issueKind: DiplomaticPlay['kind']
     joinedSupporters: { sideKey: WarSideKey; polityId: PolityId }[]
+    hostilityTransitions: RelationTransition[]
   }[] = []
   const averted: {
     attacker: OrganizationRef
@@ -193,9 +233,13 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     const requiredWarScore =
       play.kind === 'land_claim'
         ? config.defaultTransferLandWarScore
-        : play.kind === 'revolt_negotiation'
-          ? config.defaultPopularRevoltWarScore
-          : config.defaultChangeContractTaxWarScore
+        : play.kind === 'subjugation'
+          ? config.defaultSubjugationWarScore
+          : play.kind === 'seizure_ultimatum'
+            ? config.defaultSeizureWarScore
+            : play.kind === 'revolt_negotiation'
+              ? config.defaultPopularRevoltWarScore
+              : config.defaultChangeContractTaxWarScore
     const goal = createWarGoalFromDiplomaticPlay(ws, play, requiredWarScore)
     if (!goal || !isWarGoalApplicable(ws, goal)) {
       setPlayStatusMut(ws, play.id, 'cancelled', 'voided')
@@ -273,6 +317,15 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     }
     // §6.8: War 化成功 → 元 play は resolved_by_conflict (WAR_DECLARED のみ emit)。
     setPlayStatusMut(ws, play.id, 'resolved_by_conflict', 'escalated_to_war')
+    // v0.66: 開戦を被侵略側の記憶に刻む (revolt は国内なので対象外)
+    const hostilityTransitions =
+      play.kind !== 'revolt_negotiation'
+        ? recordHostileActMut(ws, config, {
+            kind: 'war_declared',
+            aggressorPolityId: play.initiator.id,
+            victimPolityId: play.target.id,
+          })
+        : []
     declared.push({
       war,
       issueKind: play.kind,
@@ -287,6 +340,7 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
           polityId: s.actor.id as PolityId,
         })),
       ],
+      hostilityTransitions,
     })
     created++
   }
@@ -298,6 +352,7 @@ export function runWarCreationSystem(ctx: TickContext): TickContext {
     for (const j of d.joinedSupporters) {
       next = emitWarParticipantJoined(next, d.war, j.sideKey, j.polityId)
     }
+    next = emitRelationTransitions(next, d.hostilityTransitions)
   }
   for (const a of averted) {
     next = emitWarAverted(next, a.attacker, a.defender, a.winChance, a.threshold)

@@ -47,6 +47,8 @@ export const CHRONICLE_EVENT_TYPE_DEFINITIONS: Partial<
   SUPPLY_ATTRITION: { category: 'war' },
   SUPPLY_PLUNDER: { category: 'war' },
   SUPPLY_HARSH_REQUISITION: { category: 'war' },
+  // v0.67 征服戦争: Polity 丸ごと奪取が決着した (低頻度・高 signal)。
+  POLITY_CAPTURED: { category: 'war' },
   // Diplomacy (v0.43 §17): 支援宣言。宣言と参戦のペア有無で「宣言したが参戦しなかった」を読める。
   DIPLOMATIC_SUPPORT_DECLARED: { category: 'diplomacy' },
   BATTLE_OCCURRED: { category: 'battle', templateKey: selectBattleTemplate },
@@ -63,6 +65,18 @@ export const CHRONICLE_EVENT_TYPE_DEFINITIONS: Partial<
   LAND_CONTRACT_DEFAULT_RESOLVED: { category: 'land' },
   LAND_CONTRACT_DEFAULT_LEGALIZED: { category: 'land' },
   LAND_CONTRACT_DEFAULT_CANCELLED: { category: 'land' },
+  // v0.65 押領 (SeizureProcess) / 請求権 (Claim) (§16.2): 低頻度・高 signal な land 史。
+  //   ref 制限なし (aggressor/defender/claimant/holding の国史に乗せる)。
+  SEIZURE_STARTED: { category: 'land' },
+  SEIZURE_SUCCEEDED: { category: 'land' },
+  SEIZURE_FAILED: { category: 'land' },
+  SEIZURE_CONTESTED: { category: 'land' },
+  CLAIM_CREATED: { category: 'land' },
+  CLAIM_EXPIRED: { category: 'land' },
+  // v0.66 関係性レイヤー (§4): 当主間の敵対関係が閾値を跨いだ低頻度・高 signal な事象。
+  //   house ref のみ (from/to) なので byHouse index に乗る。ref 制限なし。
+  RELATION_BECAME_HOSTILE: { category: 'diplomacy' },
+  RELATION_BECAME_FEUD: { category: 'diplomacy' },
   // House
   HOUSE_FOUNDED: { category: 'house' },
   CADET_HOUSE_FOUNDED: { category: 'house' },

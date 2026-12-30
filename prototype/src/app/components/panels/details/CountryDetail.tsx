@@ -14,7 +14,9 @@ import {
   getHousePrimaryPolityId,
 } from '@sim/selectors/polityRelations'
 import type { House } from '@/sim/types/house'
-import { HouseLink, PersonLink } from './shared/links'
+import { HouseLink, PersonLink, PolityLink } from './shared/links'
+import { getPolityRelationLabel } from '@sim/selectors/relationSelectors'
+import type { PolityId } from '@sim/types/ids'
 import {
   PanelHeader,
   CopyJsonButton,
@@ -67,6 +69,7 @@ export function CountryDetail({
   toggleWatchlist,
   onPersonClick,
   onHouseClick,
+  onPolityClick,
   onProvinceClick,
   onDiplomaticPlayClick,
 }: {
@@ -76,6 +79,7 @@ export function CountryDetail({
   toggleWatchlist: (id: string) => void
   onPersonClick: ClickHandler
   onHouseClick: ClickHandler
+  onPolityClick: ClickHandler
   onProvinceClick: (id: string) => void
   onDiplomaticPlayClick?: (id: string) => void
 }) {
@@ -435,6 +439,35 @@ export function CountryDetail({
         onPersonClick={onPersonClick}
         onHouseClick={onHouseClick}
       />
+
+      {/* v0.66 関係性レイヤー: この国の指導者から見た他国への関係 (中立は出さない、非対称) */}
+      {worldState &&
+        (() => {
+          const relationEntries = (Object.keys(worldState.polities).sort() as PolityId[])
+            .filter((pid) => pid !== polity.id && worldState.polities[pid]?.active)
+            .map((pid) => ({
+              pid,
+              label: getPolityRelationLabel(worldState, defaultConfig, polity.id, pid),
+            }))
+            .filter((e) => e.label !== 'neutral')
+          return (
+            <>
+              <DetailSection title={t('detail.polity.relations')} />
+              <div className="ml-2 text-sm">
+                {relationEntries.length === 0 ? (
+                  <span className="text-gray-500">{t('detail.polity.relations_empty')}</span>
+                ) : (
+                  relationEntries.map((e) => (
+                    <div key={e.pid} className="flex justify-between">
+                      <PolityLink polityId={e.pid} world={worldState} onClick={onPolityClick} />
+                      <span className="text-gray-400">{t(`detail.relation_label.${e.label}`)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          )
+        })()}
 
       {/* v0.22 Goal/Aim */}
       {worldState &&

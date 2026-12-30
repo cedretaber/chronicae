@@ -40,6 +40,8 @@ import type {
   MerchantCompanyEstablishmentId,
   TradeRouteId,
   MerchantCompanyShareId,
+  ClaimId,
+  SeizureProcessId,
 } from './ids'
 import type { Province } from './province'
 import type { Polity } from './polity'
@@ -76,6 +78,8 @@ import type { MonthlyPopMobilitySnapshot } from './popMobility'
 import type { MonthlyPopChangeSnapshot } from './popChange'
 import type { RealEstateSeizure, RealEstateSeizureIndex } from './realEstateSeizure'
 import type { LandContractDefault, LandContractDefaultIndex } from './landContractDefault'
+import type { Claim, ClaimIndex } from './claim'
+import type { SeizureProcess, SeizureProcessIndex } from './seizureProcess'
 import type { Project, ProjectIndex } from './project'
 import type { DiplomaticPlay, DiplomaticOffer } from './diplomaticPlay'
 import type { War, WarIndex } from './war'
@@ -173,6 +177,13 @@ export type WorldState = {
   landContractDefaults: Record<LandContractDefaultId, LandContractDefault>
   landContractDefaultIndex: LandContractDefaultIndex
   nextLandContractDefaultId: number
+  // v0.65 Claim / SeizureProcess (押領・請求権)
+  claims: Record<ClaimId, Claim>
+  claimIndex: ClaimIndex
+  nextClaimId: number
+  seizureProcesses: Record<SeizureProcessId, SeizureProcess>
+  seizureProcessIndex: SeizureProcessIndex
+  nextSeizureProcessId: number
   // v0.26 Project system
   projects: Record<ProjectId, Project>
   projectIndex: ProjectIndex

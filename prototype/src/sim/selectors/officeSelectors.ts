@@ -113,6 +113,22 @@ export function getHouseLeader(state: WorldState, houseId: HouseId): PersonId | 
   return getPrimaryOfficeHolder(state, { kind: 'house', id: houseId }, 'leader')
 }
 
+// Polity の「指導者」の 2 段階解決: polity:leader Office の holder を優先する
+// (通常存在する — 実測: 30 年時点で全 active Polity が保有)。それが不在
+// (worldgen 直後・遷移中・test fixture 等) の場合は ownerHouse の house:leader に fallback する。
+// relationSelectors.getPolityRelationLabel / seizureProcessSystem.evaluateDefenderEscalation
+// で共通のパターンだったため抽出。
+export function getPolityLeaderOrOwnerHouseLeader(
+  state: WorldState,
+  polityId: PolityId,
+): PersonId | undefined {
+  const leaderId = getPolityLeader(state, polityId)
+  if (leaderId) return leaderId
+  const polity = state.polities[polityId]
+  if (!polity?.ownerHouseId) return undefined
+  return getHouseLeader(state, polity.ownerHouseId)
+}
+
 // 影響力個人中心化 Phase 3a: 家アクターの「意志決定者」。
 // 支配 share 保有者 = max HouseShare.rawPower の生存 holder (同点は holderPersonId 昇順で安定)。
 // share が無ければ getHouseLeader (当主) fallback。当主も不在なら undefined。

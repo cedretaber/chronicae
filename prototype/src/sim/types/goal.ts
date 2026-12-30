@@ -48,7 +48,12 @@ export type EntityRef =
   | { kind: 'ability'; ability: AbilityKey }
 
 // --- Goal ---
-export type PolityGoalKind = 'external_expansion' | 'internal_development'
+// v0.65 押領: external_expansion を diplomatic_expansion (交渉的拡張) と
+//   aggressive_expansion (武力・押領による拡張) に分割。
+export type PolityGoalKind =
+  | 'aggressive_expansion'
+  | 'diplomatic_expansion'
+  | 'internal_development'
 export type HouseGoalKind =
   | 'expand_power_base'
   | 'preserve_power_base'
@@ -110,11 +115,17 @@ export type PolityAimKind =
   | 'seize_vulnerable_real_estate_income'
   // v0.53 上納拒否: 自身の terminal contract に基づく上位者への上納を力で拒否する (target=land_contract)
   | 'withhold_overlord_tax'
+  // v0.65 押領: 他 Polity 領有の Holding を武力・策謀で奪取する (target=holding)
+  | 'seize_holding'
+  // v0.65 押領対抗: 自国 Holding への押領を退ける (target=seizure_process)
+  | 'resist_seizure'
+  // v0.67 征服戦争: 恨み+Claim+圧倒的軍事優位が揃った標的 Polity の打倒 (target=polity)
+  | 'subjugate_polity'
 
 export type HouseAimKind =
   // v0.42 §13.2: 具体的な政治権利の取得 (influence は read-model — 旧 increase_polity_share の置換)
   | 'acquire_political_right'
-  | 'steer_polity_external_expansion'
+  | 'steer_polity_diplomatic_expansion'
   | 'steer_polity_internal_development'
   | 'patronize_artist'
   | 'commission_chronicle'
@@ -132,6 +143,8 @@ export type HouseAimKind =
   | 'acquire_real_estate_asset'
   // v0.52 所有不動産増築: House が自分の RealEstateAsset を level up
   | 'improve_house_real_estate'
+  // v0.65 押領: 自 Polity の対外拡張 (押領含む) を家として後押しする
+  | 'steer_polity_aggressive_expansion'
 
 export type PersonAimKind =
   | 'support_organization_aim'

@@ -1,6 +1,11 @@
 import type { WorldState } from '../types/world'
 import type { SimulationConfig } from '../config/defaultConfig'
-import type { Project, LandClaimProject, ContractRevisionProject } from '../types/project'
+import type {
+  Project,
+  LandClaimProject,
+  ContractRevisionProject,
+  SubjugationProject,
+} from '../types/project'
 import type {
   DiplomaticPlay,
   DiplomaticDemand,
@@ -19,11 +24,13 @@ import {
   getProvinceDevelopmentFromHoldings,
   selectTargetHoldingInProvince,
 } from '../selectors/landContractSelectors'
+import type { SeizureProcess } from '../types/seizureProcess'
+import { planSeizureTransfer } from '../selectors/seizureSelectors'
 import { canTransferLandContract } from './landContractMutations'
 import { getOrganizationMilitaryPower } from '../selectors/organizationSelectors'
 import { predictPressureResponseStance } from '../selectors/pressureStanceSelectors'
 import { politiesShareOwnerHouse } from '../selectors/polityRelations'
-import { getPolityNameRefForEmit } from '../selectors/nameRefSelectors'
+import { getHoldingNameRefForEmit, getPolityNameRefForEmit } from '../selectors/nameRefSelectors'
 import { getDiplomaticPlayDelegate } from '../selectors/taskSelectors'
 import { clamp } from '../utils/math'
 import { defaultLandContractConfig } from '../config/landContractConfig'
@@ -49,6 +56,13 @@ export function buildExistingPlayKeys(ws: WorldState): Set<string> {
 }
 
 function playDedupeKey(play: DiplomaticPlay, state: WorldState): string | undefined {
+  // v0.67 征服戦争: subjugation play は province を持たないため target polity を discriminator にする。
+  if (play.kind === 'subjugation') {
+    if (play.issue?.kind !== 'subjugation') return undefined
+    return `subjugation|${play.initiator.kind}:${play.initiator.id}|${play.target.kind}:${play.target.id}|${play.issue.targetPolityId}`
+  }
+  // v0.68: 最後通牒は Project 由来ではなく、SeizureProcess と 1 対 1 で作られるため dedup 対象外。
+  if (play.kind === 'seizure_ultimatum') return undefined
   const provinceId = getPlayProvinceId(play, state)
   if (!provinceId) return undefined
   return `${play.kind}|${play.initiator.kind}:${play.initiator.id}|${play.target.kind}:${play.target.id}|${provinceId}`
@@ -82,6 +96,8 @@ export function createDiplomaticPlayFromProjectMut(
     )
   } else if (project.kind === 'enforce_land_contract_default') {
     return createEnforceLandContractDefaultPlayFromProjectMut(ws, config, project, existingPlayKeys)
+  } else if (project.kind === 'wage_subjugation') {
+    return createSubjugationPlayFromProjectMut(ws, config, project, existingPlayKeys, emitEvent)
   }
   return { kind: 'invalid_inputs' }
 }
@@ -348,6 +364,194 @@ function createLandClaimPlayFromProjectMut(
   })
 
   return { kind: 'created', playId }
+}
+
+// v0.67 征服戦争: Polity 丸ごとの臣従を要求する最後通牒型 play。land_claim と同型の骨格に、
+//   単一 demand (submit_polity) の初期 offer を添えて生成する (§1)。
+function createSubjugationPlayFromProjectMut(
+  ws: WorldState,
+  config: SimulationConfig,
+  project: SubjugationProject,
+  existingPlayKeys: Set<string>,
+  emitEvent: (input: CreateSimEventInput) => void,
+): CreatePlayResult {
+  if (project.owner.kind !== 'polity') return { kind: 'invalid_inputs' }
+  const initiator: OrganizationRef = { kind: 'polity', id: project.owner.id }
+  const target: OrganizationRef = { kind: 'polity', id: project.counterpartyPolityId }
+  const initiatorPolity = ws.polities[initiator.id]
+  const targetPolity = ws.polities[target.id]
+  if (!initiatorPolity?.active || !targetPolity?.active) return { kind: 'invalid_inputs' }
+  // 奪取 = ownerHouse 差し替えのため両者に統治家必須 (commonwealth 除外)
+  if (initiatorPolity.ownerHouseId === undefined || targetPolity.ownerHouseId === undefined)
+    return { kind: 'invalid_inputs' }
+  // 同家戦争防止ゲート (v0.45.2 と同じ安全網)
+  if (politiesShareOwnerHouse(ws, initiator.id, target.id)) return { kind: 'invalid_inputs' }
+
+  const dedupeKey = `subjugation|${initiator.kind}:${initiator.id}|${target.kind}:${target.id}|${target.id}`
+  if (existingPlayKeys.has(dedupeKey)) return { kind: 'duplicate' }
+
+  const playId: DiplomaticPlayId = createDiplomaticPlayId(ws.nextDiplomaticPlayId)
+  const initiatorDelegate = getDiplomaticPlayDelegate(ws, initiator)
+  const targetDelegate = getDiplomaticPlayDelegate(ws, target, initiatorDelegate)
+
+  const play: DiplomaticPlay = {
+    id: playId,
+    kind: 'subjugation',
+    initiator,
+    target,
+    originProjectId: project.id,
+    ...(project.origin.kind === 'aim' && project.origin.aimId
+      ? { aimId: project.origin.aimId }
+      : {}),
+    issue: { kind: 'subjugation' as const, targetPolityId: target.id },
+    status: 'active',
+    startedWeek: ws.absoluteWeek,
+    deadlineWeek: ws.absoluteWeek + config.landClaimNegotiationDurationWeeks,
+    progress: 0,
+    // 最後通牒 — 圧力下開始 (land_claim の非同意開始と同じ初期 tension)
+    tension: config.landClaimInitialTensionOnPressure,
+    ...(initiatorDelegate ? { initiatorDelegatePersonId: initiatorDelegate } : {}),
+    ...(targetDelegate ? { targetDelegatePersonId: targetDelegate } : {}),
+    initiatorPreparation: project.preparation,
+    initiatorLeverage: project.leverage,
+    initiatorCommitment: project.commitment,
+    targetPreparation: 0,
+    targetLeverage: 0,
+    targetCommitment: 0,
+    initiatorSupporters: [],
+    targetSupporters: [],
+    initiatorActiveTaskIds: [],
+    targetActiveTaskIds: [],
+    offerHistoryIds: [],
+  }
+  ws.diplomaticPlays[playId] = play
+
+  createDiplomaticOfferMut(
+    ws,
+    playId,
+    initiator,
+    [{ kind: 'submit_polity', targetPolityId: target.id, winnerPolityId: initiator.id }],
+    [],
+  )
+
+  ws.nextDiplomaticPlayId++
+  existingPlayKeys.add(dedupeKey)
+
+  if (project.origin.kind === 'aim') {
+    const aim = ws.aims[project.origin.aimId]
+    if (aim) ws.aims[aim.id] = { ...aim, activeDiplomaticPlayId: playId }
+  }
+
+  const initiatorRef = getPolityNameRefForEmit(ws, initiator.id)
+  const targetRef = getPolityNameRefForEmit(ws, target.id)
+  emitEvent({
+    type: 'DIPLOMATIC_PLAY_STARTED',
+    importance: 'major',
+    messageKey: 'diplomatic_play.started_subjugation',
+    messageParams: {
+      initiator: nameParam(initiatorRef.category, initiatorRef.nameKey),
+      target: nameParam(targetRef.category, targetRef.nameKey),
+    },
+    entityRefs: [
+      entityRef('polity', initiator.id, 'initiator', initiatorRef.nameKey),
+      entityRef('polity', target.id, 'target', targetRef.nameKey),
+    ],
+  })
+  return { kind: 'created', playId }
+}
+
+// v0.68: 係争化した押領について、押領側から防御側への最後通牒を作る。
+//   押領を始めた Project とは独立に進む (Project は先に完了しうるため originProjectId は持たない)。
+//   当事国の消滅・同家化・土地の移転不能で続けられない場合は undefined。
+export function createSeizureUltimatumPlayMut(
+  ws: WorldState,
+  config: SimulationConfig,
+  process: SeizureProcess,
+  emitEvent: (input: CreateSimEventInput) => void,
+): DiplomaticPlayId | undefined {
+  const { holdingId, aggressorPolityId, defenderPolityId } = process
+  const holding = ws.holdings[holdingId]
+  if (!holding || !ws.polities[defenderPolityId]?.active) return undefined
+  if (politiesShareOwnerHouse(ws, aggressorPolityId, defenderPolityId)) return undefined
+  if (!planSeizureTransfer(ws, { holdingId, aggressorPolityId, defenderPolityId })) return undefined
+
+  const initiator: OrganizationRef = { kind: 'polity', id: aggressorPolityId }
+  const target: OrganizationRef = { kind: 'polity', id: defenderPolityId }
+  const playId: DiplomaticPlayId = createDiplomaticPlayId(ws.nextDiplomaticPlayId)
+  const initiatorDelegate = getDiplomaticPlayDelegate(ws, initiator)
+  const targetDelegate = getDiplomaticPlayDelegate(ws, target, initiatorDelegate)
+
+  ws.diplomaticPlays[playId] = {
+    id: playId,
+    kind: 'seizure_ultimatum',
+    initiator,
+    target,
+    issue: {
+      kind: 'seizure_ultimatum',
+      seizureProcessId: process.id,
+      holdingId,
+      provinceId: holding.provinceId,
+    },
+    status: 'active',
+    startedWeek: ws.absoluteWeek,
+    deadlineWeek: ws.absoluteWeek + config.landClaimNegotiationDurationWeeks,
+    progress: 0,
+    tension: config.landClaimInitialTensionOnPressure,
+    ...(initiatorDelegate ? { initiatorDelegatePersonId: initiatorDelegate } : {}),
+    ...(targetDelegate ? { targetDelegatePersonId: targetDelegate } : {}),
+    initiatorPreparation: 0,
+    initiatorLeverage: 0,
+    initiatorCommitment: 0,
+    targetPreparation: 0,
+    targetLeverage: 0,
+    targetCommitment: 0,
+    initiatorSupporters: [],
+    targetSupporters: [],
+    initiatorActiveTaskIds: [],
+    targetActiveTaskIds: [],
+    offerHistoryIds: [],
+  }
+  createDiplomaticOfferMut(
+    ws,
+    playId,
+    initiator,
+    [
+      {
+        kind: 'yield_seizure',
+        seizureProcessId: process.id,
+        holdingId,
+        toPolityId: aggressorPolityId,
+      },
+    ],
+    [],
+  )
+  ws.nextDiplomaticPlayId++
+
+  const initiatorRef = getPolityNameRefForEmit(ws, aggressorPolityId)
+  const targetRef = getPolityNameRefForEmit(ws, defenderPolityId)
+  const holdingRef = getHoldingNameRefForEmit(ws, holdingId)
+  emitEvent({
+    type: 'DIPLOMATIC_PLAY_STARTED',
+    importance: 'major',
+    messageKey: 'diplomatic_play.started_seizure',
+    messageParams: {
+      initiator: nameParam(initiatorRef.category, initiatorRef.nameKey),
+      target: nameParam(targetRef.category, targetRef.nameKey),
+      holding: nameParam(holdingRef.category, holdingRef.nameKey),
+    },
+    entityRefs: [
+      entityRef('polity', aggressorPolityId, 'initiator', initiatorRef.nameKey),
+      entityRef('polity', defenderPolityId, 'target', targetRef.nameKey),
+      entityRef('holding', holdingId, 'holding', holdingRef.nameKey),
+      entityRef(
+        'province',
+        holding.provinceId,
+        'province',
+        ws.provinces[holding.provinceId]?.nameKey,
+      ),
+    ],
+  })
+  return playId
 }
 
 function createContractRevisionPlayFromProjectMut(

@@ -267,3 +267,19 @@ export type MerchantCompanyShareId = Branded<string, 'MerchantCompanyShareId'>
 export function createMerchantCompanyShareId(n: number): MerchantCompanyShareId {
   return ('ms-' + n) as MerchantCompanyShareId
 }
+
+// v0.65 Claim/SeizureProcess: Holding 押領による請求権と押領プロセス。
+//   ClaimId は `clm-` prefix。ClanId の `cl-` との衝突を避けるため `clm-` を使用。
+//   compile-time で区別されるため実害はない (integrity check は prefix ではなく
+//   Record<Id,Entity> の型で判定するため)。
+export type ClaimId = Branded<string, 'ClaimId'>
+
+export function createClaimId(n: number): ClaimId {
+  return ('clm-' + n) as ClaimId
+}
+
+export type SeizureProcessId = Branded<string, 'SeizureProcessId'>
+
+export function createSeizureProcessId(n: number): SeizureProcessId {
+  return ('sz-' + n) as SeizureProcessId
+}

@@ -60,6 +60,10 @@ polity:
   rank_promoted: '{{polity}}は陞爵し、{{rank}}に昇った。'
   title_transferred: '{{polity}}の称号が分家に譲られた。'
   consolidated: '{{house}}は所領を{{polity}}に集約した。'
+  # v0.67 征服戦争: 対象 Polity 丸ごとの ownerHouse 差し替え。war=戦争による征服、submission=城下の盟。
+  captured:
+    war: '{{winner}}が{{target}}を征服し、その玉座を奪った。'
+    submission: '{{target}}は{{winner}}の威に屈し、戦わずして臣従した。'
 
 succession:
   crisis: '{{house}}で継承危機が勃発した！'
@@ -109,6 +113,8 @@ war:
     change_tax: '{{attacker}}が{{subject}}の税率（{{fromRate}}%→{{toRate}}%）を巡り{{defender}}に宣戦布告した。'
     dissolve_contract: '{{attacker}}が{{subject}}の土地契約の解除を巡り{{defender}}に宣戦布告した。'
     revolt: '{{province}}の反乱軍が{{defender}}に対して独立戦争を開始した。'
+    resolve_seizure: '{{attacker}}が{{subject}}を力ずくで押領すべく{{defender}}に宣戦布告した。'
+    subjugation: '{{attacker}}が{{defender}}の打倒を掲げて宣戦した。'
   ended: '{{attacker}}と{{defender}}の戦争は決着がつかずに終わった。'
   participant_joined: '{{supporter}}が{{primary}}側として参戦した。'
   averted: '{{attacker}}は{{defender}}への開戦を検討したが、勝算が低いと見て見送った（勝率{{winChance}}% 対 必要{{threshold}}%）。'
@@ -170,6 +176,8 @@ republic:
 diplomatic_play:
   started_with_offer: '{{initiator}}が{{target}}と{{province}}について交渉を開始した。'
   started_no_offer: '{{initiator}}が{{target}}に{{province}}の割譲を迫った。'
+  started_subjugation: '{{initiator}}が{{target}}に臣従を要求する最後通牒を突きつけた。'
+  started_seizure: '{{initiator}}が{{target}}に{{holding}}の明け渡しを求める最後通牒を突きつけた。'
   support_declared: '{{supporter}}が{{opponent}}との争いにおいて{{supported}}への支援を宣言した。'
   progress: '{{province}}を巡る外交交渉が続いている。'
   settled_revolt: '{{province}}での反乱交渉が妥結した。'
@@ -180,7 +188,13 @@ diplomatic_play:
   failed_claim: '{{initiator}}の{{province}}への請求権は消滅した。'
   escalated_revolt: '{{province}}での膠着した反乱が期限切れで武力衝突に発展した。'
   escalated_claim: '膠着した請求権争いが武力衝突に発展：{{initiator}}が{{province}}へ攻撃。'
+  escalated_subjugation: '{{defender}}が臣従を拒み、{{initiator}}が武力での服属を強いるべく進軍した。'
+  escalated_seizure: '{{defender}}が{{holding}}の明け渡しを拒み、{{initiator}}は兵を動かした。'
   stood_down: '{{initiator}}は{{province}}を巡る戦争で勝ち目がないと見て、要求を取り下げ矛を収めた。'
+  # v0.67 征服戦争: subjugation play の stand-down は province を持たないため専用 key を使う
+  #   (province 前提の汎用 stood_down を使い回すと {{province}} が未解決のまま Chronicle に出る)。
+  stood_down_subjugation: '{{initiator}}は{{defender}}打倒の戦に勝ち目がないと見て、最後通牒を取り下げた。'
+  stood_down_seizure: '{{initiator}}は{{defender}}との戦に勝ち目がないと見て、{{holding}}の押領を断念した。'
   resolved_by_conflict: '{{summary}}'
 
 conflict:
@@ -274,6 +288,25 @@ land_contract_default:
   resolved: '{{claimant}}が{{province}}で{{occupier}}への上納請求権を回復した。'
   legalized: '{{occupier}}の{{province}}の所領が時効により{{claimant}}から独立した。'
   cancelled: '{{province}}の{{occupier}}による{{claimant}}への不履行が立ち消えになった。'
+
+# v0.65 押領 (SeizureProcess): 他勢力の所領を武力・策謀で奪取しようとする進行中プロセス。
+seizure:
+  started: '{{aggressor}}が{{defender}}から{{holding}}の押領を開始した。'
+  succeeded: '{{aggressor}}が{{defender}}から{{holding}}を押領した。'
+  failed: '{{aggressor}}による{{defender}}の{{holding}}への押領は不発に終わった。'
+  contested: '{{defender}}は{{aggressor}}による{{holding}}の押領に対し徹底抗戦を決意した。'
+
+# v0.65 請求権 (Claim): かつて所領を失った勢力が保持する法的請求権。
+claim:
+  created_seizure: '{{claimant}}は押領で失った{{holding}}への請求権を保持している。'
+  created_war: '{{claimant}}は戦争で失った{{holding}}への請求権を保持している。'
+  created_contract: '{{claimant}}は契約解消で失った{{holding}}への請求権を保持している。'
+  expired: '{{claimant}}が持つ{{holding}}への請求権が失効した。'
+
+# v0.66 関係性レイヤー: 当主間の敵対関係が閾値を跨いだ (悪化方向のみ。風化は無音)。
+relation:
+  became_hostile: '{{from}}は{{to}}への敵意を露わにした。'
+  became_feud: '{{from}}は{{to}}を宿敵と見なすようになった。'
 
 # v0.35: battle event の enum 表示ラベル (battlefieldKind / result / avoidingSide)。
 #   sim 層の params は raw enum 文字列のまま。表示時に eventRenderer がここを参照する。
@@ -420,6 +453,9 @@ enum:
     seize_real_estate_income: '不動産収益の押領'
     withhold_land_contract_tax: '上納の拒否'
     enforce_obligation: '義務の強制'
+    wage_subjugation: '打倒戦の遂行'
+    execute_seizure: '所領の押領'
+    counter_seizure: '押領への対抗'
 merchant:
   company_dissolved: '{{company}}が後ろ盾を失い解散した。'
   route_opened: '{{company}}が新たな交易路を開設した。'

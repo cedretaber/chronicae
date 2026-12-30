@@ -180,6 +180,22 @@ export function getProjectRelatedRefs(project: Project): EntityRef[] {
     case 'upgrade_company_headquarters':
     case 'upgrade_trade_route':
       return []
+
+    // v0.65 押領・押領対抗: 対象 holding + 相手方 polity を related に
+    case 'execute_seizure':
+      return [
+        { kind: 'holding', id: project.holdingId },
+        { kind: 'polity', id: project.defenderPolityId },
+      ]
+    case 'counter_seizure':
+      return [
+        { kind: 'holding', id: project.holdingId },
+        { kind: 'polity', id: project.aggressorPolityId },
+      ]
+
+    // v0.67 征服戦争: 相手方 polity を related に (acquire_land と同型)
+    case 'wage_subjugation':
+      return [{ kind: 'polity', id: project.counterpartyPolityId }]
   }
 }
 
@@ -598,6 +614,29 @@ export function describeProject(project: Project): ProjectDescriptor {
     case 'upgrade_trade_route':
       return descriptor([])
 
+    // v0.65 押領・押領対抗: 対象 Holding + 相手方 Polity を主対象に。
+    case 'execute_seizure':
+      return descriptor([
+        ent('targetHolding', { kind: 'holding', id: project.holdingId }),
+        ent('counterpartyPolity', { kind: 'polity', id: project.defenderPolityId }),
+      ])
+    case 'counter_seizure':
+      return descriptor([
+        ent('targetHolding', { kind: 'holding', id: project.holdingId }),
+        ent('counterpartyPolity', { kind: 'polity', id: project.aggressorPolityId }),
+      ])
+
+    // v0.67 征服戦争: acquire_land と同型 (相手方 polity + preparation/leverage/commitment)
+    case 'wage_subjugation': {
+      const fields: ProjectInfoField[] = [
+        ent('counterpartyPolity', { kind: 'polity', id: project.counterpartyPolityId }),
+        { kind: 'number', role: 'preparation', value: project.preparation },
+        { kind: 'number', role: 'leverage', value: project.leverage },
+        { kind: 'number', role: 'commitment', value: project.commitment },
+      ]
+      return descriptor(fields)
+    }
+
     default: {
       const _exhaustive: never = project
       return _exhaustive
@@ -649,6 +688,11 @@ export const PROJECT_KIND_ROLE_MAP: Record<ProjectKind, AppliedRoleKey> = {
   build_company_branch: 'stewardship',
   open_trade_route: 'stewardship',
   upgrade_trade_route: 'stewardship',
+  // v0.65 押領・押領対抗: seize_real_estate_income と同じく力による収奪・防衛は軍事指揮
+  execute_seizure: 'warCommand',
+  counter_seizure: 'warCommand',
+  // v0.67 征服戦争: acquire_land と同じ軍事指揮
+  wage_subjugation: 'warCommand',
 }
 
 export function getPersonProjectWorkload(
@@ -832,6 +876,9 @@ function getProjectRoleForAim(aim: Aim): AppliedRoleKey {
       return 'stewardship'
     case 'consolidate_province_holdings':
     case 'seize_weak_remote_holdings':
+    case 'seize_holding':
+    case 'subjugate_polity':
+      // v0.65 押領・v0.67 征服戦争: 武力による奪取・打倒も既存の武力拡張系 aim と同じ role
       return 'warCommand'
     case 'improve_owned_contract_terms':
     case 'demand_tax_increase_from_vassal':
@@ -839,7 +886,8 @@ function getProjectRoleForAim(aim: Aim): AppliedRoleKey {
     case 'eliminate_vassal_contract':
       return 'stewardship'
     case 'acquire_political_right':
-    case 'steer_polity_external_expansion':
+    case 'steer_polity_diplomatic_expansion':
+    case 'steer_polity_aggressive_expansion':
     case 'steer_polity_internal_development':
       return 'diplomacy'
     case 'patronize_artist':

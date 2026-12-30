@@ -5,6 +5,7 @@ import type {
   DecisionReasonId,
   RealEstateSeizureId,
   LandContractDefaultId,
+  SeizureProcessId,
 } from './ids'
 import type { DecisionSubjectRef } from './goal'
 
@@ -12,6 +13,8 @@ import type { DecisionSubjectRef } from './goal'
 export type ObligationRef =
   | { kind: 'real_estate_seizure'; id: RealEstateSeizureId }
   | { kind: 'land_contract_default'; id: LandContractDefaultId }
+  // v0.65 押領: SeizureProcess への参照 (Pressure 共用)
+  | { kind: 'seizure_process'; id: SeizureProcessId }
 
 export type PressureKind =
   | 'diplomatic_land_claim'
@@ -20,6 +23,8 @@ export type PressureKind =
   | 'real_estate_seizure'
   // v0.53 上納拒否: claimant Polity へ立つ Pressure
   | 'land_contract_default'
+  // v0.65 押領: defender Polity へ立つ Pressure (counter_seizure を起案させる)
+  | 'seizure_threat'
 
 export type PressureStatus = 'active' | 'responded' | 'resolved' | 'cancelled'
 

@@ -17,6 +17,7 @@ import type {
   HandleCrisisProject,
   LandClaimProject,
   ContractRevisionProject,
+  SubjugationProject,
   RespondToPressureProject,
   RequestLandGrantProject,
   RequestCadetBranchTitleTransferProject,
@@ -1270,51 +1271,56 @@ function resolveOpenDiplomaticPlay(
       playId: result.playId,
     })
 
-    const updatedProject: LandClaimProject | ContractRevisionProject = {
-      ...(project as LandClaimProject | ContractRevisionProject),
+    const updatedProject: LandClaimProject | ContractRevisionProject | SubjugationProject = {
+      ...(project as LandClaimProject | ContractRevisionProject | SubjugationProject),
       currentStageKey: nextKey,
       diplomaticPlayId: result.playId,
       deadlineWeek: play.deadlineWeek,
     }
     ws.projects[projectId] = updatedProject
 
-    const pressureKind: PressureKind =
-      project.kind === 'acquire_land' || project.kind === 'sell_land'
-        ? 'diplomatic_land_claim'
-        : 'diplomatic_contract_revision'
+    // v0.67 征服戦争は Pressure を作らない: defender の対応は progressSubjugation の
+    // offer 評価 (受諾 or 拒否→escalation) に一本化し、respond_to_pressure の
+    // 交渉/妥協経路 (land/tax 専用) を通さない (design §3.2)。
+    if (project.kind !== 'wage_subjugation') {
+      const pressureKind: PressureKind =
+        project.kind === 'acquire_land' || project.kind === 'sell_land'
+          ? 'diplomatic_land_claim'
+          : 'diplomatic_contract_revision'
 
-    // OrganizationRef (polity/house/merchant) は DecisionSubjectRef の部分集合なので直接代入できる。
-    const sourceRef: DecisionSubjectRef = play.initiator
-    const targetRef: DecisionSubjectRef = play.target
+      // OrganizationRef (polity/house/merchant) は DecisionSubjectRef の部分集合なので直接代入できる。
+      const sourceRef: DecisionSubjectRef = play.initiator
+      const targetRef: DecisionSubjectRef = play.target
 
-    createPressureMut(ws, {
-      kind: pressureKind,
-      source: sourceRef,
-      target: targetRef,
-      relatedDiplomaticPlayId: result.playId,
-      relatedProjectId: projectId,
-      priority: 1,
-      createdWeek: ws.absoluteWeek,
-      deadlineWeek: play.deadlineWeek,
-      status: 'active',
-      reasonIds: [],
-    })
+      createPressureMut(ws, {
+        kind: pressureKind,
+        source: sourceRef,
+        target: targetRef,
+        relatedDiplomaticPlayId: result.playId,
+        relatedProjectId: projectId,
+        priority: 1,
+        createdWeek: ws.absoluteWeek,
+        deadlineWeek: play.deadlineWeek,
+        status: 'active',
+        reasonIds: [],
+      })
 
-    const sourceNameKey = getOwnerNameKey(ws, sourceRef)
-    const targetNameKey = getOwnerNameKey(ws, targetRef)
-    emitEvent({
-      type: 'PRESSURE_CREATED',
-      importance: 'minor',
-      messageKey: 'pressure.created',
-      messageParams: {
-        source: nameParam(getOwnerNameRefForEmit(ws, sourceRef).category, sourceNameKey),
-        target: nameParam(getOwnerNameRefForEmit(ws, targetRef).category, targetNameKey),
-      },
-      entityRefs: [
-        entityRef(sourceRef.kind, sourceRef.id, 'source', sourceNameKey),
-        entityRef(targetRef.kind, targetRef.id, 'target', targetNameKey),
-      ],
-    })
+      const sourceNameKey = getOwnerNameKey(ws, sourceRef)
+      const targetNameKey = getOwnerNameKey(ws, targetRef)
+      emitEvent({
+        type: 'PRESSURE_CREATED',
+        importance: 'minor',
+        messageKey: 'pressure.created',
+        messageParams: {
+          source: nameParam(getOwnerNameRefForEmit(ws, sourceRef).category, sourceNameKey),
+          target: nameParam(getOwnerNameRefForEmit(ws, targetRef).category, targetNameKey),
+        },
+        entityRefs: [
+          entityRef(sourceRef.kind, sourceRef.id, 'source', sourceNameKey),
+          entityRef(targetRef.kind, targetRef.id, 'target', targetNameKey),
+        ],
+      })
+    }
 
     return true
   }

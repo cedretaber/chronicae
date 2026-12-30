@@ -3,6 +3,8 @@ play_kind:
   land_claim: Land Claim
   contract_tax_revision: Tax Revision
   revolt_negotiation: Revolt Negotiation
+  subjugation: Subjugation
+  seizure_ultimatum: Seizure Ultimatum
 
 delegate:
   initiator: Initiator Delegate

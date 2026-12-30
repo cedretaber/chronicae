@@ -133,10 +133,12 @@ const WEEKS_PER_SEASON = 12
 | 22d3 | RegimentReinforcementSystem | 4 | 補充・再編成。maintenance 直後。active strength の silent 月次補充（平時/戦時/動員中係数・POP 充足率・給与支払い状況。v0.64: treasury cap 撤廃——補充コストは兵舎給与に一本化）+ destroyed reform（§6.50） |
 | 23 | AttitudeDecaySystem | 4 | |
 | 24 | GovernanceSystem | 48 | |
+| 24b | claimDecaySystem | 48 | v0.65。請求権の年次減衰・失効（§6.75） |
 | 25 | normalizePopSizes | 4 | |
 | 25a | mergeCompatiblePops | 48 | 年末安全弁として同一 merge key の POP を統合 |
-| 25b | CleanupTerminalDiplomacy | 1 | Pressure 同期削除 + 関連 Project cancel |
+| 25b | CleanupTerminalDiplomacy | 1 | Pressure 同期削除 + 関連 Project cancel。v0.68: 末尾で、終了した aim を対象とする active Task を取り消す |
 | 25b2 | cleanupWarSystem | 1 | terminal War を `terminalWarRetentionWeeks` 経過後に records / warIndex から削除（恒久 BattleLog は消さない） |
+| 25b2b | seizureContestReconcileSystem | 1 | v0.68。進行中の外交劇も戦争も残っていない係争中の押領を失敗として決着させる（§6.75） |
 | 25b3 | cleanupBattleLogSystem | 1 | v0.49。期限切れ `normal` BattleLog を `battleLogNormalRetentionWeeks` 経過後に削除（byWar index も purge。`major` は恒久・`minor` は非生成。§6.51b） |
 | 25c | CleanupTerminalDecisions | 4 | terminal Goal/Aim/orphan DecisionReason 削除 |
 | 25e | ChronicleProjectionSystem | 1 | **scheduledSystems 末尾**（全 cleanup の後・flush/IntegrityCheck の前）。この tick の event を curated allowlist で `ChronicleEntry` に projection（§6.62）。生成分も同 tick の年末 IntegrityCheck で index↔entry 検査される |

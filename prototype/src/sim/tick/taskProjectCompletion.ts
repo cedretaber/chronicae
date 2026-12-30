@@ -1,18 +1,21 @@
 import type { CreateSimEventInput } from './context'
+import { planSeizureTransfer } from '../selectors/seizureSelectors'
 import { nameParam, entityRef } from '../types/event'
 import type { Aim } from '../types/goal'
 import type { TaskOutcomeKind } from '../types/task'
 import type { WorldState } from '../types/world'
 import { getOwnerNameKey, getOwnerNameRefForEmit } from '../utils/ownerNames'
-import type { PersonId, HoldingId } from '../types/ids'
+import type { PersonId, HoldingId, PolityId } from '../types/ids'
 import type { SimulationConfig } from '../config/defaultConfig'
 import type { ProjectId, HouseId } from '../types/ids'
 import type {
   Project,
   LandClaimProject,
   ContractRevisionProject,
+  SubjugationProject,
   ProjectBudget,
   ProjectKind,
+  ExecuteSeizureProject,
 } from '../types/project'
 import type { HoldingImprovementKind } from '../types/holdingImprovement'
 import type { Province } from '../types/province'
@@ -70,6 +73,12 @@ import type { PolityRank } from '../types/polity'
 import { getPolityLeader } from '../selectors/officeSelectors'
 import { getInitialProjectStageKey, getNextProjectStageKey } from '../config/projectStageSequences'
 import { resolveImmediateStages } from './projectStageSystem'
+import { createSeizureProcessMut, updateSeizureProgressMut } from '../mutations/seizureMutations'
+import { getRoleScore, abilityOutputFactor } from '../selectors/abilitySelectors'
+import type { ClaimId } from '../types/ids'
+import { buildSeizureStartedInput } from './seizureClaimEvents'
+import { recordHostileActMut } from '../mutations/hostilityMutations'
+import { buildRelationTransitionInput } from './relationEvents'
 
 // --- prepare_project completion ---
 
@@ -567,6 +576,19 @@ function buildProjectFieldsForAim(
         currentStageKey: getInitialProjectStageKey('acquire_land'),
       }
     }
+    case 'wage_subjugation': {
+      if (aim.owner.kind !== 'polity') return undefined
+      if (aim.target?.kind !== 'polity') return undefined
+      const targetPolity = ws.polities[aim.target.id]
+      if (!targetPolity || !targetPolity.active) return undefined
+      return {
+        counterpartyPolityId: aim.target.id,
+        preparation: 0,
+        leverage: 0,
+        commitment: 0,
+        currentStageKey: getInitialProjectStageKey('wage_subjugation'),
+      }
+    }
     case 'improve_contract_terms': {
       if (aim.owner.kind !== 'polity') return undefined
       const target = findImproveTargetForProject(ws, config, aim)
@@ -803,6 +825,57 @@ function buildProjectFieldsForAim(
         currentStageKey: getInitialProjectStageKey('withhold_land_contract_tax'),
       }
     }
+    // v0.65 押領: aim owner (aggressor) が隣接 Province の他 Polity 保有 Holding を奪取する。
+    //   対象 holding は goalSelectors の候補生成と同じ holdingTerminalPolityCache で defender を
+    //   確定する。SeizureProcess 自体は execute_project stage 完了時 (後続タスク) に
+    //   createSeizureProcessMut で生成するため、ここでは Project の骨組み (holdingId /
+    //   defenderPolityId) のみを組み立てる。
+    case 'execute_seizure': {
+      if (aim.owner.kind !== 'polity') return undefined
+      const holdingId = aim.target?.kind === 'holding' ? aim.target.id : undefined
+      if (!holdingId) return undefined
+      const defenderPolityId = ws.holdingTerminalPolityCache[holdingId]
+      if (!defenderPolityId || (defenderPolityId as string) === (aim.owner.id as string)) {
+        return undefined
+      }
+      if (
+        !planSeizureTransfer(ws, { holdingId, aggressorPolityId: aim.owner.id, defenderPolityId })
+      ) {
+        return undefined
+      }
+      const refKey = `holding:${holdingId}`
+      const existingPids = ws.projectIndex.byRelatedEntity[refKey] ?? []
+      const hasActiveSeizure = existingPids.some((pid) => {
+        const p = ws.projects[pid]
+        return p && p.kind === 'execute_seizure' && p.status === 'active'
+      })
+      if (hasActiveSeizure) return undefined
+      return {
+        holdingId,
+        defenderPolityId,
+        currentStageKey: getInitialProjectStageKey('execute_seizure'),
+      }
+    }
+    // v0.65 押領対抗: resist_seizure aim (defender) から counter_seizure Project を組み立てる。
+    //   resist_seizure aim を生成する system はまだ存在しない (後続タスクの seizure_threat
+    //   Pressure 経由になる予定) が、型・stage sequence は既に用意されているため execute_seizure
+    //   と対称に実装しておく。
+    case 'counter_seizure': {
+      if (aim.owner.kind !== 'polity') return undefined
+      const holdingId = aim.target?.kind === 'holding' ? aim.target.id : undefined
+      if (!holdingId) return undefined
+      const seizureProcessId = ws.seizureProcessIndex.byHolding[holdingId as string]
+      if (!seizureProcessId) return undefined
+      const seizureProcess = ws.seizureProcesses[seizureProcessId]
+      if (!seizureProcess || seizureProcess.status !== 'active') return undefined
+      if ((seizureProcess.defenderPolityId as string) !== (aim.owner.id as string)) return undefined
+      return {
+        holdingId,
+        aggressorPolityId: seizureProcess.aggressorPolityId,
+        seizureProcessId,
+        currentStageKey: getInitialProjectStageKey('counter_seizure'),
+      }
+    }
     default:
       return { currentStageKey: getInitialProjectStageKey(projectKind as ProjectKind) }
   }
@@ -983,6 +1056,7 @@ export function handlePreparatoryStageCompletionMut(
   config: SimulationConfig,
   projectId: ProjectId,
   outcome: TaskOutcomeKind,
+  emitEvent: (input: CreateSimEventInput) => void,
 ): void {
   const project = ws.projects[projectId]
   if (!project || project.status !== 'active') return
@@ -994,6 +1068,14 @@ export function handlePreparatoryStageCompletionMut(
       const nextProject = { ...updated, currentStageKey: nextKey }
       delete nextProject.stageAttemptCount
       ws.projects[projectId] = nextProject
+      // v0.65 Task 8: execute_seizure が prepare_argument (preparatory) を終えて
+      //   execute_project (final) に入った瞬間が「押領準備完了」であり、この時点で
+      //   SeizureProcess を生成する。Project 自体の完了 (progress>=targetProgress) を待つと、
+      //   その間の advance_seizure task 完了ボーナス (Step 2) が反映先を持てなくなるため、
+      //   ここが唯一の生成ポイントになる (projectOutcomeSystem 側には作らない)。
+      if (nextProject.kind === 'execute_seizure' && nextKey === 'execute_project') {
+        createSeizureProcessForExecuteSeizureMut(ws, config, nextProject, emitEvent)
+      }
     } else {
       ws.projects[projectId] = updated
     }
@@ -1013,6 +1095,106 @@ export function handlePreparatoryStageCompletionMut(
   }
 }
 
+// v0.65 Task 8: aggressor が対象 holding に対して既に保持する active Claim (§goalSelectors の
+//   seize_holding 候補スコアと同じ着眼点) を探す。createSeizureProcessMut の claimId ボーナス用。
+function findActiveClaimForHolding(
+  ws: WorldState,
+  holdingId: HoldingId,
+  claimantPolityId: PolityId,
+): ClaimId | undefined {
+  const claimIds = ws.claimIndex.byHolding[holdingId as string] ?? []
+  for (const cid of claimIds) {
+    const claim = ws.claims[cid]
+    if (
+      claim &&
+      claim.status === 'active' &&
+      (claim.claimantPolityId as string) === (claimantPolityId as string)
+    ) {
+      return cid
+    }
+  }
+  return undefined
+}
+
+// v0.65 Task 8: execute_seizure Project が prepare_argument を終え execute_project に入った
+//   瞬間に SeizureProcess を生成し、Project へ seizureProcessId を書き戻す。origin.kind が
+//   'aim' でない (システム起源の execute_seizure が将来増える) 場合は aimId を確定できないため
+//   no-op とする (現状 execute_seizure は必ず seize_holding aim 由来 — buildProjectFieldsForAim 参照)。
+//   同一 holding に既に active な SeizureProcess があれば二重生成しない (防御的ガード)。
+function createSeizureProcessForExecuteSeizureMut(
+  ws: WorldState,
+  config: SimulationConfig,
+  project: ExecuteSeizureProject,
+  emitEvent: (input: CreateSimEventInput) => void,
+): void {
+  if (project.seizureProcessId) return
+  if (project.origin.kind !== 'aim') return
+  if (ws.seizureProcessIndex.byHolding[project.holdingId as string]) return
+
+  const aggressorPolityId = project.owner.id
+  // 準備中に土地の持ち主や格が変わり、もう奪えない場合は押領を始めない。
+  if (
+    !planSeizureTransfer(ws, {
+      holdingId: project.holdingId,
+      aggressorPolityId,
+      defenderPolityId: project.defenderPolityId,
+    })
+  )
+    return
+  const claimId = findActiveClaimForHolding(ws, project.holdingId, aggressorPolityId)
+
+  const seizureProcessId = createSeizureProcessMut(
+    ws,
+    config,
+    aggressorPolityId,
+    project.defenderPolityId,
+    project.holdingId,
+    project.origin.aimId,
+    project.id,
+    ws.absoluteWeek,
+    claimId,
+  )
+
+  ws.projects[project.id] = { ...project, seizureProcessId }
+
+  const process = ws.seizureProcesses[seizureProcessId]
+  if (process) {
+    emitEvent(buildSeizureStartedInput(ws, process))
+    const transitions = recordHostileActMut(ws, config, {
+      kind: 'seizure_started',
+      aggressorPolityId: process.aggressorPolityId,
+      victimPolityId: process.defenderPolityId,
+    })
+    for (const tr of transitions) emitEvent(buildRelationTransitionInput(ws, tr))
+  }
+}
+
+// v0.65 Task 8: advance_seizure task が成功したとき、SeizureProcess.aggressorProgress へ
+//   ボーナスを加算する (§seizureProcessSystem の週次 progressRate 加算とは別の追加チャネル)。
+//   同じ config.seizureBaseProgressPerTask を per-task ボーナスにも使うと、週次 rate の
+//   ベースとして既に消費済みの定数を二重計上することになるため、専用の
+//   config.seizureTaskCompletionBonus を用いる (Task 6/7 の報告で指摘された論点)。
+//   ability は taskSelectors が advance_seizure の relevantAbility に command (生の能力値) を
+//   割り当てていることに合わせ、getRoleScore の 'warCommand' ロール (command 0.6 加重, §
+//   ROLE_WEIGHTS) を使う — rate 計算 (Task 6, 指導者の governance ロール) とは異なり実行者本人の
+//   武断寄りロールを使う「指導者の戦略」対「実行者の戦術」の役割分担として意図的な差異。
+export function applySeizureTaskCompletionBonusMut(
+  ws: WorldState,
+  config: SimulationConfig,
+  project: Project,
+  assigneePersonId: PersonId,
+): void {
+  if (project.kind !== 'execute_seizure') return
+  if (!project.seizureProcessId) return
+
+  const abilityFactor = abilityOutputFactor(
+    getRoleScore(ws, assigneePersonId, 'warCommand'),
+    config,
+  )
+  const bonus = config.seizureTaskCompletionBonus * abilityFactor
+  updateSeizureProgressMut(ws, project.seizureProcessId, 'aggressor', bonus)
+}
+
 function applyPreparatoryGainMut(
   project: Project,
   config: SimulationConfig,
@@ -1021,7 +1203,7 @@ function applyPreparatoryGainMut(
   if (!isDiplomaticProjectKind(project.kind)) return project
   if (project.kind === 'respond_to_pressure') return project
 
-  const lcp = project as LandClaimProject | ContractRevisionProject
+  const lcp = project as LandClaimProject | ContractRevisionProject | SubjugationProject
   const prepGain =
     level === 'full'
       ? config.diplomaticProjectPreparationGainSuccess

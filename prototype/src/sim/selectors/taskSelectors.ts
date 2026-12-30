@@ -113,6 +113,10 @@ export function getTaskRelevantAbility(kind: TaskKind): AbilityKey {
       // v0.47.2: タスク前進 (謁見の手続き・段取りの手早さ) は学識。実際に勧誘が成功するか
       //   (相手に乗ってもらえるか) は joinScore の説得ボーナス (charisma 主軸) 側で表現する。
       return 'learning'
+    case 'advance_seizure':
+    case 'resist_seizure':
+      // v0.65 押領・押領対抗: 力による収奪・防衛は指揮 (execute_seizure/counter_seizure Project と同じ)
+      return 'command'
     default:
       return 'insight'
   }
@@ -147,6 +151,9 @@ const TASK_KIND_OUTCOME_DEFAULTS: Record<
   // v0.43 §7: difficulty は既存外交 task (40) に合わせる
   // v0.47.2: 成否ゲートも learning (手続きを前進させられたか)。勧誘の説得力は joinScore 側。
   seek_diplomatic_support: { difficulty: 40, relevantAbility: 'learning' },
+  // v0.65 押領・押領対抗: 力による収奪・防衛は指揮 (command)。advance_project 相当の難度。
+  advance_seizure: { difficulty: 35, relevantAbility: 'command' },
+  resist_seizure: { difficulty: 35, relevantAbility: 'command' },
 }
 
 export function getTaskDefaultDifficulty(kind: TaskKind): number {
@@ -201,6 +208,11 @@ export const PROJECT_KIND_ABILITY_MAP: Record<ProjectKind, AbilityKey> = {
   build_company_branch: 'numeracy',
   open_trade_route: 'numeracy',
   upgrade_trade_route: 'numeracy',
+  // v0.65 押領・押領対抗: 力による収奪・防衛は指揮 (command)
+  execute_seizure: 'command',
+  counter_seizure: 'command',
+  // v0.67 征服戦争: acquire_land と同じ指揮 (command)
+  wage_subjugation: 'command',
 }
 
 // v0.51 陰謀リファイン: 陰謀 Project の advance_project Task は重く・高難度にする (スパム防止)。

@@ -1,5 +1,5 @@
 import type { TickContext } from './context'
-import type { WarId, PolityId } from '../types/ids'
+import type { WarId, PolityId, HoldingId } from '../types/ids'
 import type { War, WarGoal, ChangeContractTaxRateWarGoal } from '../types/war'
 import type { WorldState } from '../types/world'
 import { getWarPrimaryAttacker, getWarPrimaryDefender } from '../mutations/warMutations'
@@ -10,12 +10,27 @@ import {
   adjustLandContractTaxRate,
   eliminateContractFromChain,
 } from '../mutations/landContractMutations'
-import { getHoldingLandContractChain } from '../selectors/landContractSelectors'
+import {
+  getHoldingLandContractChain,
+  getPolityTerminalProvinceIds,
+  getProvinceHoldings,
+} from '../selectors/landContractSelectors'
 import { resolveLandContractDefaultState } from '../mutations/landContractDefaultMutations'
-import { emitWarOutcome, emitWarEnded, emitPeaceSettlementApplied } from './warEvents'
+import { createClaimFromLostTerritoryMut } from '../mutations/claimMutations'
+import { planSeizureTransfer } from '../selectors/seizureSelectors'
+import { applyPolityCapture } from '../mutations/polityCaptureMutations'
+import {
+  emitWarOutcome,
+  emitWarEnded,
+  emitPeaceSettlementApplied,
+  emitPolityCaptured,
+} from './warEvents'
+import { emitClaimCreated } from './seizureClaimEvents'
+import { resolveSeizureCtx } from './seizureResolution'
 import { spawnWarDamageCrisis } from './crisisSystem'
 import { awardWarOutcomeCtx } from '../helpers/awardHelpers'
 import { establishCommonwealth, suppressRevolt } from '../mutations/worldStructureMutations'
+import { recordHostileActCtx } from './relationEvents'
 
 // v0.34 §8 PeaceSettlementSystem
 //
@@ -43,8 +58,37 @@ function patchWar(ctx: TickContext, warId: WarId, patch: Partial<War>): TickCont
   }
 }
 
+// v0.66: war 決着の hostile act を当事者統治家の attitude に記録する (design §1.3)。
+//   revolt (国内) と resolve_seizure war (resolveSeizureCtx が seizure act を記録する) は
+//   呼び出し側でスキップする。
+function recordWarOutcomeHostility(
+  ctx: TickContext,
+  war: War,
+  kind: 'war_territory_lost' | 'war_defeated' | 'war_repelled',
+): TickContext {
+  const atk = getWarPrimaryAttacker(war)?.actor
+  const def = getWarPrimaryDefender(war)?.actor
+  if (atk?.kind !== 'polity' || def?.kind !== 'polity') return ctx
+  return recordHostileActCtx(ctx, {
+    kind,
+    aggressorPolityId: atk.id,
+    victimPolityId: def.id,
+  })
+}
+
 // §8.2.1 / §8.8: 拮抗 timeout / WarGoal stale → 安全に白紙和平で終結。
 function settleWhitePeace(ctx: TickContext, warId: WarId): TickContext {
+  // v0.65: 白紙和平時に resolve_seizure WarGoal があれば押領を失敗処理する (設計 §2.6)
+  const war = ctx.state.wars[warId]
+  if (war) {
+    const seizureGoal = war.warGoals.find((g) => g.kind === 'resolve_seizure')
+    if (seizureGoal && seizureGoal.kind === 'resolve_seizure') {
+      const sp = ctx.state.seizureProcesses[seizureGoal.seizureProcessId]
+      if (sp && sp.status === 'contested') {
+        ctx = resolveSeizureCtx(ctx, seizureGoal.seizureProcessId, 'failed').ctx
+      }
+    }
+  }
   const next = patchWar(ctx, warId, { status: 'white_peace', endedWeek: ctx.state.absoluteWeek })
   const w = next.state.wars[warId]
   // v0.44 §8: 終結時に指揮官へ経験を付与 (white_peace は評判なし)
@@ -71,7 +115,25 @@ function settleDefenderWon(ctx: TickContext, warId: WarId): TickContext {
     return w ? awardWarOutcomeCtx(emitWarOutcome(next, w, false), w) : next
   }
 
-  const next = patchWar(ctx, warId, { status: 'defender_won', endedWeek: ctx.state.absoluteWeek })
+  // 押領: 防御側 (土地の持ち主) が守り切った = 押領失敗
+  const seizureGoal = war.warGoals.find((g) => g.kind === 'resolve_seizure')
+  if (seizureGoal && seizureGoal.kind === 'resolve_seizure') {
+    const sp = ctx.state.seizureProcesses[seizureGoal.seizureProcessId]
+    if (!sp || sp.status !== 'contested') return settleWhitePeace(ctx, warId)
+    const resolved = resolveSeizureCtx(ctx, seizureGoal.seizureProcessId, 'failed').ctx
+    const settled = patchWar(resolved, warId, {
+      status: 'defender_won',
+      endedWeek: resolved.state.absoluteWeek,
+    })
+    const w2 = settled.state.wars[warId]
+    return w2 ? awardWarOutcomeCtx(emitWarOutcome(settled, w2, false), w2) : settled
+  }
+
+  const withHostility = recordWarOutcomeHostility(ctx, war, 'war_repelled')
+  const next = patchWar(withHostility, warId, {
+    status: 'defender_won',
+    endedWeek: withHostility.state.absoluteWeek,
+  })
   const w = next.state.wars[warId]
   return w ? awardWarOutcomeCtx(emitWarOutcome(next, w, false), w) : next
 }
@@ -148,6 +210,41 @@ function applyTaxGoalCore(
   }
 }
 
+// v0.65 Claim §Task4: 戦争で領地を失った側 (旧 holder) に war_loss Claim を生成する。
+//   このファイルは mutable draft パターンではなく immutable ctx.state 更新なので、
+//   claims/claimIndex/nextClaimId の slice をここで clone してから Mut 呼び出しに渡す
+//   ([[project_mutable_draft_writeback_slices]])。
+function addWarLossClaim(
+  ctx: TickContext,
+  claimantPolityId: PolityId,
+  holdingId: HoldingId,
+  warId: WarId,
+): TickContext {
+  const state = ctx.state
+  const nextState: WorldState = {
+    ...state,
+    claims: { ...state.claims },
+    claimIndex: {
+      byClaimant: { ...state.claimIndex.byClaimant },
+      byHolding: { ...state.claimIndex.byHolding },
+    },
+    nextClaimId: state.nextClaimId,
+  }
+  const claimId = createClaimFromLostTerritoryMut(
+    nextState,
+    ctx.config,
+    claimantPolityId,
+    holdingId,
+    { kind: 'war_loss', warId },
+    ctx.config.claimWarLossStrength,
+    state.absoluteWeek,
+  )
+  let nextCtx: TickContext = { ...ctx, state: nextState }
+  const claim = nextState.claims[claimId]
+  if (claim) nextCtx = emitClaimCreated(nextCtx, claim)
+  return nextCtx
+}
+
 // §8.3 / §8.5 / §8.6: attacker 勝利 → WarGoal を実行 (失敗時は §8.8 stale 安全終結)。
 function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
   const war = ctx.state.wars[warId]
@@ -173,9 +270,12 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
       return settleWhitePeace(ctx, warId)
     }
     // transfer 経路は mutation が LAND_CONTRACT_CONQUERED 等を内部発行済み (重複させない)。
-    let next = patchWar(r.value.ctx, warId, {
+    // v0.65 Claim §Task4: 旧 holder (敗者) に war_loss Claim を残す。
+    const withClaim = addWarLossClaim(r.value.ctx, goal.fromPolityId, goal.holdingId, war.id)
+    const withHostility = recordWarOutcomeHostility(withClaim, war, 'war_territory_lost')
+    let next = patchWar(withHostility, warId, {
       status: 'attacker_won',
-      endedWeek: r.value.ctx.state.absoluteWeek,
+      endedWeek: withHostility.state.absoluteWeek,
     })
     const w = next.state.wars[warId]
     if (w) next = awardWarOutcomeCtx(emitWarOutcome(next, w, true), w)
@@ -202,6 +302,47 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
     return next
   }
 
+  if (goal.kind === 'resolve_seizure') {
+    // v0.68: war attacker = 押領側。勝利 = 押領成立 (土地移転・請求権・恨みは resolveSeizureCtx)。
+    const sp = ctx.state.seizureProcesses[goal.seizureProcessId]
+    if (sp?.status !== 'contested' || !planSeizureTransfer(ctx.state, goal)) {
+      return settleWhitePeace(ctx, warId)
+    }
+    const resolved = resolveSeizureCtx(ctx, goal.seizureProcessId, 'succeeded').ctx
+    let next = patchWar(resolved, warId, { status: 'attacker_won', endedWeek: absoluteWeek })
+    const w = next.state.wars[warId]
+    if (w) next = awardWarOutcomeCtx(emitWarOutcome(next, w, true), w)
+    // 土地移転戦争と同じく、移転後の新しい支配者の下で戦災を発生させる。
+    return spawnWarDamageCrisis(next, goal.holdingId, goal.aggressorPolityId, warId)
+  }
+
+  if (goal.kind === 'subjugate_polity') {
+    // v0.67 征服戦争: 圧勝 = Polity 奪取。hostility 記録は ownerHouse 差し替えの前
+    // (victim writer = 旧統治家成員。design §5/§8)。capture 失敗時は withHostility を捨て
+    // 元の ctx から白紙和平 (恨みだけ書いて奪取しない、を防ぐ)。
+    const withHostility = recordHostileActCtx(ctx, {
+      kind: 'polity_captured',
+      aggressorPolityId: goal.attackerPolityId,
+      victimPolityId: goal.targetPolityId,
+    })
+    const captured = applyPolityCapture(withHostility.state, {
+      targetPolityId: goal.targetPolityId,
+      winnerPolityId: goal.attackerPolityId,
+    })
+    if (!captured.ok) return settleWhitePeace(ctx, warId)
+    let next: TickContext = { ...withHostility, state: captured.value.state }
+    next = emitPolityCaptured(next, {
+      targetPolityId: goal.targetPolityId,
+      winnerPolityId: goal.attackerPolityId,
+      oldOwnerHouseId: captured.value.oldOwnerHouseId,
+      mode: 'war_victory',
+    })
+    next = patchWar(next, warId, { status: 'attacker_won', endedWeek: next.state.absoluteWeek })
+    const w = next.state.wars[warId]
+    if (w) next = awardWarOutcomeCtx(emitWarOutcome(next, w, true), w)
+    return next
+  }
+
   // change_contract_tax_rate
   const defActor = getWarPrimaryDefender(war)?.actor
   const defenderPolityId = defActor?.kind === 'polity' ? defActor.id : undefined
@@ -210,9 +351,10 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
     // §8.8: contract stale → 安全終結。
     return settleWhitePeace(ctx, warId)
   }
-  let next = patchWar(appliedCtx, warId, {
+  const appliedWithHostility = recordWarOutcomeHostility(appliedCtx, war, 'war_defeated')
+  let next = patchWar(appliedWithHostility, warId, {
     status: 'attacker_won',
-    endedWeek: appliedCtx.state.absoluteWeek,
+    endedWeek: appliedWithHostility.state.absoluteWeek,
   })
   const w = next.state.wars[warId]
   if (w) {
@@ -228,7 +370,8 @@ function settleAttackerWon(ctx: TickContext, warId: WarId): TickContext {
 //   integrity §14.5 の active-War 存在検査と同条件にし、stale War を timeout 前に白紙和平で終結させる。
 //   v0.35: per-tick drift 撤廃で互角戦が ~maxWarDurationWeeks 長期化するため、その間に別システムが
 //   landContract を再構成すると stale active War が integrity を踏む。これを能動的に解消する。
-function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
+// export: 単体テスト (subjugationWarGoal.test.ts) から直接呼べるようにする。
+export function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
   if (goal.kind === 'transfer_land_contract') {
     return (
       !state.holdings[goal.holdingId] ||
@@ -241,6 +384,28 @@ function isWarGoalRefStale(state: WorldState, goal: WarGoal): boolean {
       !state.polities[goal.commonwealthPolityId] ||
       !state.polities[goal.originalHolderPolityId] ||
       goal.holdingIds.some((hid) => !state.holdings[hid])
+    )
+  }
+  if (goal.kind === 'resolve_seizure') {
+    const sp = state.seizureProcesses[goal.seizureProcessId]
+    return (
+      !state.holdings[goal.holdingId] ||
+      !state.polities[goal.aggressorPolityId] ||
+      !state.polities[goal.defenderPolityId] ||
+      !sp ||
+      sp.status !== 'contested' ||
+      // 第三者が土地を奪うなどして、勝っても奪えなくなった戦争は続けない
+      !planSeizureTransfer(state, goal)
+    )
+  }
+  if (goal.kind === 'subjugate_polity') {
+    const target = state.polities[goal.targetPolityId]
+    return (
+      !target ||
+      !state.polities[goal.attackerPolityId] ||
+      // 全土喪失で称号化した Polity の奪取は無意味 → stale (白紙和平で安全終結)
+      target.territorialStatus === 'titular' ||
+      target.ownerHouseId === undefined
     )
   }
   const contract = state.landContracts[goal.landContractId]
@@ -309,9 +474,79 @@ export function runPeaceSettlementSystem(ctx: TickContext): TickContext {
     } else if (war.warScore <= -war.targetWarScore) {
       next = settleDefenderWon(next, wid)
     } else if (absoluteWeek - war.startedWeek >= config.maxWarDurationWeeks) {
-      next = settleWhitePeace(next, wid)
+      const subjugationGoal = war.warGoals.find((g) => g.kind === 'subjugate_polity')
+      if (
+        subjugationGoal &&
+        subjugationGoal.kind === 'subjugate_polity' &&
+        war.warScore >= config.subjugationPartialScoreFloor
+      ) {
+        next = settleSubjugationPartialCession(next, wid, subjugationGoal)
+      } else {
+        next = settleWhitePeace(next, wid)
+      }
     }
   }
+  return next
+}
+
+// v0.67 征服戦争 (design §6): 期限切れ時の部分割譲。floor(warScore / floor) 個の holding を
+//   Claim 優先 → weight 降順 → HoldingId 昇順で選び、planLandContractTransfer が err の
+//   holding はスキップ (rank 不変式・並行戦争によるチェーン変化に対して決着時逐次判定)。
+//   1 件も移転できなければ白紙和平に退化する。
+function settleSubjugationPartialCession(
+  ctx: TickContext,
+  warId: WarId,
+  goal: Extract<WarGoal, { kind: 'subjugate_polity' }>,
+): TickContext {
+  const war = ctx.state.wars[warId]
+  if (!war) return ctx
+  const config = ctx.config
+  const loserId = goal.targetPolityId
+  const winnerId = goal.attackerPolityId
+  const count = Math.floor(war.warScore / config.subjugationPartialScoreFloor)
+  if (count <= 0) return settleWhitePeace(ctx, warId)
+
+  // 候補列挙: 敗者の terminal holding (決定的順序)
+  const candidates: { holdingId: HoldingId; hasClaim: boolean; weight: number }[] = []
+  for (const pid of getPolityTerminalProvinceIds(ctx.state, loserId)) {
+    for (const h of getProvinceHoldings(ctx.state, pid)) {
+      if ((ctx.state.holdingTerminalPolityCache[h.id] as string) !== (loserId as string)) continue
+      const hasClaim = (ctx.state.claimIndex.byHolding[h.id as string] ?? []).some((cid) => {
+        const c = ctx.state.claims[cid]
+        return c && c.status === 'active' && (c.claimantPolityId as string) === (winnerId as string)
+      })
+      candidates.push({ holdingId: h.id, hasClaim, weight: h.weight })
+    }
+  }
+  candidates.sort((a, b) => {
+    if (a.hasClaim !== b.hasClaim) return a.hasClaim ? -1 : 1
+    if (a.weight !== b.weight) return b.weight - a.weight
+    return (a.holdingId as string) < (b.holdingId as string) ? -1 : 1
+  })
+
+  let next = ctx
+  const transferred: HoldingId[] = []
+  for (const cand of candidates) {
+    if (transferred.length >= count) break
+    const r = applyLandContractTransferGoal(next, {
+      holdingId: cand.holdingId,
+      fromPolityId: loserId,
+      toPolityId: winnerId,
+      reason: 'war',
+    })
+    if (!r.ok) continue // rank 不変式等で移転不能 → スキップ (design §6)
+    next = r.value.ctx
+    next = addWarLossClaim(next, loserId, cand.holdingId, warId)
+    transferred.push(cand.holdingId)
+  }
+  if (transferred.length === 0) return settleWhitePeace(ctx, warId)
+
+  next = recordWarOutcomeHostility(next, war, 'war_territory_lost')
+  next = patchWar(next, warId, { status: 'attacker_won', endedWeek: next.state.absoluteWeek })
+  const w = next.state.wars[warId]
+  if (w) next = awardWarOutcomeCtx(emitWarOutcome(next, w, true), w)
+  const firstHolding = transferred[0]
+  if (firstHolding) next = spawnWarDamageCrisis(next, firstHolding, winnerId, warId)
   return next
 }
 

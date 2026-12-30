@@ -3,6 +3,8 @@ import type { DiplomaticPlayId } from '../types/ids'
 import type { DiplomaticPlay } from '../types/diplomaticPlay'
 import { progressRevoltNegotiation } from './diplomaticPlayRevolt'
 import { progressLandClaim, progressContractTaxRevision } from './diplomaticPlayLandTax'
+import { progressSeizureUltimatum } from './diplomaticPlaySeizure'
+import { progressSubjugation } from './diplomaticPlaySubjugation'
 import { ensureDelegates } from './diplomaticPlayHelpers'
 
 // compute* helpers は diplomaticPlayHelpers へ移設したが、外部 (diplomaticOfferEvaluation 等)
@@ -43,6 +45,10 @@ export function runDiplomaticPlaySystem(ctx: TickContext): TickContext {
       currentCtx = progressLandClaim(currentCtx, play)
     } else if (play.kind === 'contract_tax_revision') {
       currentCtx = progressContractTaxRevision(currentCtx, play)
+    } else if (play.kind === 'subjugation') {
+      currentCtx = progressSubjugation(currentCtx, play)
+    } else if (play.kind === 'seizure_ultimatum') {
+      currentCtx = progressSeizureUltimatum(currentCtx, play)
     }
   }
 
@@ -76,6 +82,22 @@ export function cancelOrphanedPlays(ctx: TickContext): TickContext {
         } else {
           const holdingChain = ctx.state.landContractIndex.byHolding[play.issue.holdingId] ?? []
           if (!holdingChain.includes(play.issue.landContractId)) shouldCancel = true
+        }
+      }
+      // v0.67 征服戦争: 対象 polity が inactive 化した subjugation play は続行不能。
+      if (play.issue.kind === 'subjugation') {
+        if (!ctx.state.polities[play.issue.targetPolityId]?.active) shouldCancel = true
+      }
+      // v0.68: 押領が決着済み、または当事国が消滅した最後通牒は続行不能。
+      if (play.issue.kind === 'seizure_ultimatum') {
+        const process = ctx.state.seizureProcesses[play.issue.seizureProcessId]
+        if (
+          process?.status !== 'contested' ||
+          !ctx.state.holdings[play.issue.holdingId] ||
+          !ctx.state.polities[process.aggressorPolityId]?.active ||
+          !ctx.state.polities[process.defenderPolityId]?.active
+        ) {
+          shouldCancel = true
         }
       }
     }

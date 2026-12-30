@@ -2,7 +2,8 @@
 decision:
   reason:
     goal:
-      external_expansion: Neighboring holdings are acquirable
+      aggressive_expansion: Military strength invites forceful expansion
+      diplomatic_expansion: Neighboring holdings are acquirable
       internal_development: Own holdings can be developed
       expand_power_base: Opportunity to expand political influence
       preserve_power_base: Need to maintain current standing
@@ -20,7 +21,10 @@ decision:
       develop_owned_holding: Develop an underdeveloped holding
       improve_owned_contract_terms: Reduce unfavorable tax burden
       acquire_political_right: Acquire a political right to entrench influence
-      steer_polity_external_expansion: Guide polity toward expansion
+      steer_polity_diplomatic_expansion: Guide polity toward diplomatic expansion
+      steer_polity_aggressive_expansion: Guide polity toward aggressive expansion
       steer_polity_internal_development: Guide polity toward development
       patronize_artist: Support the arts
       commission_chronicle: Record house history
+      seize_holding: A rival's holding lies within reach of force
+      subjugate_polity: Grudge and overwhelming military strength align to crush a target polity

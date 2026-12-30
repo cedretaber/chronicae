@@ -284,6 +284,8 @@ function PlayRow({
     revolt_negotiation: t('sidebar.play_kind.revolt'),
     land_claim: t('sidebar.play_kind.claim'),
     contract_tax_revision: t('sidebar.play_kind.tax'),
+    subjugation: t('sidebar.play_kind.subjugation'),
+    seizure_ultimatum: t('sidebar.play_kind.seizure'),
   }
   const statusBadge: Record<string, { label: string; bg: string }> = {
     active: { label: t('sidebar.play_status.active'), bg: 'bg-blue-700' },

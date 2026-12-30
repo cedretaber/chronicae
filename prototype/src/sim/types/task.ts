@@ -7,6 +7,7 @@ import type {
   DiplomaticPlayId,
   DecisionReasonId,
   HoldingOfficeAssignmentId,
+  SeizureProcessId,
 } from './ids'
 import type { DecisionSubjectRef, EntityRef } from './goal'
 import type { AbilityKey } from './person'
@@ -18,6 +19,7 @@ export type TaskTargetRef =
   | { kind: 'project'; id: ProjectId }
   | { kind: 'diplomatic_play'; id: DiplomaticPlayId }
   | { kind: 'holding_office_assignment'; id: HoldingOfficeAssignmentId }
+  | { kind: 'seizure_process'; id: SeizureProcessId }
 
 export function targetRefKey(ref: TaskTargetRef): string {
   return `${ref.kind}:${ref.id}`
@@ -55,6 +57,10 @@ export type TaskKind =
   | 'advance_project'
   // v0.43 §7: DiplomaticPlay の supporter 勧誘 (LIGHT・charisma)
   | 'seek_diplomatic_support'
+  // v0.65 押領: SeizureProcess.aggressorProgress を積む
+  | 'advance_seizure'
+  // v0.65 押領対抗: SeizureProcess.defenderProgress を積む
+  | 'resist_seizure'
 
 // --- Task ---
 export type Task = {

@@ -16,6 +16,7 @@ import type {
   MerchantCompanyId,
   TradeRouteId,
   StateRegionId,
+  SeizureProcessId,
 } from '../types/ids'
 
 // describeProject は純粋関数 (state を引かない) なので、各 kind の最小 fixture で網羅する。
@@ -294,13 +295,38 @@ const samples: Record<ProjectKind, Project> = {
     targetTradeRouteId: 'tr-1' as TradeRouteId,
     budget: { required: 100, allocated: 50, remaining: 50, spent: 50, source: { kind: 'owner' } },
   },
+  execute_seizure: {
+    ...base,
+    kind: 'execute_seizure',
+    owner: { kind: 'polity', id: 'pol1' as PolityId },
+    seizureProcessId: 'sz-1' as SeizureProcessId,
+    holdingId: 'hld-1' as HoldingId,
+    defenderPolityId: 'pol2' as PolityId,
+  },
+  counter_seizure: {
+    ...base,
+    kind: 'counter_seizure',
+    owner: { kind: 'polity', id: 'pol2' as PolityId },
+    seizureProcessId: 'sz-1' as SeizureProcessId,
+    holdingId: 'hld-1' as HoldingId,
+    aggressorPolityId: 'pol1' as PolityId,
+  },
+  wage_subjugation: {
+    ...base,
+    kind: 'wage_subjugation',
+    owner: { kind: 'polity', id: 'pol1' as PolityId },
+    counterpartyPolityId: 'pol2' as PolityId,
+    preparation: 1,
+    leverage: 1,
+    commitment: 1,
+  },
 }
 
 describe('describeProject', () => {
   const kinds = Object.keys(samples) as ProjectKind[]
 
-  it('covers all 32 project kinds', () => {
-    expect(kinds.length).toBe(32)
+  it('covers all 35 project kinds', () => {
+    expect(kinds.length).toBe(35)
   })
 
   // v0.61: merchant_company / trade_route は EntityRef に無いため、これらの商会 Project は

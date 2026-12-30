@@ -14,6 +14,7 @@ import type { NeedTier } from '../types/needCategory'
 import type { BattlefieldKind, SupplyShortageBand } from '../types/war'
 import type { BattleTickUnit } from '../types/battle'
 import type { RealEstateInfrastructureModifier } from './realEstateDefinitions'
+import type { HostileActKind, HostileActDelta } from '../types/hostileAct'
 import type { RealEstateProductionFacilityModifier } from './resourceEconomyDefinitions'
 import { REAL_ESTATE_PRODUCTION_FACILITY_MODIFIERS } from './resourceEconomyDefinitions'
 import type { LandContractConfig } from './landContractConfig'
@@ -431,6 +432,8 @@ export type SimulationConfig = {
   provinceRevoltSuppressionCollateralUnrestGain: number
   // Legacy Prestige
   attitudeMonthlyRetentionRate: number
+  /** decay 後に |affection|+|respect| がこの値未満の attitude キーを削除する (v0.66 §2) */
+  attitudePruneEpsilon: number
   initialPolityLegacyPrestigeMin: number
   initialPolityLegacyPrestigeMax: number
   initialHouseLegacyPrestigeMin: number
@@ -1570,6 +1573,68 @@ export type SimulationConfig = {
   realEstateSeizureEnforceResistanceThreshold: number
   landContractDefaultEnforcePowerThreshold: number
   terminalObligationRetentionWeeks: number
+  // --- 押領 (Seizure) ---
+  seizureDeadlineWeeks: number
+  seizureBaseProgressPerTask: number
+  seizureClaimBonus: number
+  seizureAdjacentHoldingBonus: number
+  seizureMilitaryPowerWeight: number
+  seizureAbilityWeight: number
+  seizureAutoEscalationThreshold: number
+  seizureCapitulationPowerRatio: number
+  /** v0.68: 最後通牒に戦わず屈服する軍事力比。畏怖で escalationFearCapitulationFactor 倍に減衰 */
+  seizureSubmitPowerRatio: number
+  /** v0.68: 押領をめぐる戦争 (resolve_seizure) の targetWarScore */
+  defaultSeizureWarScore: number
+  // v0.65 Task 8: advance_seizure task 完了 (成功) 時の SeizureProcess 進捗ボーナス。
+  //   週次 progressRate (seizureBaseProgressPerTask 由来, §createSeizureProcessMut) とは別チャネル。
+  //   同じ base 定数を使うと二重計上になるため、独立の (小さめの) 値を持つ。
+  seizureTaskCompletionBonus: number
+  // ─── v0.66 関係性レイヤー (relation-layer-design.md §3.2) ───
+  /** 宿敵ラベル: affection がこの値以下 */
+  relationFeudAffectionThreshold: number
+  /** 敵対ラベル: affection がこの値以下 */
+  relationHostileAffectionThreshold: number
+  /** 友好ラベル: affection がこの値以上 */
+  relationFriendlyAffectionThreshold: number
+  /** 敵対行為 → attitude デルタ対応表 (design §1.1)。値は balance-defer */
+  hostileActAttitudeDeltas: Record<HostileActKind, HostileActDelta>
+  /** seize_holding スコア: 指導者の対象への負の affection 1 あたりの加点 (§3.3) */
+  seizureTargetGrudgeWeight: number
+  /** seize_holding スコア: 指導者の対象への正の respect (畏怖) 1 あたりの減点 (§3.3) */
+  seizureTargetFearWeight: number
+  /** 押領エスカレーション: warWinnable 判定の基準係数 (既存 0.8 リテラルの config 化, §3.4) */
+  escalationWarWinnableFactor: number
+  /** 防御側指導者の加害側への affection がこの値以下なら「深い恨み」 (§3.4) */
+  escalationGrudgeAffectionThreshold: number
+  /** 深い恨み時の warWinnable 係数 (勝算が薄くても抗戦する) */
+  escalationGrudgeWarOddsFactor: number
+  /** 防御側指導者の加害側への respect がこの値以上なら「強い畏怖」 (§3.4) */
+  escalationFearRespectThreshold: number
+  /** 強い畏怖時に seizureCapitulationPowerRatio に掛ける係数 (早く屈服する) */
+  escalationFearCapitulationFactor: number
+  // ─── v0.67 征服戦争 (subjugation-war-design.md) ───
+  /** subjugate_polity aim 解禁に必要な関係ラベル下限 ('feud' でさらに絞れる) */
+  subjugationRequiredRelation: 'hostile' | 'feud'
+  /** 解禁に必要な軍事力比 = 明確な軍事優位 (自国 >= 標的 × この値)。
+   *  2.0 → 1.3 (2026-07-03): feud ペアの戦力比実測 max 1.45 に基づく引き下げ。
+   *  決着の安全網は winChance ゲート + targetWarScore 30 が担う */
+  subjugationPowerRatio: number
+  /** 戦わず屈服 (城下の盟) する軍事力比の基準。畏怖 (respect) で escalationFearCapitulationFactor 倍に減衰 */
+  subjugationSubmitPowerRatio: number
+  /** 征服戦争の targetWarScore (既存の土地移転戦争 12 の約 2.5 倍) */
+  defaultSubjugationWarScore: number
+  /** 期限切れ時に部分割譲が発生する warScore 下限 = 1 holding あたりのスコア単価 */
+  subjugationPartialScoreFloor: number
+  // --- 請求権 (Claim) ---
+  claimStrengthDecayPerYear: number
+  claimSeizureLossStrength: number
+  claimWarLossStrength: number
+  claimContractDissolvedStrength: number
+  // --- 方針分離 ---
+  aggressiveExpansionAmbitionWeight: number
+  aggressiveExpansionClaimBonus: number
+  aggressiveExpansionMilitaryThreshold: number
   // v0.61 商会・交易システム (§23)。初期値はバランス調整前提の仮置き。
   // worldgen 商会 seed と全 merchant system のマスタースイッチ。OFF (false) で worldgen は
   //   商会を seed せず全 merchant system が自然 no-op になり、pre-v0.61 と完全に bit-identical
@@ -2014,6 +2079,7 @@ export const defaultConfig: SimulationConfig = {
   provinceRevoltSuppressionCollateralUnrestGain: 2,
   // Legacy Prestige
   attitudeMonthlyRetentionRate: 0.995,
+  attitudePruneEpsilon: 0.5,
   initialPolityLegacyPrestigeMin: 20,
   initialPolityLegacyPrestigeMax: 60,
   initialHouseLegacyPrestigeMin: 20,
@@ -3302,6 +3368,53 @@ export const defaultConfig: SimulationConfig = {
   realEstateSeizureEnforceResistanceThreshold: 40,
   landContractDefaultEnforcePowerThreshold: 40,
   terminalObligationRetentionWeeks: 48,
+  // --- 押領 (Seizure) ---
+  seizureDeadlineWeeks: 96,
+  seizureBaseProgressPerTask: 5,
+  seizureClaimBonus: 1.5,
+  seizureAdjacentHoldingBonus: 1.2,
+  seizureMilitaryPowerWeight: 0.3,
+  seizureAbilityWeight: 0.2,
+  seizureAutoEscalationThreshold: 80,
+  seizureCapitulationPowerRatio: 3.0,
+  seizureSubmitPowerRatio: 2.5,
+  defaultSeizureWarScore: 12,
+  seizureTaskCompletionBonus: 3,
+  relationFeudAffectionThreshold: -60,
+  relationHostileAffectionThreshold: -25,
+  relationFriendlyAffectionThreshold: 25,
+  hostileActAttitudeDeltas: {
+    seizure_started: { victimAffection: -10, victimRespect: 0, aggressorRespect: 0 },
+    seizure_succeeded: { victimAffection: -25, victimRespect: 10, aggressorRespect: 0 },
+    seizure_repelled: { victimAffection: -5, victimRespect: -10, aggressorRespect: 10 },
+    war_declared: { victimAffection: -15, victimRespect: 0, aggressorRespect: 0 },
+    war_territory_lost: { victimAffection: -30, victimRespect: 15, aggressorRespect: 0 },
+    war_defeated: { victimAffection: -15, victimRespect: 10, aggressorRespect: 0 },
+    war_repelled: { victimAffection: -10, victimRespect: -15, aggressorRespect: 15 },
+    demand_conceded: { victimAffection: -10, victimRespect: 5, aggressorRespect: 0 },
+    polity_captured: { victimAffection: -50, victimRespect: 20, aggressorRespect: 0 },
+  },
+  seizureTargetGrudgeWeight: 0.5,
+  seizureTargetFearWeight: 0.3,
+  escalationWarWinnableFactor: 0.8,
+  escalationGrudgeAffectionThreshold: -40,
+  escalationGrudgeWarOddsFactor: 0.65,
+  escalationFearRespectThreshold: 40,
+  escalationFearCapitulationFactor: 0.67,
+  subjugationRequiredRelation: 'hostile',
+  subjugationPowerRatio: 1.3,
+  subjugationSubmitPowerRatio: 3.0,
+  defaultSubjugationWarScore: 30,
+  subjugationPartialScoreFloor: 12,
+  // --- 請求権 (Claim) ---
+  claimStrengthDecayPerYear: 5,
+  claimSeizureLossStrength: 90,
+  claimWarLossStrength: 70,
+  claimContractDissolvedStrength: 50,
+  // --- 方針分離 ---
+  aggressiveExpansionAmbitionWeight: 20,
+  aggressiveExpansionClaimBonus: 15,
+  aggressiveExpansionMilitaryThreshold: 1.5,
   // v0.61 商会・交易システム (§23)。長期実行で調整する仮値。
   merchantSystemEnabled: true,
   merchantCompanyTradeRouteSlotsPerHeadquartersLevel: 4,

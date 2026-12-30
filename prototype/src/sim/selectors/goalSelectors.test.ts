@@ -5,8 +5,11 @@ import {
   createPolityId,
   createHouseId,
   createPersonId,
+  createGoalId,
+  createClaimId,
+  createLandContractId,
 } from '../types/ids'
-import type { PersonId } from '../types/ids'
+import type { PersonId, ProvinceId, HouseId } from '../types/ids'
 import type { EntityRef, DecisionSubjectRef } from '../types/goal'
 import {
   makeEmptyV016State,
@@ -15,6 +18,9 @@ import {
   withPerson,
   withProvince,
   bindProvinceToHouseViaPolity,
+  bindProvinceToPolity,
+  withPolityLeader,
+  withGoal,
 } from '../testFixtures'
 import { defaultConfig } from '../config/defaultConfig'
 import {
@@ -23,8 +29,12 @@ import {
   isPolityRoleEligibleCandidate,
   selectMovementBeneficiary,
   scoreHouseGoalKind,
+  pickAimForGoal,
+  findSubjugationTarget,
 } from './goalSelectors'
 import { createHouseShare } from '../mutations/shareMutations'
+import { createRng } from '../rng/rng'
+import { houseAttitudeKey } from '../helpers/attitudeHelpers'
 
 // v0.43 Aim 並列化: aimSlotKey は「生成側の候補除外」と「integrity の重複検査」が共有する
 // 唯一のキー。両者が同じ (kind, target) に対して同じ文字列を返すこと、および異なる対象が
@@ -49,7 +59,7 @@ describe('aimSlotKey', () => {
   it('同 target でも kind が違えば別スロット', () => {
     const polity: EntityRef = { kind: 'polity', id: createPolityId('c', 3) }
     expect(aimSlotKey('steer_polity_internal_development', polity)).not.toBe(
-      aimSlotKey('steer_polity_external_expansion', polity),
+      aimSlotKey('steer_polity_diplomatic_expansion', polity),
     )
   })
 
@@ -62,8 +72,8 @@ describe('aimSlotKey', () => {
 
   it('target あり vs なしは衝突しない', () => {
     const polity: EntityRef = { kind: 'polity', id: createPolityId('c', 5) }
-    expect(aimSlotKey('steer_polity_external_expansion', polity)).not.toBe(
-      aimSlotKey('steer_polity_external_expansion'),
+    expect(aimSlotKey('steer_polity_diplomatic_expansion', polity)).not.toBe(
+      aimSlotKey('steer_polity_diplomatic_expansion'),
     )
   })
 })
@@ -201,5 +211,480 @@ describe('scoreHouseGoalKind: decisionMaker personality (Phase 3b)', () => {
       (g) => g.kind === 'expand_power_base',
     )!.score
     expect(enabled).not.toBe(disabled)
+  })
+})
+
+// v0.66 関係性レイヤー §3.3: seize_holding のスコアリングに指導者の attitude
+// (grudge = 負の affection / fear = 正の respect) を反映する。pickPolityAim は非公開で
+// candidates 配列の score も外に出ないため、内部 score を直接比較する代わりに
+// 「同一 seed の決定的 RNG (roll≈0) を使い、topN 加重ランダム抽選の勝者が
+// スコア最大の候補と一致することを利用して、attitude 変化による勝者の入れ替わりを観測する」
+// アプローチをとる (task-6-brief の fallback 指示に基づく)。
+describe('pickAimForGoal: seize_holding grudge/fear scoring (v0.66 §3.3)', () => {
+  const mainPolityId = createPolityId('c', 0)
+  const mainHouseId = createHouseId('h', 0)
+  const leaderId = createPersonId('pe', 0)
+  const rivalAPolityId = createPolityId('c', 1)
+  const rivalAHouseId = createHouseId('h', 1)
+  const rivalALeaderId = createPersonId('pe', 1)
+  const rivalBPolityId = createPolityId('c', 2)
+  const rivalBHouseId = createHouseId('h', 2)
+  const rivalBLeaderId = createPersonId('pe', 2)
+  const mainProvinceId = createProvinceId('p', 0)
+  const neighborAProvinceId = createProvinceId('p', 1)
+  const neighborBProvinceId = createProvinceId('p', 2)
+
+  // roll ≈ 0.00048 (mulberry32 first draw for this seed text) — near-zero, so in
+  // pickPolityAim's weighted-random top-3 pick, the highest-scored candidate always wins
+  // (its cumulative share is always > 0.0005 as long as it has any positive score).
+  const DETERMINISTIC_SEED = 'test-seed-10'
+
+  // main / rivalA / rivalB は完全に対称な house/polity 構成にする (同 rank・同 wealth・
+  // 同一 ability profile の member 1 名ずつ) — calcPolityMilitaryPower が 3 polity で
+  // 完全に一致し、seize_holding の "ownPower > targetPower * 1.1/1.25" ボーナスや
+  // seize_weak_remote_holdings の副次候補が発生しない (attitude 以外の score 差を排除する)。
+  function baseFixture(
+    leaderAttitudes: Record<string, { affection: number; respect: number }> = {},
+  ) {
+    let s = makeEmptyV016State()
+    s = withHouse(s, mainHouseId, { nameKey: 'Main' })
+    s = withPolity(s, mainPolityId, { ownerHouseId: mainHouseId, rank: 2 })
+    s = withHouse(s, rivalAHouseId, { nameKey: 'RivalA' })
+    s = withPolity(s, rivalAPolityId, { ownerHouseId: rivalAHouseId, rank: 2 })
+    s = withHouse(s, rivalBHouseId, { nameKey: 'RivalB' })
+    s = withPolity(s, rivalBPolityId, { ownerHouseId: rivalBHouseId, rank: 2 })
+
+    s = withProvince(s, mainProvinceId, {
+      nameKey: 'Main',
+      neighbors: [neighborAProvinceId, neighborBProvinceId],
+    })
+    s = bindProvinceToPolity(s, mainProvinceId, mainPolityId)
+
+    s = withProvince(s, neighborAProvinceId, { nameKey: 'NeighborA', neighbors: [] })
+    s = bindProvinceToPolity(s, neighborAProvinceId, rivalAPolityId)
+
+    s = withProvince(s, neighborBProvinceId, { nameKey: 'NeighborB', neighbors: [] })
+    s = bindProvinceToPolity(s, neighborBProvinceId, rivalBPolityId)
+
+    s = withPerson(s, leaderId, { nameKey: 'Leader', houseId: mainHouseId, age: 40 })
+    s = withPolityLeader(s, mainPolityId, leaderId)
+    s = withPerson(s, rivalALeaderId, { nameKey: 'RivalALeader', houseId: rivalAHouseId, age: 40 })
+    s = withPerson(s, rivalBLeaderId, { nameKey: 'RivalBLeader', houseId: rivalBHouseId, age: 40 })
+
+    // leader の attitudes は withPerson 直後に上書き (attitudes は Partial<Person> overrides 経由)
+    s = {
+      ...s,
+      persons: {
+        ...s.persons,
+        [leaderId]: { ...s.persons[leaderId]!, attitudes: leaderAttitudes },
+      },
+    }
+    return s
+  }
+
+  function goalOf(state: ReturnType<typeof baseFixture>) {
+    const goalId = createGoalId(0)
+    const next = withGoal(
+      state,
+      goalId,
+      { kind: 'polity', id: mainPolityId },
+      'aggressive_expansion',
+    )
+    return { state: next, goal: next.goals[goalId]! }
+  }
+
+  function holdingIdOfProvince(state: ReturnType<typeof baseFixture>, provinceId: ProvinceId) {
+    const province = state.provinces[provinceId]
+    const hid = province?.holdingIds[0]
+    if (!hid) throw new Error(`missing holding for province ${String(provinceId)}`)
+    return hid
+  }
+
+  it('adds grudge bonus when the leader resents the target ruling house', () => {
+    // Baseline: no attitude toward either rival house → identical base scores (tie, 40 each).
+    // Stable sort keeps insertion order (neighborA processed before neighborB in
+    // getPolityTerminalProvinceIds' province.neighbors loop) → A wins the tie.
+    const baseline = goalOf(baseFixture())
+    const baselinePick = pickAimForGoal(
+      baseline.state,
+      defaultConfig,
+      baseline.goal,
+      createRng(DETERMINISTIC_SEED),
+    )
+    expect(baselinePick?.kind).toBe('seize_holding')
+    expect(baselinePick?.target).toEqual({
+      kind: 'holding',
+      id: holdingIdOfProvince(baseline.state, neighborAProvinceId),
+    })
+
+    // Grudge toward rival B's ruling house (affection -50, deep hostile but below the feud
+    // threshold -60 — feud would unlock the claim-exempt subjugate_polity candidate, v0.67)
+    // adds seizureTargetGrudgeWeight(0.5) * 50 = 25 to B's score (40 → 65), flipping the
+    // winner from A to B.
+    const grudge = goalOf(
+      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -50, respect: 0 } }),
+    )
+    const grudgePick = pickAimForGoal(
+      grudge.state,
+      defaultConfig,
+      grudge.goal,
+      createRng(DETERMINISTIC_SEED),
+    )
+    expect(grudgePick?.kind).toBe('seize_holding')
+    expect(grudgePick?.target).toEqual({
+      kind: 'holding',
+      id: holdingIdOfProvince(grudge.state, neighborBProvinceId),
+    })
+  })
+
+  it('subtracts fear penalty when the leader dreads the target', () => {
+    // Grudge alone (affection -50) makes B win (score 65 > A's 40), as established above.
+    const grudgeOnly = goalOf(
+      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -50, respect: 0 } }),
+    )
+    const grudgeOnlyPick = pickAimForGoal(
+      grudgeOnly.state,
+      defaultConfig,
+      grudgeOnly.goal,
+      createRng(DETERMINISTIC_SEED),
+    )
+    expect(grudgeOnlyPick?.target).toEqual({
+      kind: 'holding',
+      id: holdingIdOfProvince(grudgeOnly.state, neighborBProvinceId),
+    })
+
+    // Adding fear (respect 100) subtracts seizureTargetFearWeight(0.3) * 100 = 30, more than
+    // canceling the grudge bonus (25) and dropping B's score to 35 (below A's baseline 40) —
+    // the winner reverts to A, demonstrating the fear term's magnitude.
+    const grudgeAndFear = goalOf(
+      baseFixture({ [houseAttitudeKey(rivalBHouseId)]: { affection: -50, respect: 100 } }),
+    )
+    const combinedPick = pickAimForGoal(
+      grudgeAndFear.state,
+      defaultConfig,
+      grudgeAndFear.goal,
+      createRng(DETERMINISTIC_SEED),
+    )
+    expect(combinedPick?.target).toEqual({
+      kind: 'holding',
+      id: holdingIdOfProvince(grudgeAndFear.state, neighborAProvinceId),
+    })
+  })
+})
+
+// v0.67 征服戦争 (design §2): findSubjugationTarget は「恨み + 圧倒的軍事優位
+// (config.subjugationPowerRatio 倍) + 地理的接触」が揃ったときだけ標的を返すゲート。
+// 法的口実 (Claim) の要否は恨みの深さで分かれる (2026-07-03 ユーザー決定):
+//   feud (宿敵) = Claim 免除 — 宿怨単独で開戦事由 / hostile 止まり = Claim 必須。
+// 各条件が欠けると undefined になることを個別に確認する。
+describe('findSubjugationTarget (v0.67 征服戦争)', () => {
+  const mainPolityId = createPolityId('c', 10)
+  const mainHouseId = createHouseId('h', 10)
+  const mainLeaderId = createPersonId('pe', 10)
+  const targetHouseId = createHouseId('h', 11)
+  const targetPolityId = createPolityId('c', 11)
+  const mainProvinceId = createProvinceId('p', 10)
+  const targetProvinceId = createProvinceId('p', 11)
+
+  // rank: 2 → institutionalPowerFloorByRank[2] = 0 なので calcPolityMilitaryPower は
+  // adminPower * polityAdminMilitaryFactor(0.3) にほぼ一致する (houses に manpower/wealth なし)。
+  // mainAdminPower=100 → power=30 / targetAdminPower=1 → power=0.3 (比 100 倍) で
+  // subjugationPowerRatio をどの設定値でも確実に超える「明確な優位」を作る。
+  function baseFixture(
+    overrides: {
+      affection?: number
+      targetOwnerHouseId?: HouseId
+      mainAdminPower?: number
+      targetAdminPower?: number
+      withClaim?: boolean
+    } = {},
+  ) {
+    const {
+      affection = -30, // hostile (relationHostileAffectionThreshold = -25 以下)
+      targetOwnerHouseId = targetHouseId,
+      mainAdminPower = 100,
+      targetAdminPower = 1,
+      withClaim = true,
+    } = overrides
+    let s = makeEmptyV016State()
+    s = withHouse(s, mainHouseId, { nameKey: 'Main' })
+    s = withPolity(s, mainPolityId, {
+      ownerHouseId: mainHouseId,
+      rank: 2,
+      adminPower: mainAdminPower,
+    })
+    s = withHouse(s, targetHouseId, { nameKey: 'Target' })
+    s = withPolity(s, targetPolityId, {
+      ownerHouseId: targetOwnerHouseId,
+      rank: 2,
+      adminPower: targetAdminPower,
+    })
+
+    s = withProvince(s, mainProvinceId, { nameKey: 'Main', neighbors: [targetProvinceId] })
+    s = bindProvinceToPolity(s, mainProvinceId, mainPolityId)
+    s = withProvince(s, targetProvinceId, { nameKey: 'Target', neighbors: [mainProvinceId] })
+    s = bindProvinceToPolity(s, targetProvinceId, targetPolityId)
+
+    s = withPerson(s, mainLeaderId, { nameKey: 'Leader', houseId: mainHouseId, age: 40 })
+    s = withPolityLeader(s, mainPolityId, mainLeaderId)
+
+    s = {
+      ...s,
+      persons: {
+        ...s.persons,
+        [mainLeaderId]: {
+          ...s.persons[mainLeaderId]!,
+          attitudes: { [houseAttitudeKey(targetHouseId)]: { affection, respect: 0 } },
+        },
+      },
+    }
+
+    if (withClaim) {
+      const targetHoldingId = s.provinces[targetProvinceId]?.holdingIds[0]
+      if (!targetHoldingId) throw new Error('missing target holding')
+      const claimId = createClaimId(0)
+      s = {
+        ...s,
+        claims: {
+          ...s.claims,
+          [claimId]: {
+            id: claimId,
+            holdingId: targetHoldingId,
+            claimantPolityId: mainPolityId,
+            origin: { kind: 'contract_dissolved', landContractId: createLandContractId(999) },
+            strength: 1,
+            createdWeek: 0,
+            status: 'active',
+          },
+        },
+        claimIndex: {
+          byClaimant: {
+            ...s.claimIndex.byClaimant,
+            [mainPolityId as string]: [claimId],
+          },
+          byHolding: {
+            ...s.claimIndex.byHolding,
+            [targetHoldingId as string]: [claimId],
+          },
+        },
+      }
+    }
+    return s
+  }
+
+  it('hostile + Claim + 圧倒的軍事優位 + 地理的接触が揃うと標的を返す', () => {
+    const state = baseFixture()
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result?.targetPolityId).toBe(targetPolityId)
+    expect(result?.score).toBeGreaterThan(60)
+  })
+
+  it('恨みが浅い (neutral) と undefined', () => {
+    const state = baseFixture({ affection: -10 })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result).toBeUndefined()
+  })
+
+  it('hostile 止まりで Claim が無いと undefined (法的口実必須)', () => {
+    const state = baseFixture({ withClaim: false })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result).toBeUndefined()
+  })
+
+  it('feud (宿敵) なら Claim 無しでも標的を返す — 宿怨単独で開戦事由 (2026-07-03 緩和)', () => {
+    const state = baseFixture({ affection: -70, withClaim: false })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result?.targetPolityId).toBe(targetPolityId)
+    // score = 60 + seizureTargetGrudgeWeight(0.5) * 70 = 95
+    expect(result?.score).toBeCloseTo(95)
+  })
+
+  it('軍事力比が subjugationPowerRatio 未満だと undefined', () => {
+    // 比 1.0 (互角) は default 1.3 を含むあらゆる有意な閾値 (>1.0) を下回る
+    const state = baseFixture({ mainAdminPower: 10, targetAdminPower: 10 })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result).toBeUndefined()
+
+    // 閾値を明示した境界確認: 比 2.0 は subjugationPowerRatio=1.3 を超え、3.0 には届かない
+    const okState = baseFixture({ mainAdminPower: 20, targetAdminPower: 10 })
+    expect(
+      findSubjugationTarget(okState, { ...defaultConfig, subjugationPowerRatio: 1.3 }, mainPolityId)
+        ?.targetPolityId,
+    ).toBe(targetPolityId)
+    expect(
+      findSubjugationTarget(
+        okState,
+        { ...defaultConfig, subjugationPowerRatio: 3.0 },
+        mainPolityId,
+      ),
+    ).toBeUndefined()
+  })
+
+  it('標的が同じ owner house (commonwealth 内) だと undefined', () => {
+    const state = baseFixture({ targetOwnerHouseId: mainHouseId })
+    const result = findSubjugationTarget(state, defaultConfig, mainPolityId)
+    expect(result).toBeUndefined()
+  })
+
+  it('subjugationRequiredRelation: "feud" にすると hostile 止まりの相手は対象外', () => {
+    const feudOnlyConfig = { ...defaultConfig, subjugationRequiredRelation: 'feud' as const }
+    // affection -30 は hostile (feud 閾値 -60 には届かない)
+    const state = baseFixture({ affection: -30 })
+    const result = findSubjugationTarget(state, feudOnlyConfig, mainPolityId)
+    expect(result).toBeUndefined()
+
+    // feud (affection -70) なら 'feud' 限定でも対象になる
+    const feudState = baseFixture({ affection: -70 })
+    const feudResult = findSubjugationTarget(feudState, feudOnlyConfig, mainPolityId)
+    expect(feudResult?.targetPolityId).toBe(targetPolityId)
+  })
+
+  it('複数標的が条件を満たすとき恨み最深 (affection 最小) を選ぶ', () => {
+    const secondTargetHouseId = createHouseId('h', 12)
+    const secondTargetPolityId = createPolityId('c', 9) // main(c-10)より小さい id にして順序を攪乱
+    const secondTargetProvinceId = createProvinceId('p', 12)
+
+    let s = baseFixture({ affection: -30 }) // targetPolityId(c-11) の恨みは浅め
+    s = withHouse(s, secondTargetHouseId, { nameKey: 'Second' })
+    s = withPolity(s, secondTargetPolityId, {
+      ownerHouseId: secondTargetHouseId,
+      rank: 2,
+      adminPower: 1,
+    })
+    s = withProvince(s, secondTargetProvinceId, {
+      nameKey: 'Second',
+      neighbors: [mainProvinceId],
+    })
+    s = {
+      ...s,
+      provinces: {
+        ...s.provinces,
+        [mainProvinceId]: {
+          ...s.provinces[mainProvinceId]!,
+          neighbors: [...s.provinces[mainProvinceId]!.neighbors, secondTargetProvinceId],
+        },
+      },
+    }
+    s = bindProvinceToPolity(s, secondTargetProvinceId, secondTargetPolityId)
+
+    const secondHoldingId = s.provinces[secondTargetProvinceId]?.holdingIds[0]
+    if (!secondHoldingId) throw new Error('missing second target holding')
+    const claimId = createClaimId(1)
+    s = {
+      ...s,
+      claims: {
+        ...s.claims,
+        [claimId]: {
+          id: claimId,
+          holdingId: secondHoldingId,
+          claimantPolityId: mainPolityId,
+          origin: { kind: 'contract_dissolved', landContractId: createLandContractId(998) },
+          strength: 1,
+          createdWeek: 0,
+          status: 'active',
+        },
+      },
+      claimIndex: {
+        byClaimant: {
+          ...s.claimIndex.byClaimant,
+          [mainPolityId as string]: [
+            ...(s.claimIndex.byClaimant[mainPolityId as string] ?? []),
+            claimId,
+          ],
+        },
+        byHolding: {
+          ...s.claimIndex.byHolding,
+          [secondHoldingId as string]: [claimId],
+        },
+      },
+      persons: {
+        ...s.persons,
+        [mainLeaderId]: {
+          ...s.persons[mainLeaderId]!,
+          attitudes: {
+            ...s.persons[mainLeaderId]!.attitudes,
+            [houseAttitudeKey(secondTargetHouseId)]: { affection: -50, respect: 0 }, // より深い恨み
+          },
+        },
+      },
+    }
+
+    const result = findSubjugationTarget(s, defaultConfig, mainPolityId)
+    expect(result?.targetPolityId).toBe(secondTargetPolityId)
+  })
+
+  it('複数標的の恨みが同値なら PolityId 昇順で決定的に選ぶ', () => {
+    const secondTargetHouseId = createHouseId('h', 13)
+    const secondTargetPolityId = createPolityId('c', 12) // targetPolityId(c-11) より後の id
+    const secondTargetProvinceId = createProvinceId('p', 13)
+
+    let s = baseFixture({ affection: -30 })
+    s = withHouse(s, secondTargetHouseId, { nameKey: 'Second' })
+    s = withPolity(s, secondTargetPolityId, {
+      ownerHouseId: secondTargetHouseId,
+      rank: 2,
+      adminPower: 1,
+    })
+    s = withProvince(s, secondTargetProvinceId, {
+      nameKey: 'Second',
+      neighbors: [mainProvinceId],
+    })
+    s = {
+      ...s,
+      provinces: {
+        ...s.provinces,
+        [mainProvinceId]: {
+          ...s.provinces[mainProvinceId]!,
+          neighbors: [...s.provinces[mainProvinceId]!.neighbors, secondTargetProvinceId],
+        },
+      },
+    }
+    s = bindProvinceToPolity(s, secondTargetProvinceId, secondTargetPolityId)
+
+    const secondHoldingId = s.provinces[secondTargetProvinceId]?.holdingIds[0]
+    if (!secondHoldingId) throw new Error('missing second target holding')
+    const claimId = createClaimId(1)
+    s = {
+      ...s,
+      claims: {
+        ...s.claims,
+        [claimId]: {
+          id: claimId,
+          holdingId: secondHoldingId,
+          claimantPolityId: mainPolityId,
+          origin: { kind: 'contract_dissolved', landContractId: createLandContractId(998) },
+          strength: 1,
+          createdWeek: 0,
+          status: 'active',
+        },
+      },
+      claimIndex: {
+        byClaimant: {
+          ...s.claimIndex.byClaimant,
+          [mainPolityId as string]: [
+            ...(s.claimIndex.byClaimant[mainPolityId as string] ?? []),
+            claimId,
+          ],
+        },
+        byHolding: {
+          ...s.claimIndex.byHolding,
+          [secondHoldingId as string]: [claimId],
+        },
+      },
+      persons: {
+        ...s.persons,
+        [mainLeaderId]: {
+          ...s.persons[mainLeaderId]!,
+          attitudes: {
+            ...s.persons[mainLeaderId]!.attitudes,
+            [houseAttitudeKey(secondTargetHouseId)]: { affection: -30, respect: 0 }, // 同値
+          },
+        },
+      },
+    }
+
+    // targetPolityId = c-11, secondTargetPolityId = c-12 → 文字列昇順でも c-11 が先
+    const result = findSubjugationTarget(s, defaultConfig, mainPolityId)
+    expect(result?.targetPolityId).toBe(targetPolityId)
   })
 })

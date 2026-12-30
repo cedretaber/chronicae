@@ -36,7 +36,9 @@ import { selectProductivityImprovementForBottleneck } from './productivityBottle
 import { estimateRealEstateSalePrice } from './realEstateSelectors'
 import { selectMostVulnerableHouseOwnedAsset } from './realEstateSeizureSelectors'
 import { getAttitudeOrDefault } from '../helpers/attitudeHelpers'
-import { getPolityLeader } from './officeSelectors'
+import { planSeizureTransfer } from './seizureSelectors'
+import { getAttitudeTowardPolity, relationLabelForAffection } from './relationSelectors'
+import { getPolityLeader, getPolityLeaderOrOwnerHouseLeader } from './officeSelectors'
 import { assetOwnerKey } from '../types/realEstateAsset'
 import { REAL_ESTATE_DEFINITIONS } from '../config/realEstateDefinitions'
 import { calcPolityMilitaryPower } from './militarySelectors'
@@ -158,9 +160,11 @@ function scorePolityGoalKind(
   const terminalProvinceIds = getPolityTerminalProvinceIds(state, polityId)
   const ownPower = calcPolityMilitaryPower(state, config, polityId)
 
-  // external_expansion scoring
+  // diplomatic_expansion scoring (v0.65 §2.7: 旧 external_expansion。武力偏重の
+  //   aggressive_expansion と分離した交渉主体の拡張)
   let expansionScore = 0
   let hasAcquirableNeighbor = false
+  let hasStrongMilitaryAdvantageNeighbor = false
 
   for (const pid of terminalProvinceIds) {
     const province = state.provinces[pid]
@@ -177,6 +181,9 @@ function scorePolityGoalKind(
           const targetPower = calcPolityMilitaryPower(state, config, terminalPolity)
           if (ownPower > targetPower * 1.1) {
             expansionScore += 15
+          }
+          if (ownPower > targetPower * config.aggressiveExpansionMilitaryThreshold) {
+            hasStrongMilitaryAdvantageNeighbor = true
           }
         }
       }
@@ -200,8 +207,23 @@ function scorePolityGoalKind(
   // If no acquirable neighbors, development is more attractive
   if (!hasAcquirableNeighbor) developmentScore += 20
 
+  // aggressive_expansion scoring (v0.65 §2.7): diplomatic_expansion と同じ機会をベースに、
+  //   指導者の野心・軍事的優位・保有 Claim を加点して「力による拡張」への傾きを表現する。
+  let aggressiveScore = expansionScore
+  const leaderId = getPolityLeader(state, polityId)
+  const leader = leaderId ? state.persons[leaderId] : undefined
+  if (leader && isLivingPerson(leader)) {
+    aggressiveScore += (leader.traits.ambition - 0.5) * config.aggressiveExpansionAmbitionWeight
+  }
+  if (hasStrongMilitaryAdvantageNeighbor) aggressiveScore += 15
+  const claimCount = (state.claimIndex.byClaimant[polityId as string] ?? []).filter(
+    (cid) => state.claims[cid]?.status === 'active',
+  ).length
+  aggressiveScore += claimCount * config.aggressiveExpansionClaimBonus
+
   return [
-    { kind: 'external_expansion', score: expansionScore },
+    { kind: 'aggressive_expansion', score: aggressiveScore },
+    { kind: 'diplomatic_expansion', score: expansionScore },
     { kind: 'internal_development', score: developmentScore },
   ]
 }
@@ -313,6 +335,80 @@ export function pickAimForGoal(
   return undefined
 }
 
+// v0.67 征服戦争 (design §2): 恨み + 明確な軍事優位が揃った標的を 1 件選ぶ。
+//   標的候補 = 隣接 province に terminal holding を持つ他 Polity (地理的接触のある相手)。
+//   複数該当時は恨み最深 (affection 最小)、同点は PolityId 昇順で決定的に。
+//   法的口実 (Claim) の要否は恨みの深さで分かれる:
+//   - feud (宿敵): Claim 不要 — 深い宿怨自体が開戦事由。恨みと Claim は被害側 (弱い側) に
+//     蓄積される一方、戦力比条件は強者の条件のため、Claim を常に要求すると積集合が
+//     空になり征服戦争が一度も発火しない (150y×4seed funnel 分析、2026-07-03 ユーザー決定)。
+//   - hostile (subjugationRequiredRelation === 'hostile' で許可される層): 従来どおり
+//     Claim 必須 — 浅い敵意だけでは法的口実が要る。
+export function findSubjugationTarget(
+  state: WorldState,
+  config: SimulationConfig,
+  polityId: PolityId,
+): { targetPolityId: PolityId; score: number } | undefined {
+  const self = state.polities[polityId]
+  if (!self || !self.active || self.ownerHouseId === undefined) return undefined
+  const leaderId = getPolityLeaderOrOwnerHouseLeader(state, polityId)
+  const leader = leaderId ? state.persons[leaderId] : undefined
+  if (!leader || !leader.alive) return undefined
+
+  // 地理的に接触のある候補 Polity を収集 (決定的順序)
+  const neighborPolityIds = new Set<string>()
+  for (const pid of getPolityTerminalProvinceIds(state, polityId)) {
+    const province = state.provinces[pid]
+    if (!province) continue
+    for (const neighborId of province.neighbors) {
+      for (const h of getProvinceHoldings(state, neighborId)) {
+        const tp = state.holdingTerminalPolityCache[h.id]
+        if (tp && (tp as string) !== (polityId as string)) neighborPolityIds.add(tp)
+      }
+    }
+  }
+
+  // 自国の active Claim が指す holding の terminal polity 集合 (hostile 層の法的口実)
+  const claimedPolityIds = new Set<string>()
+  for (const cid of state.claimIndex.byClaimant[polityId as string] ?? []) {
+    const c = state.claims[cid]
+    if (!c || c.status !== 'active') continue
+    const tp = state.holdingTerminalPolityCache[c.holdingId]
+    if (tp) claimedPolityIds.add(tp)
+  }
+
+  const ownPower = calcPolityMilitaryPower(state, config, polityId)
+  let best: { targetPolityId: PolityId; affection: number } | undefined
+  for (const tpStr of [...neighborPolityIds].sort()) {
+    const targetPolityId = tpStr as PolityId
+    const target = state.polities[targetPolityId]
+    if (!target || !target.active || target.ownerHouseId === undefined) continue
+    if (politiesShareOwnerHouse(state, polityId, targetPolityId)) continue
+    // 深い恨み: feud は宿怨単独で開戦事由 (Claim 免除)。hostile は config 許可時のみ、
+    // かつ法的口実 (Claim) 必須。
+    const att = getAttitudeTowardPolity(state, leader, targetPolityId)
+    const label = relationLabelForAffection(config, att.affection)
+    if (label === 'feud') {
+      // 宿敵 — Claim 不要
+    } else if (config.subjugationRequiredRelation === 'hostile' && label === 'hostile') {
+      if (!claimedPolityIds.has(tpStr)) continue // hostile 層は法的口実 (Claim) 必須
+    } else {
+      continue
+    }
+    // 明確な軍事優位
+    const targetPower = calcPolityMilitaryPower(state, config, targetPolityId)
+    if (ownPower < targetPower * config.subjugationPowerRatio) continue
+    if (!best || att.affection < best.affection) {
+      best = { targetPolityId, affection: att.affection }
+    }
+  }
+  if (!best) return undefined
+  return {
+    targetPolityId: best.targetPolityId,
+    score: 60 + config.seizureTargetGrudgeWeight * Math.max(0, -best.affection),
+  }
+}
+
 function pickPolityAim(
   state: WorldState,
   config: SimulationConfig,
@@ -327,7 +423,11 @@ function pickPolityAim(
 
   const candidates: { kind: PolityAimKind; target?: EntityRef; score: number }[] = []
 
-  if (goalKind === 'external_expansion') {
+  // v0.65 §2.7: aggressive_expansion は diplomatic_expansion の候補 (consolidate/seize_weak) を
+  //   すべて引き継ぎ、さらに seize_holding (武力押領) を追加する。
+  const isExpansionGoal = goalKind === 'diplomatic_expansion' || goalKind === 'aggressive_expansion'
+
+  if (isExpansionGoal) {
     const terminalProvinceIds = getPolityTerminalProvinceIds(state, polityId)
 
     // consolidate_province_holdings: find provinces where we have some holdings but not all
@@ -387,7 +487,86 @@ function pickPolityAim(
     }
   }
 
-  // tax revision aims: available under both external_expansion and internal_development
+  // v0.65 押領 (seize_holding, §2.7): aggressive_expansion 限定で、隣接 Province 内の
+  //   他 Polity 保有 Holding を武力・策謀で奪取する候補を立てる。同家 / grace 中 / 既に
+  //   active な SeizureProcess を持つ holding は除外する。
+  if (goalKind === 'aggressive_expansion') {
+    const terminalProvinceIds = getPolityTerminalProvinceIds(state, polityId)
+    const ownPower = calcPolityMilitaryPower(state, config, polityId)
+    const seizeLeaderId = getPolityLeaderOrOwnerHouseLeader(state, polityId)
+    const seizeLeader = seizeLeaderId ? state.persons[seizeLeaderId] : undefined
+    for (const pid of terminalProvinceIds) {
+      const province = state.provinces[pid]
+      if (!province) continue
+      for (const neighborId of province.neighbors) {
+        const holdings = getProvinceHoldings(state, neighborId)
+        for (const h of holdings) {
+          const tp = state.holdingTerminalPolityCache[h.id]
+          if (!tp || (tp as string) === (polityId as string)) continue
+          // 同家戦争防止ゲート (v0.45.2 と同じ方針)
+          if (politiesShareOwnerHouse(state, polityId, tp)) continue
+          // land_claim grace 中の holding は奪取対象にしない
+          if (h.landClaimProtectedUntilWeek && absoluteWeek < h.landClaimProtectedUntilWeek)
+            continue
+          // 既に active な SeizureProcess が走っている holding には二重に aim を立てない
+          if (state.seizureProcessIndex.byHolding[h.id as string]) continue
+          // v0.68: 奪っても土地を移せない holding は狙わない
+          if (
+            !planSeizureTransfer(state, {
+              holdingId: h.id,
+              aggressorPolityId: polityId,
+              defenderPolityId: tp,
+            })
+          )
+            continue
+
+          let score = 40
+          const targetPower = calcPolityMilitaryPower(state, config, tp)
+          if (ownPower > targetPower * 1.1) score += 15
+          const holdingClaims = (state.claimIndex.byHolding[h.id as string] ?? []).filter((cid) => {
+            const c = state.claims[cid]
+            return (
+              c && c.status === 'active' && (c.claimantPolityId as string) === (polityId as string)
+            )
+          })
+          if (holdingClaims.length > 0) score += 25
+          // 同一 Province 内に既に自国 terminal holding があれば地理的一体化ボーナス
+          if (
+            holdings.some(
+              (sh) => (state.holdingTerminalPolityCache[sh.id] as string) === (polityId as string),
+            )
+          )
+            score += 10
+          // v0.66 §3.3: 恨みが深い相手を優先し (grudge)、畏怖する相手を避ける (fear)。
+          //   機会主義から報復へ — 宿敵 (affection -60) は +30 相当の優先度。
+          if (seizeLeader && isLivingPerson(seizeLeader)) {
+            const att = getAttitudeTowardPolity(state, seizeLeader, tp)
+            score += config.seizureTargetGrudgeWeight * Math.max(0, -att.affection)
+            score -= config.seizureTargetFearWeight * Math.max(0, att.respect)
+          }
+
+          candidates.push({
+            kind: 'seize_holding',
+            target: { kind: 'holding', id: h.id },
+            score,
+          })
+        }
+      }
+    }
+
+    // v0.67 征服戦争: 条件が揃った標的が居るときだけ「打ち砕く選択肢」を解禁する (design §2)
+    const subjugation = findSubjugationTarget(state, config, polityId)
+    if (subjugation) {
+      candidates.push({
+        kind: 'subjugate_polity',
+        target: { kind: 'polity', id: subjugation.targetPolityId },
+        score: subjugation.score,
+      })
+    }
+  }
+
+  // tax revision aims: available under both diplomatic_expansion / aggressive_expansion
+  //   and internal_development
   const contractIds = state.landContractIndex.byGranteePolity[polityId] ?? []
 
   // 開始ゲート: 減税系 aim (vassal → grantor) は、grantor (宗主) が resist 確実なら
@@ -495,7 +674,7 @@ function pickPolityAim(
   }
 
   // v0.53 押領 (seize_vulnerable_real_estate_income): 自国 terminal Holding 内の脆弱な
-  //   House-owned 不動産収益を狙う。external_expansion ではなく内部収奪 (B3) なので両 goal 共通ブロック。
+  //   House-owned 不動産収益を狙う。拡張系 goal ではなく内部収奪 (B3) なので両 goal 共通ブロック。
   //   asset 選定は scoring と Project 作成で同一 selector (C1)。force-gate は ownerHouseResistance、
   //   prize は owner income (D2)。乱発防止に opportunity threshold + cooldown。
   {
@@ -577,9 +756,10 @@ function pickPolityAim(
         //   grantorPower × factor (factor<1) を踏み倒し閾値とする (§8.2)。
         const advantageThreshold = grantorPower * config.withholdMilitaryAdvantageFactor
         if (ownPower <= advantageThreshold) continue
+        // v0.66 §3.5: polity: キー直読みから統一 selector へ (house: 優先 + polity: fallback)
         const badAttitude = Math.max(
           0,
-          -getAttitudeOrDefault(state, leader, { kind: 'polity', id: grantor.id }).affection,
+          -getAttitudeTowardPolity(state, leader, grantor.id).affection,
         )
         const score =
           config.violenceOpportunityMilitaryAdvantageWeight * (ownPower - advantageThreshold) +
@@ -601,7 +781,9 @@ function pickPolityAim(
     }
   }
 
-  if (goalKind !== 'external_expansion') {
+  // v0.65 §2.7 注意: 単純な `!== isExpansionGoal` 反転にすると aggressive_expansion が
+  //   ここに紛れ込み拡張国が開発 aim も出してしまう。internal_development 限定に固定する。
+  if (goalKind === 'internal_development') {
     // internal_development
     // develop_owned_holding
     const terminalProvinceIds = getPolityTerminalProvinceIds(state, polityId)
@@ -868,14 +1050,30 @@ function pickHouseAim(
     // v0.42 §13.1: increase_polity_share は廃止 (influence は read-model — 直接増やす対象でない)。
     // 代わりに具体的な権利を取得する。
     pushAcquireRightCandidates()
-    // steer_polity_external_expansion
+    // v0.65 §2.7: steer_polity_diplomatic_expansion (旧 steer_polity_external_expansion) と
+    //   steer_polity_aggressive_expansion (押領含む対外拡張の後押し) を両方候補化する。
+    //   決定者の野心が高いほど aggressive 側に相対的に傾く (scorePolityGoalKind と同じ重み共有)。
+    let aggressiveSteerBonus = 0
+    if (config.personAbilityEffectsEnabled) {
+      const decisionMakerId = getHouseDecisionMaker(state, houseId)
+      const decisionMaker = decisionMakerId ? state.persons[decisionMakerId] : undefined
+      if (isLivingPerson(decisionMaker)) {
+        aggressiveSteerBonus =
+          (decisionMaker.traits.ambition - 0.5) * config.aggressiveExpansionAmbitionWeight
+      }
+    }
     for (const pid of ownedPolityIds) {
       const influencePercent = influencePctOf.get(pid) ?? 0
       if (influencePercent >= 20) {
         candidates.push({
-          kind: 'steer_polity_external_expansion',
+          kind: 'steer_polity_diplomatic_expansion',
           target: { kind: 'polity', id: pid },
           score: 15 + influencePercent * 0.3,
+        })
+        candidates.push({
+          kind: 'steer_polity_aggressive_expansion',
+          target: { kind: 'polity', id: pid },
+          score: 15 + influencePercent * 0.3 + aggressiveSteerBonus,
         })
       }
     }
@@ -1157,8 +1355,11 @@ function applyPolicyInfluenceBonus(
     const bonus =
       config.policyInfluenceBonusBase + influencePercent * config.policyInfluenceBonusShareFactor
 
-    if (aim.kind === 'steer_polity_external_expansion') {
-      const entry = result.find((s) => s.kind === 'external_expansion')
+    if (aim.kind === 'steer_polity_diplomatic_expansion') {
+      const entry = result.find((s) => s.kind === 'diplomatic_expansion')
+      if (entry) entry.score += bonus
+    } else if (aim.kind === 'steer_polity_aggressive_expansion') {
+      const entry = result.find((s) => s.kind === 'aggressive_expansion')
       if (entry) entry.score += bonus
     } else if (aim.kind === 'steer_polity_internal_development') {
       const entry = result.find((s) => s.kind === 'internal_development')
