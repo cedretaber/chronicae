@@ -1,5 +1,8 @@
 import type { WorldState } from '../types/world'
 import type { SimulationConfig } from '../config/defaultConfig'
+import type { Holding } from '../types/landContract'
+import { isProtectedFromPolity } from './polityRelations'
+import { planSeizureTransfer } from './seizureSelectors'
 import type { ClaimId, HoldingId, PolityId } from '../types/ids'
 import { calcPolityMilitaryPower } from './militarySelectors'
 import { getPolityLeader } from './officeSelectors'
@@ -106,4 +109,24 @@ export function canSeizureSucceed(
     (aggressorProgressRate - defenderProgressRate) * config.seizureDeadlineWeeks +
     expectedTaskSuccesses * config.seizureTaskCompletionBonus
   return expectedLead >= 100
+}
+
+// 押領で実際に奪える見込みのある土地なら、その持ち主を返す。
+//   目標の候補選びと、覇業の時代の判定 (v0.72) が共有する。
+export function getSeizableHoldingOwner(
+  state: WorldState,
+  config: SimulationConfig,
+  aggressorPolityId: PolityId,
+  holding: Holding,
+): PolityId | undefined {
+  const defenderPolityId = state.holdingTerminalPolityCache[holding.id]
+  if (!defenderPolityId || defenderPolityId === aggressorPolityId) return undefined
+  if (isProtectedFromPolity(state, defenderPolityId, aggressorPolityId)) return undefined
+  // land_claim grace 中の holding は奪取対象にしない
+  if (state.absoluteWeek < (holding.landClaimProtectedUntilWeek ?? 0)) return undefined
+  const input = { holdingId: holding.id, aggressorPolityId, defenderPolityId }
+  // v0.68: 奪っても土地を移せない holding は狙わない (同じ家が治める国もここで除かれる)
+  if (!planSeizureTransfer(state, input)) return undefined
+  // v0.69: 期限内に奪いきれる見込みがない holding は狙わない
+  return canSeizureSucceed(state, config, input) ? defenderPolityId : undefined
 }

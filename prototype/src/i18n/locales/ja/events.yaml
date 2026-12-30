@@ -61,6 +61,8 @@ polity:
   realm_crisis_ended_no_ruler: '{{polity}}の継承危機は収束した。'
   restored: '{{polity}}が{{ruler}}の下で{{empire}}から旧領を取り戻し、独立国として復活した。'
   partitioned: '{{ruler}}が{{empire}}の継承に異を唱えて離反し、{{polity}}を建てた。'
+  conquest_era_started: '{{ruler}}の下で{{polity}}が覇を唱え、覇業の時代が始まった。'
+  conquest_era_ended: '{{ruler}}の下で続いた{{polity}}の覇業の時代が終わった。領地は{{from}}か所から{{to}}か所になっていた。'
   abolished: '{{polity}}の称号は廃された。'
   granted: '{{person}}に分封され、{{polity}}が新たに立てられた。'
   rank_promoted: '{{polity}}は陞爵し、{{rank}}に昇った。'

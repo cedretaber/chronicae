@@ -1658,6 +1658,19 @@ export type SimulationConfig = {
   /** 独立した国を元の国の奪還から守る期間 */
   independenceProtectionWeeks: number
   claimSecessionStrength: number
+  /** 前当主が覇業の主だった代替わりで、深さに加える値 (v0.72) */
+  realmCrisisConquerorSeverity: number
+  // ─── v0.72 覇業の時代 ───
+  /** 覇業の時代に必要な当主の力量 (統治と統率の平均) */
+  conquestEraMinCompetence: number
+  /** 覇業の時代に必要な当主の野心 (0..1) */
+  conquestEraMinAmbition: number
+  /** 覇業の時代の国の軍事力に掛ける倍率 */
+  conquestEraPowerMultiplier: number
+  /** 覇業の時代に同時に進められる目標の最低数 */
+  conquestEraMinAims: number
+  /** 覇業の時代に押領と征服戦争の候補へ加える点 */
+  conquestEraTargetScoreBonus: number
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: number
   claimSeizureLossStrength: number
@@ -3460,6 +3473,13 @@ export const defaultConfig: SimulationConfig = {
   realmPartitionMaxShare: 1 / 3,
   independenceProtectionWeeks: 480,
   claimSecessionStrength: 90,
+  realmCrisisConquerorSeverity: 15,
+  // ─── v0.72 覇業の時代 ───
+  conquestEraMinCompetence: 40,
+  conquestEraMinAmbition: 0.6,
+  conquestEraPowerMultiplier: 2,
+  conquestEraMinAims: 3,
+  conquestEraTargetScoreBonus: 60,
   // --- 請求権 (Claim) ---
   claimStrengthDecayPerYear: 5,
   claimSeizureLossStrength: 90,

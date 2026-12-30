@@ -1186,6 +1186,17 @@
 | `aggressiveExpansionClaimBonus` | 15 | 攻撃的拡張: 請求権 1 件あたりの加点 |
 | `aggressiveExpansionMilitaryThreshold` | 1.5 | 攻撃的拡張: 強い軍事優位とみなす軍事力比 |
 
+### v0.72 覇業の時代（§6.77）— config 追加
+
+| 項目 | 値 | 説明 |
+|------|---|------|
+| `conquestEraMinCompetence` | 40 | 必要な当主の力量（統治と統率の平均） |
+| `conquestEraMinAmbition` | 0.6 | 必要な当主の野心 |
+| `conquestEraPowerMultiplier` | 2 | 国の軍事力に掛ける倍率 |
+| `conquestEraMinAims` | 3 | 同時に進められる目標の最低数 |
+| `conquestEraTargetScoreBonus` | 60 | 押領と征服戦争の候補への加点 |
+| `realmCrisisConquerorSeverity` | 15 | 覇業の主の死による代替わりで、継承危機の深さに加える値 |
+
 ### v0.71 継承危機（§6.76）— config 追加
 
 | 項目 | 値 | 説明 |

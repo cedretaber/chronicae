@@ -2401,7 +2401,7 @@ Task の生成・処理・outcome・ActivityLog・cleanup を同一 tick 内で�
 Goal の生成・レビュー・abandon を管理する。tick 登録は 4w だが、生成・レビューは内部 48w ゲートで制御。
 
 **4w で実行する処理**: inactive になった Polity / House の Goal を abandoned にする。
-**48w ゲートで実行する処理**: active Goal がない主体に Goal を生成。review timing の Goal を評価し、steer_polity_* House Aim から policyInfluenceBonus を加算して差し替え判断。
+**48w ゲートで実行する処理**: 覇業の時代の国（v0.72、§6.77）は、奪える土地が隣にあるかぎり `aggressive_expansion` に固定し、通常の見直しをしない。ほかは active Goal がない主体に Goal を生成。review timing の Goal を評価し、steer_polity_* House Aim から policyInfluenceBonus を加算して差し替え判断。
 
 `owner.kind === 'person'` の Goal はスキップ（PersonGoalMaintenanceSystem で個別管理）。
 
@@ -2430,7 +2430,7 @@ Aim の生成・deadline 判定・target 無効化を管理する。tick 登録�
 
 **Aim 並列化（1 Goal = 複数 active Aim）**: 1 つの Goal の下に複数の active Aim を同時に持てる。これにより大国は複数の外交劇を、富裕な家は複数の開発を同時並行できる。
 
-- **動的 cap（生成スロットル）**: `computeAimCapacityForGoal(state, config, owner)` が owner の規模/予算に応じて算出する。Polity = `aimCapacityBase + floor(terminalProvince数 / aimCapacityProvincesPerSlot) + floor(treasury / aimCapacityTreasuryPerSlot)`、House = `aimCapacityBase + floor(member数 / aimCapacityMembersPerSlot) + floor(wealth / aimCapacityWealthPerSlot)`。結果は `[1, aimParallelismCeiling]` にクランプ。treasury / wealth は **capacity の入力シグナル**であり消費はしない（経済メカニズムは別途）。
+- **動的 cap（生成スロットル）**（v0.72: 覇業の時代の国は下限が `conquestEraMinAims`）: `computeAimCapacityForGoal(state, config, owner)` が owner の規模/予算に応じて算出する。Polity = `aimCapacityBase + floor(terminalProvince数 / aimCapacityProvincesPerSlot) + floor(treasury / aimCapacityTreasuryPerSlot)`、House = `aimCapacityBase + floor(member数 / aimCapacityMembersPerSlot) + floor(wealth / aimCapacityWealthPerSlot)`。結果は `[1, aimParallelismCeiling]` にクランプ。treasury / wealth は **capacity の入力シグナル**であり消費はしない（経済メカニズムは別途）。
 - **静的 ceiling（invariant）**: integrity（§6.24）が検査するのは動的 cap ではなく固定上限 `aimParallelismCeiling` のみ。動的 cap で検査すると国の縮小で capacity が下がった瞬間、合法に作った既存 Aim が偽の違反になるため。`aimParallelismCeiling = 1` にすると並列は無効化され旧挙動（1 Goal = 1 Aim）に戻る。
 - **同一スロット重複禁止**: `aimSlotKey(kind, target?)`（target ありは `kind|targetRefKey`、なしは `kind`）が同一の Aim を二重に持つことを防ぐ。生成側（`pickAimForGoal` の候補除外 `excludedSlots`）と integrity の重複検査が **同一のキー**を共有する。target を持たない kind（`patronize_artist` 等）は同種を 2 つ並列に持てない。
 - 候補が枯渇（除外後に候補なし）した時点で生成を打ち切る。
@@ -3580,6 +3580,7 @@ PolityGoal の旧 `external_expansion` は `aggressive_expansion`（押領・征
      + max(0, realmCrisisWeakRulerCompetence(30) − 新当主の力量)
      + realmCrisisYoungRulerSeverity(15)   … 新当主が realmCrisisYoungRulerAge(20) 歳未満
      + realmCrisisContestedSeverity(15)    … 後継者の 1 位と 2 位が realmCrisisContestedScoreGap(5) 点差以内
+     + realmCrisisConquerorSeverity(15)    … 前当主が覇業の時代の主だった（v0.72、§6.77）
 力量 = (governance + warCommand) / 2（getRoleScore）
 ```
 
@@ -3611,3 +3612,46 @@ PolityGoal の旧 `external_expansion` は `aggressive_expansion`（押領・征
 | 最初の最大国の家 `h-0` 以外が、最大の家になった時期のある seed | 0 / 6 | 5 / 6 |
 
 危機は計 23 回（1 seed に 3〜5 回）、旧国の復活は 71 件、後継争いによる分裂は 9 件。独立した国が土地を保っていた割合は、10 年後 55/68、15 年後 38/68、30 年後 14/51。保護が切れると再征服が進み、崩れた後に再び 90% 前後まで集中した例は 2 seed。数値の調整は保留。
+
+### 6.77 覇業の時代（`conquestEraSystem`、v0.72）
+
+有能で野心のある当主の治世だけ、国の力と行動の速さが上がる。v0.71 では当主の力量と領地の増え方の相関が 0.03 しかなく、名君でも凡君でも国の広がり方が変わらなかった。小国には奪える隣の土地がほぼ必ずあるが、期限内に奪いきれる見込み（`canSeizureSucceed`）があるのは 1 割だけだった。押領の能力の重み（`seizureAbilityWeight`）を 10 倍にしても、この相関は出なかった。
+
+#### 始まり（年 1 回）
+
+次をすべて満たすと `Polity.conquestEra` を記録する（`planConquestEra`）。能力は年齢で伸びるため、即位の時でなく毎年判定する。
+
+- 当主が成人で、力量（§6.76 と同じ定義）が `conquestEraMinCompetence`（40）以上、野心が `conquestEraMinAmbition`（0.6）以上
+- 支配家があり、称号だけの国ではなく、継承危機の最中でもない
+- 覇業の時代の力があれば押領で奪える土地が、隣の Province にある（`hasSeizableNeighbor`。候補選びと同じ `getSeizableHoldingOwner` で判定）
+
+#### 効果
+
+| 効果 | 内容 | 場所 |
+|---|---|---|
+| 国の力 | 軍事力を `conquestEraPowerMultiplier`（2）倍 | `calcPolityMilitaryPower` |
+| 方針 | 奪える土地が隣にあるかぎり `aggressive_expansion` に固定。無い年は通常の見直し | `goalMaintenanceSystem` |
+| 手数 | 同時に進める Aim の上限を最低 `conquestEraMinAims`（3）にする（`aimParallelismCeiling` は超えない） | `computeAimCapacityForGoal` |
+| 狙い | `seize_holding` と `subjugate_polity` の候補に `conquestEraTargetScoreBonus`（60）を加える | `pickPolityAim` |
+
+軍事力の倍率は、押領の速さ、相手の屈服と抗戦の判断、征服戦争の解禁に効き、守る側に立ったときにも効く。戦場の勝敗は連隊で決まるため、直接には効かない。
+
+#### 終わり（4 週ごと）
+
+当主の死亡・交代、継承危機の発生、称号だけの国になったとき、国の廃絶で終わる。能力が衰えただけでは終わらない。覇業の主が死んだ代替わりでは、継承危機の深さに `realmCrisisConquerorSeverity`（15）が加わる（§6.76）。
+
+整合性検査は、前年以前から在位する指導者がいるのに別の人物の `conquestEra` が残っていないことを確かめる。
+
+#### 観測（v0.72、150年 × 6 seed: 1/42/123/999/7/2024）
+
+覇業の時代は 17 回（1 seed に 2〜5 回）。年あたり増は、覇業の間に増えた土地の数を年数で割ったもの。
+
+| 開始時の国 | 回数 | 年あたり増 | 3 か所以上増えた | （参考）ほかの治世の年あたり増 |
+|---|---|---|---|---|
+| 土地 5 か所未満 | 15 | 0.234 | 4 | 0.026（203 治世） |
+| 5 か所以上 | 2 | 0.25 | 0 | 0.176（94 治世） |
+
+- 最も広がった例: seed 999 の `c-7` が 22 年で 2 → 17 か所、seed 42 の `dp-6` が 36 年で 1 → 10 か所
+- 土地を広げて終わった 11 回のうち、終わってから 10 年以内に土地が減ったのは 8 回、増えた分の半分以上を失ったのは 6 回
+- 最大の国のシェアが 70% を超えたあと 50% 以下へ落ちた回数は、6 seed 計で 8（v0.71）→ 9。統一が崩れる性質は保たれている
+- 回数が少ないので、数値は目安。大国に名君が出た場合の偏りは 2 回だけで判断できない

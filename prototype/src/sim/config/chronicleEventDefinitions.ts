@@ -93,6 +93,9 @@ export const CHRONICLE_EVENT_TYPE_DEFINITIONS: Partial<
   REALM_CRISIS_ENDED: { category: 'governance' },
   POLITY_RESTORED: { category: 'governance' },
   REALM_PARTITIONED: { category: 'governance' },
+  // v0.72 覇業の時代
+  CONQUEST_ERA_STARTED: { category: 'governance' },
+  CONQUEST_ERA_ENDED: { category: 'governance' },
   // 分封 / 陞爵 / 称号譲渡 / 集約 / House 創設
   POLITY_GRANTED: { category: 'land' },
   POLITY_RANK_PROMOTED: { category: 'governance' },
