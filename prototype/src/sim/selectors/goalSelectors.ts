@@ -1297,6 +1297,8 @@ export function selectGoalKind(
   config: SimulationConfig,
   owner: DecisionSubjectRef,
   rng: RngState,
+  // v0.70: 成果が出ずに見直すとき、今の方針を候補から外す。他に見込みのある方針が無ければ undefined
+  excludedKind?: GoalKind,
 ): { kind: GoalKind; rng: RngState } | undefined {
   let scores: { kind: GoalKind; score: number }[] = []
 
@@ -1311,6 +1313,11 @@ export function selectGoalKind(
   // Apply House steer_polity_* influence bonus if owner is a polity
   if (owner.kind === 'polity') {
     scores = applyPolicyInfluenceBonus(state, config, owner.id, scores)
+  }
+
+  if (excludedKind !== undefined) {
+    scores = scores.filter((s) => s.kind !== excludedKind && s.score > 0)
+    if (scores.length === 0) return undefined
   }
 
   scores.sort((a, b) => b.score - a.score)

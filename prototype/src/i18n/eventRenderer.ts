@@ -154,6 +154,8 @@ export function createEventRenderer(
       (key === 'battlefieldKind' ||
         key === 'result' ||
         key === 'avoidingSide' ||
+        // v0.70: 補給イベントの陣営
+        key === 'side' ||
         key === 'outcomeQuality' ||
         key === 'breakthroughSide' ||
         key === 'rightKind' ||

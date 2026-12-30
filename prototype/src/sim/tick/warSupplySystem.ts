@@ -1,6 +1,6 @@
 import type { TickContext } from './context'
 import type { WorldState } from '../types/world'
-import type { WarId, CrisisId, PersonId } from '../types/ids'
+import type { WarId, CrisisId, PersonId, HoldingId, PolityId, ProvinceId } from '../types/ids'
 import type { War, WarSideKey, WarSideSupplyState, WarSide } from '../types/war'
 import type { Regiment } from '../types/regiment'
 import type { EventEntityRef, EventMessageParams } from '../types/event'
@@ -50,6 +50,33 @@ const PLUNDER_PRIORITY_BY_HOLDING_KIND: Record<string, readonly HoldingImproveme
     'workshop_infrastructure',
     'transport_infrastructure',
   ],
+}
+
+// 係争 Province の holding のうち指定した国々の土地を、戦争目標の土地を先頭にして ID 順に返す。
+function listSupplyTargetHoldings(
+  state: WorldState,
+  war: War,
+  provinceId: ProvinceId,
+  polityIds: readonly PolityId[],
+): HoldingId[] {
+  const goalHoldingIds = new Set<HoldingId>()
+  for (const goal of war.warGoals) {
+    if (goal.kind === 'popular_revolt_independence') {
+      for (const id of goal.holdingIds) goalHoldingIds.add(id)
+    } else if (goal.kind !== 'subjugate_polity') {
+      goalHoldingIds.add(goal.holdingId)
+    }
+  }
+  const targets = (state.provinces[provinceId]?.holdingIds ?? [])
+    .filter((id) => {
+      const terminal = getHoldingTerminalPolityId(state, id)
+      return terminal !== undefined && polityIds.includes(terminal)
+    })
+    .sort()
+  return [
+    ...targets.filter((id) => goalHoldingIds.has(id)),
+    ...targets.filter((id) => !goalHoldingIds.has(id)),
+  ]
 }
 
 export function runWarSupplySystem(ctx: TickContext): TickContext {
@@ -291,9 +318,11 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
       )
 
       // 7. supplyPressure update (accumulator, uses prev localHostility)
+      // v0.70: 需要は兵力 100 = 1 の単位なので、供給側 (0..200 程度の指数) を養える兵力の単位へ換算して
+      //   から比べる。換算しないと供給が常に桁違いに多く、不足が一度も起きない。
+      const supplyCapacity = supplyAccess * forageEfficiency * config.warSupplyCapacityPerAccess
       const pressureGain =
-        Math.max(0, supplyDemand - supplyAccess * forageEfficiency) *
-        config.warSupplyPressureGainFactor
+        Math.max(0, supplyDemand - supplyCapacity) * config.warSupplyPressureGainFactor
       let supplyRelief = 0 // Phase 4 will add plunder/requisition relief
       const nextSupplyPressure = Math.max(
         0,
@@ -407,11 +436,23 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
         }
       }
 
+      // v0.70: 略奪は敵側の土地だけ、徴発は敵側の土地を優先し、無ければ自陣営の土地で行う。
+      //   どちらも戦争目標の土地が先。無関係な国の土地には手を出さない。
+      const plunderTargets = listSupplyTargetHoldings(
+        ws,
+        war,
+        provinceId,
+        getWarSidePolityActors(war, sideKey === 'attacker' ? 'defender' : 'attacker'),
+      )
+      const requisitionTargets =
+        plunderTargets.length > 0
+          ? plunderTargets
+          : listSupplyTargetHoldings(ws, war, provinceId, sidePolityIds)
+
       // 12.5. Normal foraging condition damage (silent, primary holding only per §7.3)
       if (supplyDemand > 0 && provinceId !== undefined) {
-        const province = ws.provinces[provinceId]
-        if (province && province.holdingIds.length > 0) {
-          const primaryHoldingId = [...province.holdingIds].sort()[0]!
+        const primaryHoldingId = requisitionTargets[0]
+        if (primaryHoldingId !== undefined) {
           const conditionDrop =
             config.supplyForageConditionDrop *
             (nextSupplyPressure / 100) *
@@ -433,74 +474,71 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
         const { value: harshRoll, rng: harshRng } = randomFloat(next.rng)
         next = { ...next, rng: harshRng }
         if (harshRoll < harshChance) {
-          const province = ws.provinces[provinceId]
-          if (province) {
-            const provinceHoldings = [...province.holdingIds].sort()
-            if (provinceHoldings.length > 0) {
-              const targetHoldingId = provinceHoldings[0]!
-              const harshDrop = config.supplyHarshRequisitionConditionDrop
-              damageHoldingImprovementConditionMut(ws, targetHoldingId, harshDrop, [
-                'storage_infrastructure',
-              ])
-              adjustHoldingPopNeedSatisfactionMut(
-                ws,
-                targetHoldingId,
-                -config.warSupplyHarshRequisitionPopWealthDamage,
-              )
-              adjustHoldingPopUnrestMut(
-                ws,
-                targetHoldingId,
-                config.warSupplyHarshRequisitionPopUnrestGain,
-              )
-              harshRequisitionHostilityGain = config.warSupplyHarshRequisitionHostilityGain
-              supplyRelief += config.warSupplyHarshRequisitionSupplyRelief
+          const provinceHoldings = requisitionTargets
+          const targetHoldingId = provinceHoldings[0]
+          if (targetHoldingId !== undefined) {
+            const harshDrop = config.supplyHarshRequisitionConditionDrop
+            damageHoldingImprovementConditionMut(ws, targetHoldingId, harshDrop, [
+              'storage_infrastructure',
+            ])
+            adjustHoldingPopNeedSatisfactionMut(
+              ws,
+              targetHoldingId,
+              -config.warSupplyHarshRequisitionPopWealthDamage,
+            )
+            adjustHoldingPopUnrestMut(
+              ws,
+              targetHoldingId,
+              config.warSupplyHarshRequisitionPopUnrestGain,
+            )
+            harshRequisitionHostilityGain = config.warSupplyHarshRequisitionHostilityGain
+            supplyRelief += config.warSupplyHarshRequisitionSupplyRelief
 
-              // Spillover
-              const { value: spilloverRoll, rng: spilloverRng } = randomFloat(next.rng)
-              next = { ...next, rng: spilloverRng }
-              if (spilloverRoll < config.warSupplyHarshRequisitionSpilloverChance) {
-                const otherHoldings = provinceHoldings.filter((h) => h !== targetHoldingId)
-                if (otherHoldings.length > 0) {
-                  const spilloverTarget = otherHoldings[0]!
-                  const spilloverDrop = harshDrop * config.supplySpilloverDamageMultiplier
-                  damageHoldingImprovementConditionMut(ws, spilloverTarget, spilloverDrop, [
-                    'storage_infrastructure',
-                  ])
-                  adjustHoldingPopNeedSatisfactionMut(
-                    ws,
-                    spilloverTarget,
-                    -config.warSupplyHarshRequisitionPopWealthDamage,
-                  )
-                  adjustHoldingPopUnrestMut(
-                    ws,
-                    spilloverTarget,
-                    config.warSupplyHarshRequisitionPopUnrestGain,
-                  )
-                }
+            // Spillover
+            const { value: spilloverRoll, rng: spilloverRng } = randomFloat(next.rng)
+            next = { ...next, rng: spilloverRng }
+            if (spilloverRoll < config.warSupplyHarshRequisitionSpilloverChance) {
+              const otherHoldings = provinceHoldings.filter((h) => h !== targetHoldingId)
+              if (otherHoldings.length > 0) {
+                const spilloverTarget = otherHoldings[0]!
+                const spilloverDrop = harshDrop * config.supplySpilloverDamageMultiplier
+                damageHoldingImprovementConditionMut(ws, spilloverTarget, spilloverDrop, [
+                  'storage_infrastructure',
+                ])
+                adjustHoldingPopNeedSatisfactionMut(
+                  ws,
+                  spilloverTarget,
+                  -config.warSupplyHarshRequisitionPopWealthDamage,
+                )
+                adjustHoldingPopUnrestMut(
+                  ws,
+                  spilloverTarget,
+                  config.warSupplyHarshRequisitionPopUnrestGain,
+                )
               }
-
-              // Emit SUPPLY_HARSH_REQUISITION event
-              const { event: harshEvent, ctx: harshCtx } = createSimEvent(next, {
-                type: 'SUPPLY_HARSH_REQUISITION',
-                importance: 'normal',
-                messageKey: 'supply.harsh_requisition',
-                messageParams: {
-                  warId: war.id,
-                  side: sideKey,
-                  holding: holdingNameParam(ws, targetHoldingId),
-                  conditionDrop: harshDrop,
-                  wealthDelta: -config.warSupplyHarshRequisitionPopWealthDamage,
-                  unrestDelta: config.warSupplyHarshRequisitionPopUnrestGain,
-                  supplyPressureReduction: config.warSupplyHarshRequisitionSupplyRelief,
-                },
-                entityRefs: [
-                  entityRef('war', war.id, 'war'),
-                  entityRef('holding', targetHoldingId),
-                  entityRef('polity', primaryPolityId, sideKey),
-                ],
-              })
-              next = { ...harshCtx, events: [...harshCtx.events, harshEvent] }
             }
+
+            // Emit SUPPLY_HARSH_REQUISITION event
+            const { event: harshEvent, ctx: harshCtx } = createSimEvent(next, {
+              type: 'SUPPLY_HARSH_REQUISITION',
+              importance: 'normal',
+              messageKey: 'supply.harsh_requisition',
+              messageParams: {
+                warId: war.id,
+                side: sideKey,
+                holding: holdingNameParam(ws, targetHoldingId),
+                conditionDrop: harshDrop,
+                wealthDelta: -config.warSupplyHarshRequisitionPopWealthDamage,
+                unrestDelta: config.warSupplyHarshRequisitionPopUnrestGain,
+                supplyPressureReduction: config.warSupplyHarshRequisitionSupplyRelief,
+              },
+              entityRefs: [
+                entityRef('war', war.id, 'war'),
+                entityRef('holding', targetHoldingId),
+                entityRef('polity', primaryPolityId, sideKey),
+              ],
+            })
+            next = { ...harshCtx, events: [...harshCtx.events, harshEvent] }
           }
         }
       }
@@ -513,146 +551,145 @@ export function runWarSupplySystem(ctx: TickContext): TickContext {
         const { value: plunderRoll, rng: plunderRng } = randomFloat(next.rng)
         next = { ...next, rng: plunderRng }
         if (plunderRoll < plunderChance) {
-          const province = ws.provinces[provinceId]
-          if (province) {
-            const provinceHoldings = [...province.holdingIds].sort()
-            if (provinceHoldings.length > 0) {
-              const targetHoldingId = provinceHoldings[0]!
-              const targetHolding = ws.holdings[targetHoldingId]
-              const targetKinds = PLUNDER_PRIORITY_BY_HOLDING_KIND[targetHolding?.kind ?? ''] ?? []
-              const plunderDrop = config.supplyPlunderConditionDrop
-              damageHoldingImprovementConditionMut(ws, targetHoldingId, plunderDrop, targetKinds)
-              adjustHoldingPopNeedSatisfactionMut(
-                ws,
-                targetHoldingId,
-                -config.warSupplyPlunderPopWealthDamage,
-              )
-              adjustHoldingPopUnrestMut(ws, targetHoldingId, config.warSupplyPlunderPopUnrestGain)
-              plunderHostilityGain = config.warSupplyPlunderHostilityGain
-              supplyRelief += config.warSupplyPlunderSupplyRelief
-              plunderRelief = config.warSupplyPlunderPressureRelief
+          const provinceHoldings = plunderTargets
+          const targetHoldingId = provinceHoldings[0]
+          if (targetHoldingId !== undefined) {
+            const targetHolding = ws.holdings[targetHoldingId]
+            const targetKinds = PLUNDER_PRIORITY_BY_HOLDING_KIND[targetHolding?.kind ?? ''] ?? []
+            const plunderDrop = config.supplyPlunderConditionDrop
+            damageHoldingImprovementConditionMut(ws, targetHoldingId, plunderDrop, targetKinds)
+            adjustHoldingPopNeedSatisfactionMut(
+              ws,
+              targetHoldingId,
+              -config.warSupplyPlunderPopWealthDamage,
+            )
+            adjustHoldingPopUnrestMut(ws, targetHoldingId, config.warSupplyPlunderPopUnrestGain)
+            plunderHostilityGain = config.warSupplyPlunderHostilityGain
+            supplyRelief += config.warSupplyPlunderSupplyRelief
+            plunderRelief = config.warSupplyPlunderPressureRelief
 
-              // Crisis: check existing war_damage, update or create
-              const existingCrisisIds = ws.crisisIndex.byHolding[targetHoldingId as string] ?? []
-              let existingWarDamage: CrisisId | undefined
-              for (const cid of existingCrisisIds) {
-                const c = ws.crises[cid]
-                if (c && c.kind === 'war_damage' && c.status === 'active') {
-                  existingWarDamage = cid
-                  break
-                }
+            // Crisis: check existing war_damage, update or create
+            const existingCrisisIds = ws.crisisIndex.byHolding[targetHoldingId as string] ?? []
+            let existingWarDamage: CrisisId | undefined
+            for (const cid of existingCrisisIds) {
+              const c = ws.crises[cid]
+              if (c && c.kind === 'war_damage' && c.status === 'active') {
+                existingWarDamage = cid
+                break
               }
-              if (existingWarDamage) {
-                const existingCrisis = ws.crises[existingWarDamage]
-                if (existingCrisis) {
-                  const newSeverity = Math.min(
-                    100,
-                    existingCrisis.severity + config.crisisInitialSeverityByKind.war_damage,
-                  )
-                  setCrisisSeverityMut(ws, existingWarDamage, newSeverity)
-                  ws.crises[existingWarDamage] = {
-                    ...ws.crises[existingWarDamage]!,
-                    deadlineWeek: absoluteWeek + config.crisisDeadlineWeeksByKind.war_damage,
-                  }
-                }
-              } else {
-                const ownerPolityId = getHoldingTerminalPolityId(ws, targetHoldingId)
-                if (ownerPolityId) {
-                  const crisisInput: CreateCrisisInput = {
-                    kind: 'war_damage',
-                    holdingId: targetHoldingId,
-                    severity: config.crisisInitialSeverityByKind.war_damage,
-                    createdWeek: absoluteWeek,
-                    deadlineWeek: absoluteWeek + config.crisisDeadlineWeeksByKind.war_damage,
-                    status: 'active',
-                    reasonIds: [],
-                  }
-                  const crisis = createCrisisMut(ws, crisisInput)
-                  const handlers = resolveCrisisHandlers(ws, config, targetHoldingId, ownerPolityId)
-                  if (handlers) {
-                    createHandleCrisisProjectMut(
-                      ws,
-                      config,
-                      crisis,
-                      ownerPolityId,
-                      handlers.creatorId,
-                      handlers.supervisorId,
-                      absoluteWeek,
-                    )
-                  }
-                  const { event: crisisEvt, ctx: crisisCtx } = createSimEvent(next, {
-                    type: 'CRISIS_CREATED',
-                    importance: 'minor',
-                    messageKey: 'crisis.created',
-                    messageParams: {
-                      crisisKind: 'war_damage',
-                      holding: holdingNameParam(ws, targetHoldingId),
-                    },
-                    entityRefs: [entityRef('holding', targetHoldingId, 'holding')],
-                  })
-                  next = { ...crisisCtx, events: [...crisisCtx.events, crisisEvt] }
-                }
-              }
-
-              // Spillover
-              const spilloverBaseChance =
-                config.warSupplyPlunderSpilloverBaseChance +
-                nextPlunderPressure * config.warSupplyPlunderSpilloverPressureFactor
-              const maxSpillover = config.warSupplyMaxSpilloverHoldings
-              const damagedHoldings = new Set([targetHoldingId])
-              for (let i = 0; i < maxSpillover; i++) {
-                const remaining = provinceHoldings.filter((h) => !damagedHoldings.has(h))
-                if (remaining.length === 0) break
-                const { value: spillRoll, rng: spillRng } = randomFloat(next.rng)
-                next = { ...next, rng: spillRng }
-                if (spillRoll < spilloverBaseChance) {
-                  const spilloverTarget = remaining[0]!
-                  damagedHoldings.add(spilloverTarget)
-                  const spilloverDrop = plunderDrop * config.supplySpilloverDamageMultiplier
-                  damageHoldingImprovementConditionMut(
-                    ws,
-                    spilloverTarget,
-                    spilloverDrop,
-                    targetKinds,
-                  )
-                  adjustHoldingPopNeedSatisfactionMut(
-                    ws,
-                    spilloverTarget,
-                    -config.warSupplyPlunderPopWealthDamage,
-                  )
-                  adjustHoldingPopUnrestMut(
-                    ws,
-                    spilloverTarget,
-                    config.warSupplyPlunderPopUnrestGain,
-                  )
-                }
-              }
-
-              const damagedKinds: string[] = targetKinds.slice()
-
-              // Emit SUPPLY_PLUNDER event
-              const { event: plunderEvent, ctx: plunderCtx } = createSimEvent(next, {
-                type: 'SUPPLY_PLUNDER',
-                importance: 'major',
-                messageKey: 'supply.plunder',
-                messageParams: {
-                  warId: war.id,
-                  side: sideKey,
-                  holding: holdingNameParam(ws, targetHoldingId),
-                  damagedKinds: damagedKinds.join(', '),
-                  conditionDrop: plunderDrop,
-                  wealthDelta: -config.warSupplyPlunderPopWealthDamage,
-                  unrestDelta: config.warSupplyPlunderPopUnrestGain,
-                  supplyPressureReduction: config.warSupplyPlunderSupplyRelief,
-                },
-                entityRefs: [
-                  entityRef('war', war.id, 'war'),
-                  entityRef('holding', targetHoldingId),
-                  entityRef('polity', primaryPolityId, sideKey),
-                ],
-              })
-              next = { ...plunderCtx, events: [...plunderCtx.events, plunderEvent] }
             }
+            if (existingWarDamage) {
+              const existingCrisis = ws.crises[existingWarDamage]
+              if (existingCrisis) {
+                const newSeverity = Math.min(
+                  100,
+                  existingCrisis.severity + config.crisisInitialSeverityByKind.war_damage,
+                )
+                setCrisisSeverityMut(ws, existingWarDamage, newSeverity)
+                ws.crises[existingWarDamage] = {
+                  ...ws.crises[existingWarDamage]!,
+                  deadlineWeek: absoluteWeek + config.crisisDeadlineWeeksByKind.war_damage,
+                }
+              }
+            } else {
+              const ownerPolityId = getHoldingTerminalPolityId(ws, targetHoldingId)
+              if (ownerPolityId) {
+                const crisisInput: CreateCrisisInput = {
+                  kind: 'war_damage',
+                  holdingId: targetHoldingId,
+                  severity: config.crisisInitialSeverityByKind.war_damage,
+                  createdWeek: absoluteWeek,
+                  deadlineWeek: absoluteWeek + config.crisisDeadlineWeeksByKind.war_damage,
+                  status: 'active',
+                  reasonIds: [],
+                }
+                const crisis = createCrisisMut(ws, crisisInput)
+                const handlers = resolveCrisisHandlers(ws, config, targetHoldingId, ownerPolityId)
+                if (handlers) {
+                  createHandleCrisisProjectMut(
+                    ws,
+                    config,
+                    crisis,
+                    ownerPolityId,
+                    handlers.creatorId,
+                    handlers.supervisorId,
+                    absoluteWeek,
+                  )
+                }
+                const { event: crisisEvt, ctx: crisisCtx } = createSimEvent(next, {
+                  type: 'CRISIS_CREATED',
+                  importance: 'minor',
+                  messageKey: 'crisis.created',
+                  messageParams: {
+                    crisisKind: 'war_damage',
+                    holding: holdingNameParam(ws, targetHoldingId),
+                  },
+                  entityRefs: [entityRef('holding', targetHoldingId, 'holding')],
+                })
+                next = { ...crisisCtx, events: [...crisisCtx.events, crisisEvt] }
+              }
+            }
+
+            // Spillover
+            const spilloverBaseChance =
+              config.warSupplyPlunderSpilloverBaseChance +
+              nextPlunderPressure * config.warSupplyPlunderSpilloverPressureFactor
+            const maxSpillover = config.warSupplyMaxSpilloverHoldings
+            const damagedHoldings = new Set([targetHoldingId])
+            for (let i = 0; i < maxSpillover; i++) {
+              const remaining = provinceHoldings.filter((h) => !damagedHoldings.has(h))
+              if (remaining.length === 0) break
+              const { value: spillRoll, rng: spillRng } = randomFloat(next.rng)
+              next = { ...next, rng: spillRng }
+              if (spillRoll < spilloverBaseChance) {
+                const spilloverTarget = remaining[0]!
+                damagedHoldings.add(spilloverTarget)
+                const spilloverDrop = plunderDrop * config.supplySpilloverDamageMultiplier
+                damageHoldingImprovementConditionMut(
+                  ws,
+                  spilloverTarget,
+                  spilloverDrop,
+                  targetKinds,
+                )
+                adjustHoldingPopNeedSatisfactionMut(
+                  ws,
+                  spilloverTarget,
+                  -config.warSupplyPlunderPopWealthDamage,
+                )
+                adjustHoldingPopUnrestMut(ws, spilloverTarget, config.warSupplyPlunderPopUnrestGain)
+              }
+            }
+
+            const damagedKinds = [
+              ...new Set(
+                (ws.holdingImprovementIndex.byHolding[targetHoldingId] ?? [])
+                  .map((id) => ws.holdingImprovements[id]?.kind)
+                  .filter((k) => k !== undefined && targetKinds.includes(k)),
+              ),
+            ].sort()
+
+            // Emit SUPPLY_PLUNDER event
+            const { event: plunderEvent, ctx: plunderCtx } = createSimEvent(next, {
+              type: 'SUPPLY_PLUNDER',
+              importance: 'major',
+              messageKey: damagedKinds.length > 0 ? 'supply.plunder' : 'supply.plunder_goods',
+              messageParams: {
+                warId: war.id,
+                side: sideKey,
+                holding: holdingNameParam(ws, targetHoldingId),
+                damagedKinds: damagedKinds.join(', '),
+                conditionDrop: plunderDrop,
+                wealthDelta: -config.warSupplyPlunderPopWealthDamage,
+                unrestDelta: config.warSupplyPlunderPopUnrestGain,
+                supplyPressureReduction: config.warSupplyPlunderSupplyRelief,
+              },
+              entityRefs: [
+                entityRef('war', war.id, 'war'),
+                entityRef('holding', targetHoldingId),
+                entityRef('polity', primaryPolityId, sideKey),
+              ],
+            })
+            next = { ...plunderCtx, events: [...plunderCtx.events, plunderEvent] }
           }
         }
       }

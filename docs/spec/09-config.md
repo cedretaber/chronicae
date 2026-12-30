@@ -214,7 +214,8 @@
 | warSupplyPressureSevereThreshold | 85 | supplyPressure → severe band 閾値 |
 | warSupplyPressureCatastrophicThreshold | 110 | supplyPressure → catastrophic band 閾値 |
 | warSupplyPressureDecayPerWeek | 5 | supplyPressure 週次自然減衰 |
-| warSupplyPressureGainFactor | 8.0 | supplyPressure 蓄積係数 |
+| warSupplyPressureGainFactor | 3.0 | supplyPressure 蓄積係数（v0.70 で 8.0 から変更） |
+| warSupplyCapacityPerAccess | 0.2 | v0.70: supplyAccess × forageEfficiency を養える兵力（100 人単位）へ換算する係数 |
 | warSupplyLocalHostilityToPressureFactor | 0.05 | localHostility → supplyPressure 寄与 |
 | warSupplyLocalHostilityDecayPerWeek | 2 | localHostility 週次自然減衰 |
 | warSupplyPlunderPressureDecayPerWeek | 4 | plunderPressure 週次自然減衰 |
@@ -567,7 +568,9 @@
 | **Goal / Aim システム** | | |
 | goalReviewIntervalWeeks | 48 | Goal レビュー間隔（週） |
 | goalMinimumDurationWeeks | 144 | Goal 最低維持期間（週、3年相当） |
-| goalSwitchThreshold | 20 | Goal 差し替えに必要な候補スコア差 |
+| goalSwitchThreshold | 20 | keepScore がこの値以下なら Goal を見直す（§6.56） |
+| goalStagnationGraceYears | 5 | v0.70: 成果が無くても減点しない年数 |
+| goalStagnationPenaltyPerYear | 5 | v0.70: 猶予を超えた年ごとの keepScore の減点 |
 | goalProgressOnAimSucceeded | 25 | Aim 成功時の Goal progress 増分 |
 | goalProgressOnAimFailed | -10 | Aim 失敗時の Goal progress 変化 |
 | goalProgressOnAimAbandoned | -5 | Aim 放棄時の Goal progress 変化 |

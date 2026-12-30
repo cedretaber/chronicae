@@ -96,6 +96,8 @@ export type Goal = {
   minimumUntilWeek: number
   lastReviewWeek: number
   nextReviewWeek: number
+  // v0.70: 最後に Aim が成功して進んだ週。未設定なら一度も成果が出ていない
+  lastProgressWeek?: number
 
   status: GoalStatus
   reasonIds: DecisionReasonId[]

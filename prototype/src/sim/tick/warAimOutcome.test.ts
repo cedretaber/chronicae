@@ -382,6 +382,59 @@ describe('補給イベントの土地名 (war 10)', () => {
   })
 })
 
+describe('補給不足と徴発先 (v0.70)', () => {
+  function warWith(regimentCount: number, side: 'attacker' | 'defender') {
+    const { state } = makeWorld()
+    const holdingId = state.provinces[P_DEF]!.holdingIds[0]!
+    const war = createWar(state, {
+      attacker: { kind: 'polity', id: ATT },
+      defender: { kind: 'polity', id: DEF },
+      warGoals: [
+        {
+          kind: 'transfer_land_contract',
+          holdingId,
+          fromPolityId: DEF,
+          toPolityId: ATT,
+          requiredWarScore: 50,
+        },
+      ],
+      targetWarScore: 50,
+      startedWeek: state.absoluteWeek,
+    })
+    const owner = side === 'attacker' ? ATT : DEF
+    for (let i = 0; i < regimentCount; i++) {
+      const { regiment } = addRegiment(state, owner)
+      mobilizeRegimentMut(state, regiment.id, war.id, side, owner, 0)
+    }
+    return { state, warId: war.id }
+  }
+
+  it('小さな軍は養えるが、大軍は補給不足になる', () => {
+    const pressure = (n: number) => {
+      const { state, warId } = warWith(n, 'attacker')
+      return runWarSupplySystem(ctxOf(state)).state.wars[warId]!.attacker.supplyState!
+        .supplyPressure
+    }
+    expect(pressure(1)).toBe(0)
+    expect(pressure(60)).toBeGreaterThan(0)
+  })
+
+  it('自国領で戦う側は徴発はしても略奪はしない', () => {
+    const { state } = warWith(1, 'defender')
+    const next = runWarSupplySystem(
+      ctxOf(state, {
+        warSupplyHarshRequisitionPressureThreshold: -1,
+        warSupplyHarshRequisitionChanceFactor: 1000,
+        warSupplyPlunderPressureThreshold: -1,
+        warSupplyPlunderChanceFactor: 1000,
+      }),
+    )
+    const types = next.events.map((e) => e.type)
+    expect(types).toContain('SUPPLY_HARSH_REQUISITION')
+    expect(types).not.toContain('SUPPLY_PLUNDER')
+  })
+})
+
 describe('分封国の陞爵 (land 2)', () => {
   it('rank 5 でない land_grant 国を違反にしない', () => {
     const { state } = makeWorld()

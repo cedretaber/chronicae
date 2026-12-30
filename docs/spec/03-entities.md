@@ -1609,6 +1609,7 @@ type Goal = {
   minimumUntilWeek: number
   lastReviewWeek: number
   nextReviewWeek: number
+  lastProgressWeek?: number   // v0.70: 最後に Aim が成功した週。停滞の判定に使う（§6.56）
   status: GoalStatus
   reasonIds: DecisionReasonId[]
 }

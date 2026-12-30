@@ -2,7 +2,7 @@ import type { TickContext } from './context'
 import { createSimEvent } from './context'
 import type { GoalId, DecisionReasonId } from '../types/ids'
 import { createGoalId, createDecisionReasonId } from '../types/ids'
-import type { Goal, DecisionReason, DecisionSubjectRef } from '../types/goal'
+import type { Goal, GoalKind, DecisionReason, DecisionSubjectRef } from '../types/goal'
 import { decisionSubjectKey } from '../types/goal'
 import { isLivingPerson } from '../types/person'
 import { getPolityTerritorialStatus } from '../types/polity'
@@ -12,6 +12,7 @@ import {
   selectGoalKind,
 } from '../selectors/goalSelectors'
 import { nameParam, entityRef } from '../types/event'
+import type { RngState } from '../rng/rng'
 import { clamp } from '../utils/math'
 import { getOwnerNameKey, getOwnerNameRefForEmit } from '../utils/ownerNames'
 
@@ -67,8 +68,9 @@ function createGoalForOwner(
   ctx: TickContext,
   owner: DecisionSubjectRef,
   absoluteWeek: number,
+  preselected?: { kind: GoalKind; rng: RngState },
 ): TickContext {
-  const selection = selectGoalKind(ctx.state, ctx.config, owner, ctx.rng)
+  const selection = preselected ?? selectGoalKind(ctx.state, ctx.config, owner, ctx.rng)
   if (!selection) return ctx
 
   const { kind, rng: nextRng } = selection
@@ -158,9 +160,23 @@ function reviewGoal(ctx: TickContext, goal: Goal, absoluteWeek: number): TickCon
   // v0.43: 「進行中の Aim があるか」のボーナスは並列 Aim 数で増やさない (clamp to 1)。
   // 多数の Aim が keepScore を吊り上げて Goal が永久固定されるのを防ぐ。
   const hasActiveAimBonus = Math.min(activeAims.length, 1) * 10
-  const keepScore = goal.progress * 0.5 + hasActiveAimBonus + clamp(goalAgeYears, 0, 10) * 5
+  // v0.70: 年齢の加点だけでは古い方針が永久に残るので、成果の無い年が続いた分を差し引く。
+  const barrenYears =
+    (absoluteWeek - (goal.lastProgressWeek ?? goal.createdWeek)) /
+    currentCtx.config.goalReviewIntervalWeeks
+  const stagnationPenalty =
+    Math.max(0, barrenYears - currentCtx.config.goalStagnationGraceYears) *
+    currentCtx.config.goalStagnationPenaltyPerYear
+  const baseKeepScore = goal.progress * 0.5 + hasActiveAimBonus + clamp(goalAgeYears, 0, 10) * 5
+  const threshold = currentCtx.config.goalSwitchThreshold
 
-  if (keepScore > currentCtx.config.goalSwitchThreshold) {
+  // 停滞が理由の見直しでは別の方針に替える。替える先が無ければ今の方針を続ける。
+  const replacement =
+    baseKeepScore > threshold && baseKeepScore - stagnationPenalty <= threshold
+      ? selectGoalKind(currentCtx.state, currentCtx.config, goal.owner, currentCtx.rng, goal.kind)
+      : undefined
+
+  if (baseKeepScore > threshold && !replacement) {
     const updatedGoal: Goal = {
       ...goal,
       lastReviewWeek: absoluteWeek,
@@ -195,7 +211,7 @@ function reviewGoal(ctx: TickContext, goal: Goal, absoluteWeek: number): TickCon
 
   // Abandon and replace
   currentCtx = abandonGoal(currentCtx, goal)
-  currentCtx = createGoalForOwner(currentCtx, goal.owner, absoluteWeek)
+  currentCtx = createGoalForOwner(currentCtx, goal.owner, absoluteWeek, replacement)
 
   return currentCtx
 }
